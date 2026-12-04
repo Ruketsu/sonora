@@ -4,6 +4,7 @@ import { AccountStatus, api, errText, Playlist, playlistCover } from "./api";
 import { Icon, Loader } from "./components";
 import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
+import { Cat } from "./Cat";
 import { LikesView } from "./LikesView";
 import { LocalView } from "./LocalView";
 import { loadLikes, stop } from "./player";
@@ -316,8 +317,12 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
                 </button>
               </>
             ) : account === null ? (
-              <button className="link" onClick={() => nav.go({ name: "home" })}>
-                Войти в Яндекс Музыку
+              <button className="cat-login" onClick={() => nav.go({ name: "home" })} title="Войти в Яндекс Музыку">
+                <Cat />
+                <span>
+                  <b>Мур! Котику скучно</b>
+                  <small>Подключи Яндекс Музыку — будем слушать вместе</small>
+                </span>
               </button>
             ) : (
               <span className="muted small">Проверяю вход…</span>
