@@ -90,5 +90,27 @@ object Local {
         }
     }
 
+    // ---------- этап 2 ----------
+
+    suspend fun smartApply(items: List<SmartItem>, rules: Rules): List<String> = withContext(Dispatchers.IO) {
+        Ym.json.decodeFromString(store.smartApply(Ym.json.encodeToString(items), Ym.json.encodeToString(rules)))
+    }
+
+    /** [«Давно не слушал», «Ещё не слушал»]. */
+    fun presets(): List<Rules> = Ym.json.decodeFromString(store.smartPresets())
+
+    suspend fun stats(items: List<SmartItem>): Summary = withContext(Dispatchers.IO) {
+        Ym.json.decodeFromString(store.listenStats(Ym.json.encodeToString(items)))
+    }
+
+    fun exportText(format: String, items: List<ExportItem>): String = store.exportText(format, Ym.json.encodeToString(items))
+
+    fun importParse(text: String): List<Wanted> = Ym.json.decodeFromString(store.importParse(text))
+
+    fun setting(name: String): String? = runCatching { store.setting(name) }.getOrNull()
+    fun setSetting(name: String, value: String) {
+        runCatching { store.setSetting(name, value) }
+    }
+
     private const val FOLDERS = "local_folders"
 }

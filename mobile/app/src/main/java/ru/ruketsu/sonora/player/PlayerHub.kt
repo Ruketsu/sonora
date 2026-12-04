@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import ru.ruketsu.sonora.data.AutoDownload
 import ru.ruketsu.sonora.data.Candidate
 import ru.ruketsu.sonora.data.Downloads
 import ru.ruketsu.sonora.data.Local
@@ -304,14 +305,17 @@ object PlayerHub {
 
     private var ownPool: List<Candidate> = emptyList()
     private var ownTracks: Map<String, Track> = emptyMap()
+    /** Доля «нового» (0..1): похожие треки не из набора, подмешиваемые в волну. */
+    private var ownNovelty = 0f
 
     /**
      * Своя волна по набору треков (локальные, скачанные, лайки): следующие треки
      * подбирает движок sonora-core по истории, лайкам и графу похожести. Работает офлайн.
      */
-    fun startOwnWave(title: String, list: List<Track>) {
+    fun startOwnWave(title: String, list: List<Track>, novelty: Float = 0f) {
         val playable = list.filter { it.playable }
         if (playable.isEmpty()) return
+        ownNovelty = novelty.coerceIn(0f, 1f)
         ownTracks = playable.associateBy { it.id }
         val liked = _liked.value
         ownPool = playable.map { Candidate(it.id, it.artists.firstOrNull()?.name.orEmpty(), it.id in liked) }
@@ -338,14 +342,27 @@ object PlayerHub {
         }
     }
 
+    /** Каждый трек порции с вероятностью ownNovelty заменяется похожим, которого нет в наборе и очереди. */
+    private suspend fun mixNew(batch: List<Track>, seed: String): List<Track> {
+        val slots = batch.map { Math.random() < ownNovelty }
+        if (slots.none { it }) return batch
+        val similar = runCatching { Ym.similarTracks(seed) }.getOrNull() ?: return batch
+        val inQueue = _queue.value.map { it.id }.toSet()
+        val fresh = similar.filter { it.playable && it.id !in ownTracks && it.id !in inQueue }.toMutableList()
+        return batch.mapIndexed { i, t -> if (slots[i] && fresh.isNotEmpty()) fresh.removeAt(0) else t }
+    }
+
     private var extendingOwn: Job? = null
     private fun extendOwn() {
         if (_own.value == null || extendingOwn?.isActive == true) return
         extendingOwn = scope.launch {
             runCatching {
                 val q = _queue.value
-                val keys = Local.waveNext(ownPool, q.lastOrNull()?.id, q.takeLast(60).map { it.id }, 5)
-                if (_own.value != null) player.addMediaItems(keys.mapNotNull { ownTracks[it] }.map(::mediaItem))
+                val seed = q.lastOrNull()?.id
+                val keys = Local.waveNext(ownPool, seed, q.takeLast(60).map { it.id }, 5)
+                var batch = keys.mapNotNull { ownTracks[it] }
+                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:")) batch = mixNew(batch, seed)
+                if (_own.value != null) player.addMediaItems(batch.map(::mediaItem))
             }
         }
     }
@@ -421,7 +438,13 @@ object PlayerHub {
     // ---------- лайки ----------
 
     fun loadLikes() {
-        scope.launch { runCatching { _liked.value = Ym.likedIds().toSet() } }
+        scope.launch {
+            runCatching {
+                val ids = Ym.likedIds()
+                _liked.value = ids.toSet()
+                AutoDownload.sync(ids)
+            }
+        }
     }
 
     fun toggleLike(t: Track) {
@@ -430,6 +453,7 @@ object PlayerHub {
         scope.launch {
             try {
                 Ym.setTrackLike(t.id, like)
+                if (like) AutoDownload.onLiked(t)
             } catch (e: Exception) {
                 _liked.value = if (like) _liked.value - t.id else _liked.value + t.id
                 _error.value = e.text()

@@ -82,6 +82,10 @@ object Ym {
 
     suspend fun likedIds(): List<String> = call { likedIds() }
     suspend fun likedTracks(): List<Track> = call { likedTracks() }
+
+    /** Треки по id (через поиск по лайкам нельзя — используем мост к /tracks). */
+    suspend fun tracks(ids: List<String>): List<Track> =
+        if (ids.isEmpty()) emptyList() else call { tracks(json.encodeToString(ids)) }
     suspend fun setTrackLike(id: String, like: Boolean) = withContext(Dispatchers.IO) { client.setTrackLike(id, like) }
     suspend fun setLike(kind: String, id: String, like: Boolean) =
         withContext(Dispatchers.IO) { client.setLike(kind, id, like) }

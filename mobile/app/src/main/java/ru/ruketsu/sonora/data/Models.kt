@@ -80,6 +80,81 @@ fun LocalTrack.toTrack() = Track(
 
 val Track.isLocal get() = source == "local"
 
+// ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
+
+@Serializable
+data class SmartItem(
+    val key: String,
+    val artist: String = "",
+    val title: String = "",
+    val album: String = "",
+    val year: Int? = null,
+    val durationMs: Long = 0,
+    val downloaded: Boolean = false,
+)
+
+fun Track.toSmartItem(downloaded: Boolean) = SmartItem(
+    key = id,
+    artist = artists.firstOrNull()?.name.orEmpty(),
+    title = title,
+    album = albums.firstOrNull()?.title.orEmpty(),
+    year = albums.firstOrNull()?.year,
+    durationMs = durationMs ?: 0,
+    downloaded = downloaded,
+)
+
+@Serializable
+data class Rules(
+    val name: String = "Новый плейлист",
+    val artist: String? = null,
+    val text: String? = null,
+    val yearFrom: Int? = null,
+    val yearTo: Int? = null,
+    val minDurationSec: Int? = null,
+    val maxDurationSec: Int? = null,
+    val neverPlayed: Boolean = false,
+    val minPlays: Int? = null,
+    val notPlayedDays: Int? = null,
+    val downloadedOnly: Boolean = false,
+    /** original | mostPlayed | leastRecent | random */
+    val sort: String = "original",
+    val limit: Int? = null,
+)
+
+@Serializable
+data class ArtistStat(val artist: String = "", val plays: Int = 0, val playedMs: Long = 0)
+
+@Serializable
+data class TrackStat(val key: String = "", val plays: Int = 0)
+
+@Serializable
+data class Summary(
+    val totalPlays: Int = 0,
+    val totalMs: Long = 0,
+    val playsWeek: Int = 0,
+    val playsMonth: Int = 0,
+    val playedTracks: Int = 0,
+    val since: Long = 0,
+    val topArtists: List<ArtistStat> = emptyList(),
+    val topTracks: List<TrackStat> = emptyList(),
+)
+
+@Serializable
+data class Wanted(val artist: String = "", val title: String = "")
+
+/** Строка экспорта: поля SmartItem + location (путь к файлу или ссылка). */
+@Serializable
+data class ExportItem(
+    val key: String,
+    val artist: String,
+    val title: String,
+    val album: String,
+    val year: Int? = null,
+    val durationMs: Long,
+    val downloaded: Boolean,
+    val location: String,
+)
+
 @Serializable
 data class PlaylistCover(
     val type: String? = null,

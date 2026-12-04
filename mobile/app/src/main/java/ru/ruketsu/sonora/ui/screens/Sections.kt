@@ -139,23 +139,23 @@ fun OwnWaveCard(title: String, text: String, tracks: List<Track>) {
     }
 }
 
-private enum class Sort(val label: String) { Added("Новые"), Artist("Исполнитель"), Title("Название"), Duration("Длительность") }
+internal enum class Sort(val label: String) { Added("Новые"), Artist("Исполнитель"), Title("Название"), Duration("Длительность") }
 
-private fun List<Track>.sortedBy(s: Sort): List<Track> = when (s) {
+internal fun List<Track>.sortedBy(s: Sort): List<Track> = when (s) {
     Sort.Added -> this
     Sort.Artist -> sortedBy { it.artists.firstOrNull()?.name?.lowercase().orEmpty() }
     Sort.Title -> sortedBy { it.title.lowercase() }
     Sort.Duration -> sortedBy { it.durationMs ?: 0 }
 }
 
-private fun List<Track>.filtered(q: String): List<Track> {
+internal fun List<Track>.filtered(q: String): List<Track> {
     val f = q.trim().lowercase()
     if (f.isEmpty()) return this
     return filter { "${it.title} ${it.artistNames} ${it.albums.firstOrNull()?.title.orEmpty()}".lowercase().contains(f) }
 }
 
 @Composable
-private fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, onFilter: (String) -> Unit) {
+internal fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, onFilter: (String) -> Unit) {
     OutlinedTextField(
         filter,
         onFilter,
@@ -170,56 +170,8 @@ private fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, on
     }
 }
 
-// ---------- Мне нравится (общая) ----------
-
 @Composable
-fun LikesScreen() {
-    val nav = LocalNav.current
-    val account by YandexSession.account.collectAsState()
-    val likes = rememberLoad(account?.account?.uid) { if (account == null) emptyList() else Ym.likedTracks() }
-    var filter by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf(Sort.Added) }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            SectionHeader("Мне нравится", "Лайки всех подключённых сервисов")
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourceChip("Яндекс Музыка", account != null)
-                SourceChip("VK Музыка — скоро", false)
-            }
-        }
-        if (account == null) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PixelCat(120.dp)
-                    Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-                    Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
-                }
-            }
-            return@LazyColumn
-        }
-        val all = likes.data
-        if (all == null) {
-            item { LoadBox(likes) {} }
-            return@LazyColumn
-        }
-        val shown = all.filtered(filter).sortedBy(sort)
-        item {
-            OwnWaveCard("Волна по лайкам", "Только любимые треки — по истории и похожести", all)
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
-                DownloadAllButton(all)
-            }
-            Text("${shown.size} треков · ${fmtTime(shown.sumOf { it.durationMs ?: 0 })}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
-            SortAndFilter(sort, { sort = it }, filter, { filter = it })
-        }
-        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
-        item { Spacer(Modifier.height(24.dp)) }
-    }
-}
-
-@Composable
-private fun SourceChip(label: String, on: Boolean) {
+internal fun SourceChip(label: String, on: Boolean) {
     Text(
         (if (on) "✓ " else "") + label,
         color = if (on) Accent2 else Muted,

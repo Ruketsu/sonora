@@ -90,6 +90,36 @@ impl SonoraStore {
             .map_err(|e| ym_core::Error::Api(e.to_string())))
     }
 
+    // ---------- этап 2: умные плейлисты, статистика, экспорт ----------
+
+    /// `items_json` — массив smart::Item, `rules_json` — smart::Rules; возвращает JSON-массив ключей.
+    pub fn smart_apply(&self, items_json: String, rules_json: String) -> R {
+        let items: Vec<sonora_core::smart::Item> = parse(&items_json)?;
+        let rules: sonora_core::smart::Rules = parse(&rules_json)?;
+        js(sonora_core::smart::apply(&self.inner, &items, &rules).map_err(|e| ym_core::Error::Api(e.to_string())))
+    }
+
+    /// Готовые наборы правил: [«Давно не слушал», «Ещё не слушал»].
+    pub fn smart_presets(&self) -> R {
+        js(Ok::<_, ym_core::Error>(vec![sonora_core::smart::Rules::forgotten(), sonora_core::smart::Rules::never()]))
+    }
+
+    pub fn listen_stats(&self, items_json: String) -> R {
+        let items: Vec<sonora_core::smart::Item> = parse(&items_json)?;
+        js(sonora_core::stats::summary(&self.inner, &items, 10).map_err(|e| ym_core::Error::Api(e.to_string())))
+    }
+
+    /// Текст файла экспорта; `format` — "csv" или "m3u". Запись — через системный диалог.
+    pub fn export_text(&self, format: String, items_json: String) -> Result<String, YmError> {
+        let items: Vec<sonora_core::export::ExportItem> = parse(&items_json)?;
+        Ok(if format == "m3u" { sonora_core::export::to_m3u(&items) } else { sonora_core::export::to_csv(&items) })
+    }
+
+    /// Разбор импортируемого списка → JSON-массив {artist, title}.
+    pub fn import_parse(&self, text: String) -> R {
+        js(Ok::<_, ym_core::Error>(sonora_core::export::parse_import(&text)))
+    }
+
     pub fn setting(&self, name: String) -> Result<Option<String>, YmError> {
         Ok(self.inner.setting(&name)?)
     }
@@ -140,6 +170,11 @@ impl YmClient {
     }
     pub async fn liked_tracks(&self) -> R {
         js(self.inner.liked_tracks().await)
+    }
+    /// Треки по id: `ids_json` — JSON-массив строк.
+    pub async fn tracks(&self, ids_json: String) -> R {
+        let ids: Vec<String> = parse(&ids_json)?;
+        js(self.inner.tracks(&ids).await)
     }
     pub async fn set_track_like(&self, id: String, like: bool) -> Result<(), YmError> {
         Ok(self.inner.set_track_like(&id, like).await?)

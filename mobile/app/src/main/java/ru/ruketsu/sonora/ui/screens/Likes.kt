@@ -1,0 +1,574 @@
+package ru.ruketsu.sonora.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import ru.ruketsu.sonora.data.AutoDownload
+import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.ExportItem
+import ru.ruketsu.sonora.data.Local
+import ru.ruketsu.sonora.data.Rules
+import ru.ruketsu.sonora.data.Summary
+import ru.ruketsu.sonora.data.Track
+import ru.ruketsu.sonora.data.Wanted
+import ru.ruketsu.sonora.data.YandexSession
+import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.data.artistNames
+import ru.ruketsu.sonora.data.fmtTime
+import ru.ruketsu.sonora.data.text
+import ru.ruketsu.sonora.data.toSmartItem
+import ru.ruketsu.sonora.player.PlayerHub
+import ru.ruketsu.sonora.ui.Accent
+import ru.ruketsu.sonora.ui.Accent2
+import ru.ruketsu.sonora.ui.Bg2
+import ru.ruketsu.sonora.ui.Bg3
+import ru.ruketsu.sonora.ui.DownloadAllButton
+import ru.ruketsu.sonora.ui.Empty
+import ru.ruketsu.sonora.ui.LoadBox
+import ru.ruketsu.sonora.ui.LocalNav
+import ru.ruketsu.sonora.ui.Muted
+import ru.ruketsu.sonora.ui.PixelCat
+import ru.ruketsu.sonora.ui.Routes
+import ru.ruketsu.sonora.ui.TrackRow
+import ru.ruketsu.sonora.ui.rememberLoad
+
+private enum class LikesTab(val label: String) {
+    All("Все"), Forgotten("Давно не слушал"), Never("Ещё не слушал"), Smart("Умные"), Stats("Статистика")
+}
+
+private const val SMART_KEY = "smart_playlists"
+private const val NOVELTY_KEY = "likes_novelty"
+
+private fun itemsOf(tracks: List<Track>) = tracks.map { it.toSmartItem(Downloads.get(it.id) != null) }
+
+/**
+ * Общая вкладка «Мне нравится»: лайки подключённых сервисов (пока Яндекс), волна с долей
+ * «нового», давно не слушал, умные плейлисты, статистика, экспорт/импорт, автоскачивание.
+ */
+@Composable
+fun LikesScreen() {
+    val nav = LocalNav.current
+    val account by YandexSession.account.collectAsState()
+    var reloadTick by remember { mutableStateOf(0) }
+    val likes = rememberLoad(account?.account?.uid, reloadTick) { if (account == null) emptyList() else Ym.likedTracks() }
+    var tab by rememberSaveable { mutableStateOf(LikesTab.All) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            SectionHeader("Мне нравится", "Лайки всех подключённых сервисов")
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceChip("Яндекс Музыка", account != null)
+                SourceChip("VK Музыка — скоро", false)
+            }
+        }
+        if (account == null) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PixelCat(120.dp)
+                    Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                    Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
+                }
+            }
+            return@LazyColumn
+        }
+        val all = likes.data
+        if (all == null) {
+            item { LoadBox(likes) {} }
+            return@LazyColumn
+        }
+        item {
+            NoveltyWave(all)
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(LikesTab.entries) { t ->
+                    FilterChip(
+                        tab == t,
+                        { tab = t },
+                        { Text(if (t == LikesTab.All) "Все (${all.size})" else t.label) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
+                    )
+                }
+            }
+        }
+        when (tab) {
+            LikesTab.All -> allLikes(all) { reloadTick++ }
+            LikesTab.Forgotten -> item { PresetList(all, 0) }
+            LikesTab.Never -> item { PresetList(all, 1) }
+            LikesTab.Smart -> item { SmartPlaylists(all) }
+            LikesTab.Stats -> item { StatsView(all) }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+// ---------- волна с ползунком «Знакомое ↔ Новое» ----------
+
+@Composable
+private fun NoveltyWave(all: List<Track>) {
+    val own by PlayerHub.own.collectAsState()
+    val playing by PlayerHub.playing.collectAsState()
+    var novelty by remember { mutableFloatStateOf(Local.setting(NOVELTY_KEY)?.toFloatOrNull() ?: 0f) }
+    val on = own == "Волна по лайкам"
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.4f), Accent2.copy(alpha = 0.2f), Bg3)))
+            .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Волна по лайкам", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Сдвиньте вправо — подмешаю похожие, которых у вас нет", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            }
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(if (all.isEmpty()) Muted else Color.White)
+                    .clickable(enabled = all.isNotEmpty()) { if (on) PlayerHub.toggle() else PlayerHub.startOwnWave("Волна по лайкам", all, novelty) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(if (on && playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Запустить волну", tint = Color.Black) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Знакомое", fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
+            Slider(
+                value = novelty,
+                onValueChange = { novelty = it },
+                onValueChangeFinished = { Local.setSetting(NOVELTY_KEY, novelty.toString()) },
+                valueRange = 0f..0.5f,
+                steps = 9,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            Text("Новое ${(novelty * 100).toInt()}%", fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
+        }
+    }
+}
+
+// ---------- все лайки ----------
+
+private fun LazyListScope.allLikes(all: List<Track>, reload: () -> Unit) {
+    item { AllLikesHeader(all, reload) }
+}
+
+@Composable
+private fun AllLikesHeader(all: List<Track>, reload: () -> Unit) {
+    val ctx = LocalContext.current
+    var filter by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(Sort.Added) }
+    val mode by AutoDownload.mode.collectAsState()
+    var msg by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf<List<Wanted>?>(null) }
+    var exportFormat by remember { mutableStateOf("csv") }
+    val shown = all.filtered(filter).sortedBy(sort)
+
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val items = shown.map { t ->
+                val d = Downloads.get(t.id)
+                val s = t.toSmartItem(d != null)
+                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: "https://music.yandex.ru/track/${t.id}")
+            }
+            val text = Local.exportText(exportFormat, items)
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        }.onSuccess { msg = "Сохранено: ${shown.size} треков" }.onFailure { msg = it.text() }
+    }
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }.orEmpty()
+            Local.importParse(text)
+        }.onSuccess { list -> if (list.isEmpty()) msg = "В файле не нашлось строк «Исполнитель - Название»" else importing = list }
+            .onFailure { msg = it.text() }
+    }
+
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
+            DownloadAllButton(all)
+        }
+        Text("Автоскачивание новых лайков", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(AutoDownload.Mode.entries) { m ->
+                FilterChip(
+                    mode == m,
+                    {
+                        AutoDownload.setMode(m, all.map { it.id })
+                        msg = if (m == AutoDownload.Mode.Off) "Автоскачивание выключено" else "Новые лайки будут скачиваться: ${m.label.lowercase()}"
+                    },
+                    { Text(m.label) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent2.copy(alpha = 0.5f)),
+                )
+            }
+        }
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { exportFormat = "csv"; saver.launch("Мне нравится.csv") }) { Text("Экспорт CSV") }
+            TextButton(onClick = { exportFormat = "m3u"; saver.launch("Мне нравится.m3u") }) { Text("Экспорт M3U") }
+            TextButton(onClick = { opener.launch(arrayOf("*/*")) }) { Text("Импорт…") }
+        }
+        msg?.let { Text(it, color = Accent2, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).clickable { msg = null }) }
+        Text("${shown.size} треков · ${fmtTime(shown.sumOf { it.durationMs ?: 0 })}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
+        SortAndFilter(sort, { sort = it }, filter, { filter = it })
+        shown.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
+    }
+
+    importing?.let { list ->
+        ImportDialog(list, all.map { it.id }.toSet()) { added ->
+            importing = null
+            if (added > 0) {
+                msg = "Добавлено в «Мне нравится»: $added"
+                reload()
+                PlayerHub.loadLikes()
+            }
+        }
+    }
+}
+
+// ---------- импорт ----------
+
+private data class Match(val wanted: Wanted, val track: Track?, val pick: Boolean)
+
+private fun norm(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+@Composable
+private fun ImportDialog(wanted: List<Wanted>, liked: Set<String>, onClose: (Int) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val matches = remember { mutableStateListOf<Match>() }
+    var busy by remember { mutableStateOf(false) }
+    val total = wanted.size.coerceAtMost(300)
+
+    LaunchedEffect(wanted) {
+        for (w in wanted.take(300)) {
+            val track = runCatching {
+                val list = Ym.search("${w.artist} ${w.title}", "track").tracks?.results.orEmpty()
+                list.firstOrNull { norm(it.title) == norm(w.title) } ?: list.firstOrNull()
+            }.getOrNull()
+            matches.add(Match(w, track, track != null && track.id !in liked))
+        }
+    }
+    val picked = matches.filter { it.pick && it.track != null }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose(0) },
+        title = { Text("Импорт в «Мне нравится»") },
+        text = {
+            Column {
+                Text("Найдено ${matches.size} из $total", color = Muted, fontSize = 13.sp)
+                if (matches.size < total) LinearProgressIndicator(progress = { matches.size / total.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    matches.forEachIndexed { i, m ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = m.pick,
+                                enabled = m.track != null && m.track.id !in liked,
+                                onCheckedChange = { matches[i] = m.copy(pick = it) },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("${m.wanted.artist} — ${m.wanted.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                Text(
+                                    when {
+                                        m.track == null -> "не найдено"
+                                        m.track.id in liked -> "уже в лайках"
+                                        else -> "${m.track.artistNames} — ${m.track.title}"
+                                    },
+                                    color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = picked.isNotEmpty() && !busy, onClick = {
+                busy = true
+                scope.launch {
+                    var n = 0
+                    for (m in picked) if (runCatching { Ym.setTrackLike(m.track!!.id, true) }.isSuccess) n++
+                    onClose(n)
+                }
+            }) { Text(if (busy) "Добавляю…" else "Лайкнуть ${picked.size}") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onClose(0) }) { Text("Отмена") } },
+    )
+}
+
+// ---------- «Давно не слушал» / «Ещё не слушал» ----------
+
+@Composable
+private fun PresetList(all: List<Track>, preset: Int) {
+    val done by Downloads.done.collectAsState()
+    val res = rememberLoad(all, preset, done.size) { Local.smartApply(itemsOf(all), Local.presets()[preset]) }
+    val byId = remember(all) { all.associateBy { it.id } }
+    Column {
+        Text(
+            if (preset == 0) "Лайки, которые вы слушали, но не возвращались больше месяца — сначала самые давние."
+            else "Лайкнуто, но в Sonora ещё ни разу не играло.",
+            color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp),
+        )
+        LoadBox(res) { keys ->
+            val tracks = keys.mapNotNull { byId[it] }
+            Column {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty()) { Text("Слушать") }
+                    OutlinedButton(
+                        onClick = { PlayerHub.startOwnWave(if (preset == 0) "Волна: давно не слушал" else "Волна: ещё не слушал", tracks) },
+                        enabled = tracks.isNotEmpty(),
+                    ) { Text("Волна по ним") }
+                }
+                Text("${tracks.size} треков", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
+                if (tracks.isEmpty()) Empty(if (preset == 0) "Таких пока нет — история прослушиваний только копится." else "Вы послушали все свои лайки!")
+                tracks.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }) }
+            }
+        }
+    }
+}
+
+// ---------- умные плейлисты ----------
+
+@Composable
+private fun SmartPlaylists(all: List<Track>) {
+    var lists by remember {
+        mutableStateOf(runCatching { Ym.json.decodeFromString<List<Rules>>(Local.setting(SMART_KEY) ?: "[]") }.getOrDefault(emptyList()))
+    }
+    var current by remember { mutableStateOf<Int?>(null) }
+    var editing by remember { mutableStateOf<Pair<Int?, Rules>?>(null) }
+    var askDelete by remember { mutableStateOf(false) }
+    fun persist(next: List<Rules>) {
+        lists = next
+        Local.setSetting(SMART_KEY, Ym.json.encodeToString(next))
+    }
+
+    Column(Modifier.padding(top = 8.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { editing = null to Rules() }) { Text("Новый умный плейлист") }
+        }
+        if (lists.isEmpty()) {
+            Text("Плейлисты собираются сами по правилам — например, «рок 2000-х, давно не слушал».", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+        }
+        LazyRow(contentPadding = PaddingValues(16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(lists) { i, r ->
+                FilterChip(current == i, { current = i }, { Text(r.name) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent))
+            }
+        }
+        current?.let { idx ->
+            lists.getOrNull(idx)?.let { rules ->
+                SmartView(all, rules, onEdit = { editing = idx to rules }, onDelete = { askDelete = true })
+            }
+        }
+    }
+
+    editing?.let { (idx, rules) ->
+        RulesDialog(rules, onClose = { editing = null }) { r ->
+            val next = if (idx == null) lists + r else lists.mapIndexed { i, x -> if (i == idx) r else x }
+            persist(next)
+            current = idx ?: (next.size - 1)
+            editing = null
+        }
+    }
+    if (askDelete) {
+        val idx = current
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Удалить умный плейлист?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDelete = false
+                    if (idx != null) persist(lists.filterIndexed { i, _ -> i != idx })
+                    current = null
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Отмена") } },
+        )
+    }
+}
+
+@Composable
+private fun SmartView(all: List<Track>, rules: Rules, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val res = rememberLoad(all, rules) { Local.smartApply(itemsOf(all), rules) }
+    val byId = remember(all) { all.associateBy { it.id } }
+    LoadBox(res) { keys ->
+        val tracks = keys.mapNotNull { byId[it] }
+        Column {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty()) { Text("Слушать") }
+                OutlinedButton(onClick = { PlayerHub.startOwnWave("Волна: ${rules.name}", tracks) }, enabled = tracks.isNotEmpty()) { Text("Волна") }
+            }
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DownloadAllButton(tracks)
+                TextButton(onClick = onEdit) { Text("Правила") }
+                TextButton(onClick = onDelete) { Text("Удалить") }
+            }
+            Text("${tracks.size} треков", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
+            if (tracks.isEmpty()) Empty("Под правила пока ничего не подходит.")
+            tracks.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }) }
+        }
+    }
+}
+
+@Composable
+private fun RulesDialog(initial: Rules, onClose: () -> Unit, onSave: (Rules) -> Unit) {
+    var r by remember { mutableStateOf(initial) }
+    @Composable
+    fun numField(label: String, value: Int?, set: (Int?) -> Unit, modifier: Modifier = Modifier) = OutlinedTextField(
+        value = value?.toString().orEmpty(),
+        onValueChange = { v -> set(v.filter { it.isDigit() }.take(6).toIntOrNull()) },
+        label = { Text(label, fontSize = 12.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Умный плейлист") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(r.name, { r = r.copy(name = it) }, label = { Text("Название") }, singleLine = true)
+                OutlinedTextField(r.artist.orEmpty(), { r = r.copy(artist = it.ifBlank { null }) }, label = { Text("Исполнитель содержит") }, singleLine = true)
+                OutlinedTextField(r.text.orEmpty(), { r = r.copy(text = it.ifBlank { null }) }, label = { Text("Исполнитель/название/альбом") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    numField("Год от", r.yearFrom, { r = r.copy(yearFrom = it) }, Modifier.weight(1f))
+                    numField("до", r.yearTo, { r = r.copy(yearTo = it) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    numField("Длит. от, сек", r.minDurationSec, { r = r.copy(minDurationSec = it) }, Modifier.weight(1f))
+                    numField("до", r.maxDurationSec, { r = r.copy(maxDurationSec = it) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    numField("Слушал ≥ раз", r.minPlays, { r = r.copy(minPlays = it) }, Modifier.weight(1f))
+                    numField("Не слушал > дней", r.notPlayedDays, { r = r.copy(notPlayedDays = it) }, Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(r.neverPlayed, { r = r.copy(neverPlayed = it) }); Text("ни разу не слушал", fontSize = 14.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(r.downloadedOnly, { r = r.copy(downloadedOnly = it) }); Text("только скачанные", fontSize = 14.sp)
+                }
+                Text("Порядок", color = Muted, fontSize = 12.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("original" to "как в лайках", "mostPlayed" to "чаще слушаю", "leastRecent" to "давно не слушал", "random" to "случайно")) { (k, l) ->
+                        FilterChip(r.sort == k, { r = r.copy(sort = k) }, { Text(l, fontSize = 12.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent))
+                    }
+                }
+                numField("Не больше треков", r.limit, { r = r.copy(limit = it) }, Modifier.width(180.dp))
+            }
+        },
+        confirmButton = { TextButton(enabled = r.name.isNotBlank(), onClick = { onSave(r.copy(name = r.name.trim())) }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
+    )
+}
+
+// ---------- статистика ----------
+
+@Composable
+private fun StatsView(all: List<Track>) {
+    val res = rememberLoad(all) { Local.stats(itemsOf(all)) }
+    val byId = remember(all) { all.associateBy { it.id } }
+    LoadBox(res) { sum: Summary ->
+        val hours = sum.totalMs / 3_600_000.0
+        Column(Modifier.padding(top = 8.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(if (hours >= 10) "${hours.toInt()}" else "%.1f".format(hours), "часов", Modifier.weight(1f))
+                StatTile("${sum.totalPlays}", "прослушиваний", Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile("${sum.playsWeek}", "за неделю", Modifier.weight(1f))
+                StatTile("${sum.playedTracks}/${all.size}", "лайков слушали", Modifier.weight(1f))
+            }
+            if (sum.totalPlays == 0) {
+                Empty("Статистика появится, когда вы послушаете что-нибудь в Sonora.")
+                return@Column
+            }
+            Text("Топ исполнителей", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
+            val maxMs = (sum.topArtists.maxOfOrNull { it.playedMs } ?: 1L).coerceAtLeast(1L)
+            sum.topArtists.forEach { a ->
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp), fontSize = 14.sp)
+                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Bg3)) {
+                        Box(
+                            Modifier.fillMaxWidth(a.playedMs / maxMs.toFloat()).height(10.dp)
+                                .background(Brush.horizontalGradient(listOf(Accent, Accent2))),
+                        )
+                    }
+                    Text(fmtTime(a.playedMs), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+            Text("Чаще всего", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
+            val top = sum.topTracks.mapNotNull { byId[it.key] }
+            top.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(top, i) }, number = i + 1) }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Bg2).padding(14.dp)) {
+        Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Muted, fontSize = 13.sp)
+    }
+}

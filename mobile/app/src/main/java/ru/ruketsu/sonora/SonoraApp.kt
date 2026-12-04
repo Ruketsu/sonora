@@ -1,6 +1,7 @@
 package ru.ruketsu.sonora
 
 import android.app.Application
+import ru.ruketsu.sonora.data.AutoDownload
 import ru.ruketsu.sonora.data.Downloads
 import ru.ruketsu.sonora.data.Local
 import ru.ruketsu.sonora.data.Ym
@@ -11,6 +12,7 @@ class SonoraApp : Application() {
         super.onCreate()
         Ym.init(this)
         Local.init(this)
+        AutoDownload.init(this)
         Downloads.init(this)
         PlayerHub.init(this)
     }
