@@ -34,7 +34,8 @@ fn login_via_page(vk: &VkClient) -> bool {
     let url = vk_core::auth_url();
     println!("\n1) Сейчас откроется страница входа VK (если не открылась — скопируйте ссылку в браузер):\n   {url}");
     // Открыть в браузере по умолчанию (только просмотр страницы VK).
-    let _ = std::process::Command::new("explorer").arg(&url).spawn();
+    // rundll32 передаёт ссылку браузеру без искажений (explorer может испортить «&»).
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
     println!("2) Войдите в VK любым способом и разрешите доступ.");
     println!("3) Браузер покажет страницу oauth.vk.com/blank.html — скопируйте адрес из адресной строки целиком.");
     let pasted = ask("Вставьте адрес сюда и нажмите Enter: ");

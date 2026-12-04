@@ -19,8 +19,10 @@ const V: &str = "5.131";
 /// Пользователь входит на сайте VK любым способом VK ID; после входа браузер
 /// попадает на `oauth.vk.com/blank.html#access_token=…&user_id=…`.
 pub fn auth_url() -> String {
+    // redirect_uri закодирован: иначе часть браузеров склеивает его с остальными
+    // параметрами («blank.html&display…» → 404 без токена).
     format!(
-        "https://oauth.vk.com/authorize?client_id={CLIENT_ID}&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&revoke=1&v={V}"
+        "https://oauth.vk.com/authorize?client_id={CLIENT_ID}&display=page&response_type=token&revoke=1&v={V}&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html"
     )
 }
 
