@@ -1,6 +1,8 @@
 package ru.ruketsu.sonora.data
 
 import android.content.Context
+import android.media.MediaScannerConnection
+import android.os.Environment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +35,17 @@ object Downloads {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError
 
+    private lateinit var appContext: Context
+
+    /** Куда кладутся mp3: общая папка Music/Sonora (видна другим плеерам), иначе — внутренняя. */
+    private fun musicDir(): File {
+        val shared = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Sonora")
+        return if ((shared.isDirectory || shared.mkdirs()) && shared.canWrite()) shared else dir
+    }
+
     fun init(context: Context) {
+        appContext = context.applicationContext
+        // В dir — индекс и обложки; сами mp3 — в musicDir().
         dir = File(context.filesDir, "downloads").apply { mkdirs() }
         val index = File(dir, "index.json")
         val list: List<Downloaded> = runCatching {
@@ -52,6 +64,13 @@ object Downloads {
     }
 
     private fun safe(id: String) = id.substringBefore(':').filter { it.isLetterOrDigit() }
+
+    /** «Исполнитель - Название [id].mp3» — понятно в файловом менеджере и без коллизий. */
+    private fun fileName(t: Track, id: String): String {
+        val raw = "${t.artistNames} - ${t.title} [$id]"
+        val clean = raw.replace(Regex("""[\\/:*?"<>|\n\r\t]"""), "_").trim().take(150)
+        return "$clean.mp3"
+    }
 
     /** Ставит треки в очередь (скачанные, уже ждущие и недоступные пропускаются). */
     fun download(tracks: List<Track>) {
@@ -82,8 +101,12 @@ object Downloads {
 
     private suspend fun fetch(t: Track): Downloaded {
         val name = safe(t.id)
-        val file = File(dir, "$name.mp3")
+        val file = File(musicDir(), fileName(t, name))
         val size = Ym.client.downloadTrack(t.id, file.absolutePath).toLong()
+        // Сообщаем системе о новом файле, чтобы его увидели другие плееры.
+        MediaScannerConnection.scanFile(appContext, arrayOf(file.absolutePath), null, null)
+        // Похожие — сразу, для офлайн-волны по скачанному.
+        runCatching { Local.similarBackfill(listOf(t.id), 1) }
 
         var cover: String? = null
         t.coverUrl(400)?.let { url ->

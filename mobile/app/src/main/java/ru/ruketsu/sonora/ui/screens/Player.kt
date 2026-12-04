@@ -71,6 +71,7 @@ import ru.ruketsu.sonora.data.Lyrics
 import ru.ruketsu.sonora.data.Ym
 import ru.ruketsu.sonora.data.artistNames
 import ru.ruketsu.sonora.data.fmtTime
+import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.player.PlayerHub
 import ru.ruketsu.sonora.player.Sleep
@@ -131,6 +132,7 @@ fun PlayerScreen(onClose: () -> Unit) {
     val dur by PlayerHub.duration.collectAsState()
     val liked by PlayerHub.liked.collectAsState()
     val wave by PlayerHub.wave.collectAsState()
+    val own by PlayerHub.own.collectAsState()
     val shuffle by PlayerHub.shuffle.collectAsState()
     val repeat by PlayerHub.repeat.collectAsState()
     val sleep by PlayerHub.sleep.collectAsState()
@@ -147,7 +149,10 @@ fun PlayerScreen(onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Свернуть") }
             Text(
-                listOfNotNull(wave?.title, if (track != null && done.containsKey(track.id)) "скачан" else null).joinToString(" · "),
+                listOfNotNull(
+                    wave?.title ?: own,
+                    if (track != null && (track.isLocal || done.containsKey(track.id))) "с устройства" else null,
+                ).joinToString(" · "),
                 color = Accent2,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
@@ -174,14 +179,16 @@ fun PlayerScreen(onClose: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable {
-                            track.artists.firstOrNull()?.let { onClose(); nav.navigate(Routes.artist(it.id)) }
+                            track.artists.firstOrNull()?.takeIf { it.id.isNotBlank() }?.let { onClose(); nav.navigate(Routes.artist(it.id)) }
                         },
                     )
                 }
                 if (wave != null) IconButton(onClick = { PlayerHub.dislikeCurrent() }) { Icon(Icons.Default.Block, "Не рекомендовать", tint = Muted) }
-                IconButton(onClick = { PlayerHub.toggleLike(track) }) {
-                    val on = track.id in liked
-                    Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+                if (!track.isLocal) {
+                    IconButton(onClick = { PlayerHub.toggleLike(track) }) {
+                        val on = track.id in liked
+                        Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+                    }
                 }
             }
 
@@ -199,7 +206,7 @@ fun PlayerScreen(onClose: () -> Unit) {
             }
 
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { PlayerHub.toggleShuffle() }, enabled = wave == null) {
+                IconButton(onClick = { PlayerHub.toggleShuffle() }, enabled = wave == null && own == null) {
                     Icon(Icons.Default.Shuffle, "Перемешать", tint = if (shuffle) Accent else Muted)
                 }
                 IconButton(onClick = { PlayerHub.prev() }) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(36.dp)) }
@@ -211,7 +218,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                     else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза", tint = Bg, modifier = Modifier.size(40.dp))
                 }
                 IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Default.SkipNext, "Дальше", Modifier.size(36.dp)) }
-                IconButton(onClick = { PlayerHub.cycleRepeat() }, enabled = wave == null) {
+                IconButton(onClick = { PlayerHub.cycleRepeat() }, enabled = wave == null && own == null) {
                     Icon(
                         if (repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         "Повтор",
@@ -322,7 +329,8 @@ private fun LyricsPane(trackId: String, pos: Long) {
     LaunchedEffect(trackId) {
         val local = Downloads.get(trackId)?.lyrics
         state = try {
-            lyrics = local ?: Ym.lyrics(trackId)
+            // У своих файлов («local:…») текста из сервиса нет.
+            lyrics = local ?: if (trackId.startsWith("local:")) null else Ym.lyrics(trackId)
             if (lyrics == null) "none" else "ok"
         } catch (e: Exception) {
             e.text()

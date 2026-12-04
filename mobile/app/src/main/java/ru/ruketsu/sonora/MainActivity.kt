@@ -20,7 +20,7 @@ import ru.ruketsu.sonora.ui.SonoraTheme
 class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
 
-    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +29,12 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Уведомление плеера (Android 13+); на Android ≤ 9 — запись загрузок в Music/Sonora.
+        val ask = buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (ask.isNotEmpty()) permissions.launch(ask.toTypedArray())
         setContent { SonoraTheme { SonoraRoot() } }
     }
 

@@ -10,6 +10,7 @@ name = "ym_ffi"
 
 [dependencies]
 ym-core = { path = "../ym-core" }
+sonora-core = { path = "../sonora-core" }
 uniffi = { version = "0.29", features = ["tokio"] }
 serde = "1"
 serde_json = "1"

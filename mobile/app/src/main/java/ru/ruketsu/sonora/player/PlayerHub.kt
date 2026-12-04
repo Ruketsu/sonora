@@ -25,7 +25,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import ru.ruketsu.sonora.data.Candidate
 import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.Local
+import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.Track
 import ru.ruketsu.sonora.data.Ym
 import ru.ruketsu.sonora.data.artistNames
@@ -83,6 +86,9 @@ object PlayerHub {
     val shuffle: StateFlow<Boolean> = _shuffle
     private val _repeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeat: StateFlow<Int> = _repeat
+    /** Своя волна (по локальным/лайкам) — её название; null — не играет. */
+    private val _own = MutableStateFlow<String?>(null)
+    val own: StateFlow<String?> = _own
 
     /** Подписанные ссылки на mp3 живут недолго — кэшируем на 10 минут. */
     private val urlCache = ConcurrentHashMap<String, Pair<String, Long>>()
@@ -107,14 +113,36 @@ object PlayerHub {
         player.addListener(listener)
         scope.launch {
             while (isActive) {
-                if (player.isPlaying) _position.value = player.currentPosition
+                if (player.isPlaying) {
+                    _position.value = player.currentPosition
+                    listening?.let { if (player.currentPosition > it.maxMs) it.maxMs = player.currentPosition }
+                }
                 delay(500)
             }
         }
     }
 
+    // ---------- история прослушиваний (для своей волны) ----------
+
+    private class Listening(val key: String, val durationMs: Long, var maxMs: Long = 0)
+    private var listening: Listening? = null
+
+    /** Закрывает прослушивание текущего трека и пишет его в историю. */
+    private fun finishListening(completed: Boolean) {
+        val l = listening ?: return
+        listening = null
+        val played = if (completed) l.durationMs else l.maxMs
+        if (played < 1000 && !completed) return
+        Local.recordPlay(l.key, played, l.durationMs)
+    }
+
+    private fun startListening(t: Track?) {
+        listening = t?.let { Listening(it.id, it.durationMs ?: player.duration.coerceAtLeast(0)) }
+    }
+
     /** Вызывается на потоке загрузчика ExoPlayer: блокировка здесь допустима. */
     private fun resolve(id: String): Uri {
+        tracks[id]?.file?.let { return Uri.fromFile(File(it)) } // свой файл
         Downloads.get(id)?.let { return Uri.fromFile(File(it.file)) }
         urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
         val url = try {
@@ -128,11 +156,11 @@ object PlayerHub {
 
     private fun mediaItem(t: Track): MediaItem {
         tracks[t.id] = t
-        val local = Downloads.get(t.id)?.cover?.let { Uri.fromFile(File(it)) }
+        val local = (t.localCover ?: Downloads.get(t.id)?.cover)?.let { Uri.fromFile(File(it)) }
         val art = local ?: t.coverUrl(400)?.let(Uri::parse)
         return MediaItem.Builder()
             .setMediaId(t.id)
-            .setUri("ym://track/${t.id}")
+            .setUri(Uri.Builder().scheme("ym").authority("track").appendPath(t.id).build())
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(t.title)
@@ -155,15 +183,19 @@ object PlayerHub {
         override fun onPlaybackStateChanged(state: Int) {
             _buffering.value = state == Player.STATE_BUFFERING
             if (state == Player.STATE_READY) _duration.value = player.duration.coerceAtLeast(0)
+            if (state == Player.STATE_ENDED) finishListening(completed = true) // доиграли последний трек
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) = syncQueue()
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             val prev = lastStarted
-            if (prev != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            val auto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            if (prev != null && auto) {
                 feedback("trackFinished", prev, (_duration.value / 1000.0))
             }
+            finishListening(completed = auto)
+            startListening(item?.mediaId?.let { tracks[it] })
             syncQueue()
             _position.value = 0
             _duration.value = _current.value?.durationMs ?: 0
@@ -171,8 +203,9 @@ object PlayerHub {
                 feedback("trackStarted", it, null)
                 lastStarted = it
             }
-            val w = _wave.value
-            if (w != null && player.currentMediaItemIndex >= player.mediaItemCount - 2) extendWave()
+            val nearEnd = player.currentMediaItemIndex >= player.mediaItemCount - 2
+            if (_wave.value != null && nearEnd) extendWave()
+            if (_own.value != null && nearEnd) extendOwn()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -220,6 +253,7 @@ object PlayerHub {
         val startTrack = list.getOrNull(start)
         val idx = playable.indexOf(startTrack).coerceAtLeast(0)
         _wave.value = null
+        _own.value = null
         _error.value = null
         player.shuffleModeEnabled = false
         player.setMediaItems(playable.map(::mediaItem), idx, 0)
@@ -235,6 +269,7 @@ object PlayerHub {
                 val r = Ym.stationTracks(station, null)
                 val list = r.sequence.map { it.track }.filter { it.playable }
                 _wave.value = WaveSource(station, r.batchId, title)
+                _own.value = null
                 player.shuffleModeEnabled = false
                 player.repeatMode = Player.REPEAT_MODE_OFF
                 player.setMediaItems(list.map(::mediaItem), 0, 0)
@@ -261,6 +296,56 @@ object PlayerHub {
                 val fresh = r.sequence.map { it.track }.filter { it.playable && it.id !in have }
                 player.addMediaItems(fresh.map(::mediaItem))
                 _wave.value = w.copy(batchId = r.batchId)
+            }
+        }
+    }
+
+    // ---------- своя волна ----------
+
+    private var ownPool: List<Candidate> = emptyList()
+    private var ownTracks: Map<String, Track> = emptyMap()
+
+    /**
+     * Своя волна по набору треков (локальные, скачанные, лайки): следующие треки
+     * подбирает движок sonora-core по истории, лайкам и графу похожести. Работает офлайн.
+     */
+    fun startOwnWave(title: String, list: List<Track>) {
+        val playable = list.filter { it.playable }
+        if (playable.isEmpty()) return
+        ownTracks = playable.associateBy { it.id }
+        val liked = _liked.value
+        ownPool = playable.map { Candidate(it.id, it.artists.firstOrNull()?.name.orEmpty(), it.id in liked) }
+        scope.launch {
+            try {
+                _error.value = null
+                _buffering.value = true
+                val keys = Local.waveNext(ownPool, null, emptyList(), 6)
+                val first = keys.mapNotNull { ownTracks[it] }
+                _wave.value = null
+                _own.value = title
+                player.shuffleModeEnabled = false
+                player.repeatMode = Player.REPEAT_MODE_OFF
+                player.setMediaItems(first.map(::mediaItem), 0, 0)
+                player.prepare()
+                player.play()
+            } catch (e: Exception) {
+                _error.value = e.text()
+                _buffering.value = false
+            }
+            // Пока есть сеть — дособираем граф похожести для треков Яндекса.
+            val yandex = playable.filter { !it.isLocal }.map { it.id }
+            if (yandex.isNotEmpty()) runCatching { Local.similarBackfill(yandex, 25) }
+        }
+    }
+
+    private var extendingOwn: Job? = null
+    private fun extendOwn() {
+        if (_own.value == null || extendingOwn?.isActive == true) return
+        extendingOwn = scope.launch {
+            runCatching {
+                val q = _queue.value
+                val keys = Local.waveNext(ownPool, q.lastOrNull()?.id, q.takeLast(60).map { it.id }, 5)
+                if (_own.value != null) player.addMediaItems(keys.mapNotNull { ownTracks[it] }.map(::mediaItem))
             }
         }
     }
@@ -317,11 +402,11 @@ object PlayerHub {
     }
 
     fun toggleShuffle() {
-        if (_wave.value == null) player.shuffleModeEnabled = !player.shuffleModeEnabled
+        if (_wave.value == null && _own.value == null) player.shuffleModeEnabled = !player.shuffleModeEnabled
     }
 
     fun cycleRepeat() {
-        if (_wave.value != null) return
+        if (_wave.value != null || _own.value != null) return
         player.repeatMode = when (player.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
@@ -396,9 +481,11 @@ object PlayerHub {
     }
 
     fun stop() {
+        finishListening(completed = false)
         player.stop()
         player.clearMediaItems()
         _wave.value = null
+        _own.value = null
         setSleep(null)
     }
 }

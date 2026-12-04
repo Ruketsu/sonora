@@ -42,7 +42,43 @@ data class Track(
     val coverUri: String? = null,
     val available: Boolean? = null,
     val contentWarning: String? = null,
+    /** "local" — свой файл; null — Яндекс Музыка. */
+    val source: String? = null,
+    /** Путь к файлу для своих треков. */
+    val file: String? = null,
+    /** Обложка из тегов своего файла. */
+    val localCover: String? = null,
 )
+
+/** Свой файл из папки (sonora-core/src/library.rs). */
+@Serializable
+data class LocalTrack(
+    val key: String = "",
+    val file: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val year: Int? = null,
+    val durationMs: Long = 0,
+    val cover: String? = null,
+)
+
+/** Кандидат своей волны (sonora-core/src/wave.rs). */
+@Serializable
+data class Candidate(val key: String, val artist: String, val liked: Boolean)
+
+fun LocalTrack.toTrack() = Track(
+    id = key,
+    title = title,
+    durationMs = durationMs,
+    artists = if (artist.isNotBlank()) listOf(Artist(name = artist)) else emptyList(),
+    albums = if (album.isNotBlank()) listOf(Album(title = album, year = year)) else emptyList(),
+    source = "local",
+    file = file,
+    localCover = cover,
+)
+
+val Track.isLocal get() = source == "local"
 
 @Serializable
 data class PlaylistCover(

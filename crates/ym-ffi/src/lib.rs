@@ -34,6 +34,71 @@ fn js<T: Serialize>(v: ym_core::Result<T>) -> R {
     serde_json::to_string(&v).map_err(|e| YmError::Other { msg: e.to_string() })
 }
 
+// ---------- sonora-core: история, своя волна, локальная библиотека ----------
+
+impl From<sonora_core::Error> for YmError {
+    fn from(e: sonora_core::Error) -> Self {
+        YmError::Other { msg: e.to_string() }
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, YmError> {
+    serde_json::from_str(s).map_err(|e| YmError::Other { msg: e.to_string() })
+}
+
+/// Локальное хранилище Sonora на устройстве (SQLite). Методы синхронные и быстрые,
+/// кроме `scan` — его вызывать из фонового потока.
+#[derive(uniffi::Object)]
+pub struct SonoraStore {
+    inner: sonora_core::Store,
+}
+
+#[uniffi::export]
+impl SonoraStore {
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Arc<Self>, YmError> {
+        Ok(Arc::new(Self { inner: sonora_core::Store::open(path)? }))
+    }
+
+    pub fn record_play(&self, key: String, played_ms: u64, duration_ms: u64) -> Result<(), YmError> {
+        Ok(self.inner.record_play(&key, played_ms, duration_ms)?)
+    }
+
+    /// `pool_json` — массив Candidate; возвращает JSON-массив ключей.
+    pub fn wave_next(&self, pool_json: String, seed: Option<String>, session_json: String, count: u32) -> R {
+        let pool: Vec<sonora_core::Candidate> = parse(&pool_json)?;
+        let session: Vec<String> = parse(&session_json)?;
+        js(sonora_core::wave::next(&self.inner, &pool, seed.as_deref(), &session, count as usize)
+            .map_err(|e| ym_core::Error::Api(e.to_string())))
+    }
+
+    pub fn set_similar(&self, key: String, others_json: String) -> Result<(), YmError> {
+        let others: Vec<String> = parse(&others_json)?;
+        Ok(self.inner.set_similar(&key, &others)?)
+    }
+
+    /// Из `keys_json` — ключи, для которых граф похожести ещё не собирался (JSON-массив).
+    pub fn missing_similar(&self, keys_json: String) -> R {
+        let keys: Vec<String> = parse(&keys_json)?;
+        js(self.inner.missing_similar(&keys).map_err(|e| ym_core::Error::Api(e.to_string())))
+    }
+
+    /// Сканирует папки (`folders_json` — массив путей), обложки кладёт в `cover_dir`.
+    pub fn scan(&self, folders_json: String, cover_dir: String) -> R {
+        let folders: Vec<String> = parse(&folders_json)?;
+        js(sonora_core::library::scan(&self.inner, &folders, std::path::Path::new(&cover_dir))
+            .map_err(|e| ym_core::Error::Api(e.to_string())))
+    }
+
+    pub fn setting(&self, name: String) -> Result<Option<String>, YmError> {
+        Ok(self.inner.setting(&name)?)
+    }
+
+    pub fn set_setting(&self, name: String, value: String) -> Result<(), YmError> {
+        Ok(self.inner.set_setting(&name, &value)?)
+    }
+}
+
 #[uniffi::export]
 pub fn auth_url() -> String {
     ym_core::auth_url()

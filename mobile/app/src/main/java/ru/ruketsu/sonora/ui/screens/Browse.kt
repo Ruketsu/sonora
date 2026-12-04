@@ -119,7 +119,7 @@ fun ScreenTitle(title: String, action: (@Composable () -> Unit)? = null) {
 // ---------- Главная ----------
 
 @Composable
-fun HomeScreen(account: AccountStatus, onLogout: () -> Unit) {
+fun HomeScreen() {
     val nav = LocalNav.current
     val wave by PlayerHub.wave.collectAsState()
     val playing by PlayerHub.playing.collectAsState()
@@ -127,23 +127,9 @@ fun HomeScreen(account: AccountStatus, onLogout: () -> Unit) {
     val personal = rememberLoad { Ym.personalPlaylists() }
     val chart = rememberLoad { Ym.chart() }
     val releases = rememberLoad { Ym.newReleases() }
-    var askLogout by remember { mutableStateOf(false) }
     val waveOn = wave?.station == "user:onyourwave"
 
     LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            ScreenTitle("Главная") {
-                IconButton(onClick = { askLogout = true }) { Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = Muted) }
-            }
-            val name = account.account.displayName ?: account.account.login
-            val plus = account.plus?.hasPlus == true
-            Text(
-                listOfNotNull(name, if (plus) "Плюс активен" else "без Плюса — 30 сек").joinToString(" · "),
-                color = if (plus) Accent2 else Muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
         item {
             Box(
                 Modifier
@@ -200,16 +186,6 @@ fun HomeScreen(account: AccountStatus, onLogout: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
-
-    if (askLogout) {
-        AlertDialog(
-            onDismissRequest = { askLogout = false },
-            title = { Text("Выйти из аккаунта?") },
-            text = { Text("Загрузки останутся на устройстве.") },
-            confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } },
-        )
-    }
 }
 
 // ---------- Поиск ----------
@@ -229,7 +205,6 @@ fun SearchScreen() {
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            ScreenTitle("Поиск")
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
@@ -276,7 +251,6 @@ fun CollectionScreen() {
     var tab by rememberSaveable { mutableStateOf(0) }
     val tabs = listOf("Мне нравится", "Плейлисты", "Альбомы", "Исполнители")
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Коллекция")
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
             tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
@@ -365,50 +339,3 @@ private fun MyPlaylists() {
     }
 }
 
-// ---------- Загрузки ----------
-
-@Composable
-fun DownloadsScreen() {
-    val done by Downloads.done.collectAsState()
-    val pending by Downloads.pending.collectAsState()
-    var filter by rememberSaveable { mutableStateOf("") }
-    var askClear by remember { mutableStateOf(false) }
-    val items = done.values.sortedByDescending { it.added }
-    val tracks = items.map { it.track }
-    val size = items.sumOf { it.size }
-    val inQueue = pending.values.count { it == ru.ruketsu.sonora.data.DlStatus.Queued || it == ru.ruketsu.sonora.data.DlStatus.Loading }
-    val f = filter.lowercase()
-    val shown = if (f.isBlank()) tracks else tracks.filter { (it.title + " " + it.artistNames).lowercase().contains(f) }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            ScreenTitle("Загрузки") {
-                if (tracks.isNotEmpty()) IconButton(onClick = { askClear = true }) { Icon(Icons.Default.Delete, "Удалить всё", tint = Muted) }
-            }
-            Text(
-                "Играют без интернета. ${tracks.size} треков · ${fmtSize(size)}" + (if (inQueue > 0) " · в очереди $inQueue" else ""),
-                color = Muted,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayButtons(shown)
-                if (inQueue > 0) OutlinedButton(onClick = { Downloads.cancelQueued() }) { Text("Остановить очередь") }
-                if (tracks.size > 8) OutlinedTextField(filter, { filter = it }, placeholder = { Text("Фильтр") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        if (tracks.isEmpty()) {
-            item { Empty("Пока ничего не скачано. Нажмите «Скачать» на альбоме, плейлисте или в «Мне нравится», либо выберите «Скачать» в меню трека.") }
-        }
-        itemsIndexed(shown, key = { _, t -> t.id }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
-    }
-
-    if (askClear) {
-        AlertDialog(
-            onDismissRequest = { askClear = false },
-            title = { Text("Удалить все загрузки?") },
-            text = { Text("Будет освобождено ${fmtSize(size)}. Треки останутся доступны онлайн.") },
-            confirmButton = { TextButton(onClick = { askClear = false; Downloads.removeAll() }) { Text("Удалить") } },
-            dismissButton = { TextButton(onClick = { askClear = false }) { Text("Отмена") } },
-        )
-    }
-}

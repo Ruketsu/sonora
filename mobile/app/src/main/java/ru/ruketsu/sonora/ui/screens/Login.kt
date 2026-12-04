@@ -38,15 +38,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
-import ru.ruketsu.sonora.data.AccountStatus
+import androidx.compose.runtime.collectAsState
 import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.data.YandexSession
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.ui.Accent
 import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.Muted
 
+/** Вход в Яндекс Музыку — показывается внутри раздела Яндекса, пока вход не выполнен. */
 @Composable
-fun LoginScreen(onLogin: (AccountStatus) -> Unit) {
+fun YandexLoginPanel() {
+    val sessionError by YandexSession.error.collectAsState()
     var web by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
@@ -60,7 +63,7 @@ fun LoginScreen(onLogin: (AccountStatus) -> Unit) {
         error = null
         scope.launch {
             try {
-                onLogin(Ym.login(t))
+                YandexSession.login(t)
             } catch (e: Exception) {
                 error = e.text()
                 web = false
@@ -89,10 +92,10 @@ fun LoginScreen(onLogin: (AccountStatus) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Default.GraphicEq, null, tint = Accent, modifier = Modifier.size(72.dp))
-        Text("Sonora", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Icon(Icons.Default.GraphicEq, null, tint = Accent, modifier = Modifier.size(64.dp))
+        Text("Яндекс Музыка", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Сторонний клиент Яндекс Музыки. Для полных треков нужна подписка Плюс.",
+            "Войдите, чтобы слушать Мою волну, коллекцию, плейлисты и поиск. Для полных треков нужна подписка Плюс.",
             color = Muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(vertical = 12.dp),
@@ -111,7 +114,10 @@ fun LoginScreen(onLogin: (AccountStatus) -> Unit) {
                 Text("Войти")
             }
         }
-        if (error != null) Text(error!!, color = Danger, modifier = Modifier.padding(top = 12.dp))
+        (error ?: sessionError)?.let { msg ->
+            Text(msg, color = Danger, modifier = Modifier.padding(top = 12.dp))
+            TextButton(onClick = { YandexSession.check() }) { Text("Повторить") }
+        }
         Text(
             "Пароль вводится только на странице Яндекса. Приложение хранит лишь токен доступа на этом устройстве.",
             color = Muted,

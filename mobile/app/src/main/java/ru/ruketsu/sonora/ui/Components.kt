@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -69,6 +70,7 @@ import ru.ruketsu.sonora.data.Ym
 import ru.ruketsu.sonora.data.artistNames
 import ru.ruketsu.sonora.data.coverUrl
 import ru.ruketsu.sonora.data.fmtTime
+import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.playable
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.player.PlayerHub
@@ -77,10 +79,11 @@ import java.io.File
 val LocalNav = staticCompositionLocalOf<NavController> { error("нет навигации") }
 
 object Routes {
-    const val HOME = "home"
-    const val SEARCH = "search"
-    const val COLLECTION = "collection"
-    const val DOWNLOADS = "downloads"
+    // Разделы в порядке нижней панели.
+    const val LIKES = "likes"
+    const val YANDEX = "yandex"
+    const val VK = "vk"
+    const val LOCAL = "local"
     const val CHART = "chart"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
@@ -163,7 +166,7 @@ fun CoverImage(url: String?, size: Dp, shape: Shape = RoundedCornerShape(8.dp), 
 @Composable
 fun TrackCover(t: Track, size: Dp, shape: Shape = RoundedCornerShape(8.dp)) {
     val done by Downloads.done.collectAsState()
-    CoverImage(t.coverUrl(if (size > 100.dp) 400 else 100), size, shape, done[t.id]?.cover)
+    CoverImage(t.coverUrl(if (size > 100.dp) 400 else 100), size, shape, t.localCover ?: done[t.id]?.cover)
 }
 
 @Composable
@@ -247,6 +250,7 @@ fun TrackRow(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
+                    t.isLocal -> Icon(Icons.Default.Folder, "Свой файл", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     done.containsKey(t.id) -> Icon(Icons.Default.CheckCircle, "Скачан", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     pending[t.id] == DlStatus.Loading || pending[t.id] == DlStatus.Queued ->
                         CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Accent2)
@@ -263,9 +267,11 @@ fun TrackRow(
                 )
             }
         }
-        IconButton(onClick = { PlayerHub.toggleLike(t) }) {
-            val on = t.id in liked
-            Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+        if (!t.isLocal) {
+            IconButton(onClick = { PlayerHub.toggleLike(t) }) {
+                val on = t.id in liked
+                Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Ещё", tint = Muted) }
@@ -284,18 +290,21 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem({ Text("Играть следующим") }, { PlayerHub.playNext(t); onDismiss() })
         DropdownMenuItem({ Text("Добавить в очередь") }, { PlayerHub.addToQueue(t); onDismiss() })
-        if (done.containsKey(t.id)) {
-            DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
-        } else {
-            DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
+        // Для своих файлов действия сервиса не имеют смысла.
+        if (!t.isLocal) {
+            if (done.containsKey(t.id)) {
+                DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
+            } else {
+                DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
+            }
+            DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
+            t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
+            t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
+            DropdownMenuItem({ Text("Похожие треки") }, {
+                onDismiss()
+                scope.launch { runCatching { Ym.similarTracks(t.id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { PlayerHub.playTracks(it) } }
+            })
         }
-        DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
-        t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
-        t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
-        DropdownMenuItem({ Text("Похожие треки") }, {
-            onDismiss()
-            scope.launch { runCatching { Ym.similarTracks(t.id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { PlayerHub.playTracks(it) } }
-        })
         if (onRemove != null) DropdownMenuItem({ Text("Удалить из плейлиста", color = Danger) }, { onRemove(); onDismiss() })
     }
     if (pickPlaylist) AddToPlaylistDialog(t) { pickPlaylist = false }
