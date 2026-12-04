@@ -15,6 +15,24 @@ const UA: &str = "KateMobileAndroid/56 lite-460 (Android 4.4.2; SDK 19; x86; unk
 const API: &str = "https://api.vk.com/method";
 const V: &str = "5.131";
 
+/// Страница входа VK (OAuth, implicit flow) для того же клиента Kate Mobile.
+/// Пользователь входит на сайте VK любым способом VK ID; после входа браузер
+/// попадает на `oauth.vk.com/blank.html#access_token=…&user_id=…`.
+pub fn auth_url() -> String {
+    format!(
+        "https://oauth.vk.com/authorize?client_id={CLIENT_ID}&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&revoke=1&v={V}"
+    )
+}
+
+/// Токен и id пользователя из адреса после входа (или из вставленной ссылки).
+pub fn token_from_url(url: &str) -> Option<(String, i64)> {
+    let part = url.split_once('#').map(|x| x.1).or_else(|| url.split_once('?').map(|x| x.1))?;
+    let get = |name: &str| part.split('&').find_map(|kv| kv.strip_prefix(&format!("{name}=")[..]));
+    let token = get("access_token").filter(|t| !t.is_empty())?.to_owned();
+    let user_id = get("user_id").and_then(|u| u.parse().ok()).unwrap_or(0);
+    Some((token, user_id))
+}
+
 /// Результат попытки входа.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]

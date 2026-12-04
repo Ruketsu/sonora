@@ -9,7 +9,7 @@ mod client;
 pub mod hls;
 mod models;
 
-pub use client::{LoginResult, VkClient};
+pub use client::{auth_url, token_from_url, LoginResult, VkClient};
 pub use models::*;
 
 #[derive(Debug, thiserror::Error)]

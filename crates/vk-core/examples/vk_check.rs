@@ -22,19 +22,53 @@ fn token_file() -> PathBuf {
     PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("ru.ruketsu.sonora").join("vk_token.json")
 }
 
+fn save_token(token: &str, user_id: i64) {
+    let f = token_file();
+    std::fs::create_dir_all(f.parent().unwrap()).ok();
+    std::fs::write(&f, serde_json::json!({ "token": token, "userId": user_id }).to_string()).ok();
+    println!("✓ Вход выполнен, токен сохранён в {}", f.display());
+}
+
+/// Вход через страницу VK: ссылка открывается в браузере, адрес после входа вставляется сюда.
+fn login_via_page(vk: &VkClient) -> bool {
+    let url = vk_core::auth_url();
+    println!("\n1) Сейчас откроется страница входа VK (если не открылась — скопируйте ссылку в браузер):\n   {url}");
+    // Открыть в браузере по умолчанию (только просмотр страницы VK).
+    let _ = std::process::Command::new("explorer").arg(&url).spawn();
+    println!("2) Войдите в VK любым способом и разрешите доступ.");
+    println!("3) Браузер покажет страницу oauth.vk.com/blank.html — скопируйте адрес из адресной строки целиком.");
+    let pasted = ask("Вставьте адрес сюда и нажмите Enter: ");
+    match vk_core::token_from_url(&pasted) {
+        Some((token, user_id)) => {
+            vk.set_token(Some(token.clone()), user_id);
+            save_token(&token, user_id);
+            true
+        }
+        None => {
+            println!("✗ В адресе нет access_token — скопируйте ссылку именно со страницы blank.html");
+            false
+        }
+    }
+}
+
 async fn login(vk: &VkClient) -> bool {
+    let way = ask("Как войти? 1 — через страницу VK (рекомендуется), 2 — логин и пароль [1]: ");
+    if way != "2" {
+        return login_via_page(vk);
+    }
     let user = ask("Логин VK (телефон или почта): ");
-    let pass = rpassword::prompt_password("Пароль (ввод скрыт): ").unwrap_or_default();
+    // Подсказку печатаем сами: rpassword пишет её байтами UTF-8 прямо в консоль,
+    // и в Windows-консоли кириллица превращается в кракозябры.
+    print!("Пароль (ввод скрыт): ");
+    io::stdout().flush().ok();
+    let pass = rpassword::read_password().unwrap_or_default();
     let mut code: Option<String> = None;
     let mut captcha: Option<(String, String)> = None;
     for _ in 0..5 {
         let cap = captcha.as_ref().map(|(s, k)| (s.as_str(), k.as_str()));
         match vk.login(&user, &pass, code.as_deref(), cap).await {
             Ok(LoginResult::Ok { token, user_id }) => {
-                let f = token_file();
-                std::fs::create_dir_all(f.parent().unwrap()).ok();
-                std::fs::write(&f, serde_json::json!({ "token": token, "userId": user_id }).to_string()).ok();
-                println!("✓ Вход выполнен, токен сохранён в {}", f.display());
+                save_token(&token, user_id);
                 return true;
             }
             Ok(LoginResult::NeedCode { kind, phone_mask, .. }) => {
