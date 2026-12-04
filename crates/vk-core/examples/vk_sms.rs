@@ -42,13 +42,31 @@ fn show(v: &Value) -> String {
     }
 }
 
+/// Вызов метода; на капчу (код 14) открывает картинку и повторяет с ответом пользователя.
 async fn call(http: &reqwest::Client, method: &str, params: &[(&str, &str)]) -> Value {
-    let mut q: Vec<(&str, &str)> = vec![("v", V)];
-    q.extend_from_slice(params);
-    match http.post(format!("{API}/{method}")).form(&q).send().await {
-        Ok(r) => r.json().await.unwrap_or(Value::Null),
-        Err(e) => Value::String(e.to_string()),
+    let mut captcha: Option<(String, String)> = None;
+    for _ in 0..4 {
+        let mut q: Vec<(&str, &str)> = vec![("v", V)];
+        q.extend_from_slice(params);
+        if let Some((sid, key)) = &captcha {
+            q.push(("captcha_sid", sid));
+            q.push(("captcha_key", key));
+        }
+        let r: Value = match http.post(format!("{API}/{method}")).form(&q).send().await {
+            Ok(r) => r.json().await.unwrap_or(Value::Null),
+            Err(e) => return Value::String(e.to_string()),
+        };
+        if r.pointer("/error/error_code").and_then(Value::as_i64) != Some(14) {
+            return r;
+        }
+        let sid = r.pointer("/error/captcha_sid").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let img = r.pointer("/error/captcha_img").and_then(Value::as_str).unwrap_or_default().to_owned();
+        println!("   VK просит капчу ({method}). Картинка откроется в браузере, если нет — откройте ссылку:\n   {img}");
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &img]).spawn();
+        let key = ask("   Текст с картинки: ");
+        captcha = Some((sid, key));
     }
+    Value::String("капча не пройдена".into())
 }
 
 #[tokio::main(flavor = "current_thread")]
