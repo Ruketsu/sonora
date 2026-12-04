@@ -4,6 +4,7 @@ import { AccountStatus, api, errText, Playlist, playlistCover } from "./api";
 import { Icon, Loader } from "./components";
 import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
+import { LikesView } from "./LikesView";
 import { LocalView } from "./LocalView";
 import { loadLikes, stop } from "./player";
 import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
@@ -199,6 +200,18 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     return () => window.removeEventListener("mouseup", h);
   }, [nav]);
 
+  // Раскрытый раздел меню следует за текущей страницей; повторное нажатие — сворачивает.
+  const section = sectionOf(route);
+  const [open, setOpen] = useState<SectionId | null>(section);
+  useEffect(() => setOpen(sectionOf(route)), [route]);
+  const toggle = (id: SectionId, home: Route) => {
+    if (open === id && section === id) setOpen(null);
+    else {
+      setOpen(id);
+      if (section !== id) nav.go(home);
+    }
+  };
+
   const name = account ? account.account.displayName || account.account.login || "Аккаунт" : null;
   const hasPlus = account?.plus?.hasPlus;
 
@@ -210,39 +223,83 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <Icon name="wave" size={26} /> Sonora
           </div>
 
-          <div className="side-title">Яндекс Музыка</div>
-          <NavItem icon="home" label="Главная" active={route.name === "home"} onClick={() => nav.go({ name: "home" })} />
-          <NavItem icon="search" label="Поиск" active={route.name === "search"} onClick={() => nav.go({ name: "search" })} />
-          <NavItem
-            icon="library"
-            label="Коллекция"
-            active={route.name === "collection"}
-            onClick={() => nav.go({ name: "collection", tab: "tracks" })}
-          />
+          <div className="side-scroll">
+            <SectionHead
+              icon="heart"
+              label="Мне нравится"
+              active={section === "likes"}
+              onClick={() => toggle("likes", { name: "likes" })}
+            />
 
-          <div className="side-title">На устройстве</div>
-          <NavItem
-            icon="download"
-            label="Локально"
-            active={route.name === "downloads"}
-            onClick={() => nav.go({ name: "downloads" })}
-          />
+            <SectionHead
+              icon="wave"
+              label="Яндекс Музыка"
+              active={section === "yandex"}
+              expandable
+              open={open === "yandex"}
+              onClick={() => toggle("yandex", { name: "home" })}
+            />
+            <Sub open={open === "yandex"}>
+              <NavItem icon="home" label="Главная" active={route.name === "home"} onClick={() => nav.go({ name: "home" })} />
+              <NavItem icon="search" label="Поиск" active={route.name === "search"} onClick={() => nav.go({ name: "search" })} />
+              <NavItem
+                icon="library"
+                label="Коллекция"
+                active={route.name === "collection"}
+                onClick={() => nav.go({ name: "collection", tab: "tracks" })}
+              />
+              {lists.map((p) => (
+                <button
+                  key={p.kind}
+                  className={
+                    "side-list" +
+                    (route.name === "playlist" && route.kind === p.kind && route.owner === p.uid ? " on" : "")
+                  }
+                  onClick={() => nav.go({ name: "playlist", owner: p.uid, kind: p.kind })}
+                >
+                  {playlistCover(p, 50) ? <img src={playlistCover(p, 50)} alt="" /> : <span className="ph" />}
+                  <span>{p.title}</span>
+                </button>
+              ))}
+            </Sub>
 
-          {lists.length > 0 && <div className="side-title">Мои плейлисты</div>}
-          <div className="side-lists">
-            {lists.map((p) => (
-              <button
-                key={p.kind}
-                className={
-                  "side-list" +
-                  (route.name === "playlist" && route.kind === p.kind && route.owner === p.uid ? " on" : "")
-                }
-                onClick={() => nav.go({ name: "playlist", owner: p.uid, kind: p.kind })}
-              >
-                {playlistCover(p, 50) ? <img src={playlistCover(p, 50)} alt="" /> : <span className="ph" />}
-                <span>{p.title}</span>
-              </button>
-            ))}
+            <SectionHead
+              icon="music"
+              label="VK Музыка"
+              active={false}
+              expandable
+              open={open === "vk"}
+              onClick={() => setOpen(open === "vk" ? null : "vk")}
+            />
+            <Sub open={open === "vk"}>
+              <div className="soon-note">Скоро: вход в VK, своя волна, поиск и коллекция.</div>
+            </Sub>
+
+            <SectionHead
+              icon="download"
+              label="Локально"
+              active={section === "local"}
+              expandable
+              open={open === "local"}
+              onClick={() => toggle("local", { name: "downloads", tab: "all" })}
+            />
+            <Sub open={open === "local"}>
+              {(
+                [
+                  ["all", "Все", "library"],
+                  ["downloaded", "Скачанные", "download"],
+                  ["files", "Мои файлы", "folder"],
+                ] as const
+              ).map(([tab, label, icon]) => (
+                <NavItem
+                  key={tab}
+                  icon={icon}
+                  label={label}
+                  active={route.name === "downloads" && (route.tab ?? "all") === tab}
+                  onClick={() => nav.go({ name: "downloads", tab })}
+                />
+              ))}
+            </Sub>
           </div>
 
           <div className="account">
@@ -285,7 +342,9 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             </button>
           )}
           {route.name === "downloads" ? (
-            <LocalView />
+            <LocalView tab={route.tab} />
+          ) : route.name === "likes" ? (
+            <LikesView yandexReady={!!account} />
           ) : (
             <YandexGate auth={yandex}>
               <YandexRoute route={route} uid={account?.account.uid ?? ""} />
@@ -298,6 +357,46 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
         <PlayerBar panel={panel} setPanel={setPanel} />
       </div>
     </NavContext.Provider>
+  );
+}
+
+type SectionId = "likes" | "yandex" | "vk" | "local";
+
+function sectionOf(r: Route): SectionId {
+  if (r.name === "likes") return "likes";
+  if (r.name === "downloads") return "local";
+  return "yandex";
+}
+
+function SectionHead({
+  icon,
+  label,
+  active,
+  expandable,
+  open,
+  onClick,
+}: {
+  icon: string;
+  label: string;
+  active: boolean;
+  expandable?: boolean;
+  open?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className={"section-head" + (active ? " on" : "")} onClick={onClick}>
+      <Icon name={icon} /> <span className="grow">{label}</span>
+      {expandable && <span className={"chev" + (open ? " open" : "")}>›</span>}
+    </button>
+  );
+}
+
+/** Выезжающий список пунктов раздела. */
+function Sub({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className={"sub" + (open ? " open" : "")}>
+      <div>{children}</div>
+    </div>
   );
 }
 

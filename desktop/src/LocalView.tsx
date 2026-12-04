@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, artistNames, errText, fmtSize, fmtTime, LocalTrack, localToTrack, Track } from "./api";
 import { Icon, Loader, TrackList } from "./components";
 import { cancelQueued, removeAllDownloads, useDownloads } from "./downloads";
+import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 
 type Tab = "all" | "downloaded" | "files";
@@ -12,10 +13,12 @@ type Sort = "added" | "artist" | "title" | "duration";
  * «Локально»: скачанное из сервисов + свои файлы из выбранных папок.
  * Всё играет с диска; своя волна работает без интернета.
  */
-export function LocalView() {
+export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
   const dl = useDownloads();
   const p = usePlayer();
-  const [tab, setTab] = useState<Tab>("all");
+  const nav = useNav();
+  const tab = initial;
+  const setTab = (t: Tab) => nav.go({ name: "downloads", tab: t });
   const [sort, setSort] = useState<Sort>("added");
   const [filter, setFilter] = useState("");
   const [folders, setFolders] = useState<string[]>([]);

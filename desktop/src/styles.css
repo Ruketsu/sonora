@@ -999,6 +999,98 @@ input[type="range"]:hover::-webkit-slider-thumb {
   color: #ffd27a;
 }
 
+/* ---------- раскрывающееся меню разделов ---------- */
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 15px;
+  text-align: left;
+  flex: none;
+}
+.section-head:hover {
+  background: var(--bg3);
+}
+.section-head.on {
+  color: var(--accent);
+}
+.section-head .grow {
+  flex: 1;
+}
+.chev {
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 0.2s;
+}
+.chev.open {
+  transform: rotate(90deg);
+}
+.sub {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s ease;
+  flex: none;
+}
+.sub.open {
+  grid-template-rows: 1fr;
+}
+.sub > div {
+  overflow: hidden;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sub .nav-item {
+  height: 36px;
+  font-size: 14px;
+}
+.sub .side-list:first-of-type {
+  margin-top: 6px;
+}
+.soon-note {
+  padding: 8px 12px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--bg3);
+  color: var(--muted);
+  font-size: 13px;
+}
+.source.on {
+  color: var(--accent2);
+}
+.source.soon {
+  opacity: 0.6;
+}
+
 /* ---------- вход в сервис внутри его раздела ---------- */
 .service-login {
   max-width: 520px;
