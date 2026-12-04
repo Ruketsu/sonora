@@ -1,0 +1,27 @@
+import { createContext, useContext } from "react";
+
+export type Route =
+  | { name: "home" }
+  | { name: "search"; q?: string }
+  | { name: "collection"; tab?: "tracks" | "playlists" | "albums" | "artists" }
+  | { name: "playlist"; owner: string; kind: string }
+  | { name: "chart" }
+  | { name: "downloads" }
+  | { name: "album"; id: string }
+  | { name: "artist"; id: string };
+
+export interface Nav {
+  route: Route;
+  go: (r: Route) => void;
+  back: () => void;
+  canBack: boolean;
+}
+
+export const NavContext = createContext<Nav>({
+  route: { name: "home" },
+  go: () => {},
+  back: () => {},
+  canBack: false,
+});
+
+export const useNav = () => useContext(NavContext);

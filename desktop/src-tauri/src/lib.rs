@@ -1,0 +1,424 @@
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use ym_core::*;
+
+mod downloads;
+use downloads::{Downloaded, Downloads};
+
+struct AppState {
+    client: Client,
+    token_file: PathBuf,
+    /// Последний успешно полученный аккаунт — чтобы открываться без интернета.
+    account_file: PathBuf,
+    downloads: Downloads,
+}
+
+type R<T> = std::result::Result<T, Error>;
+
+fn save_token(st: &AppState, token: Option<&str>) {
+    match token {
+        Some(t) => {
+            if let Some(dir) = st.token_file.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::write(&st.token_file, t);
+        }
+        None => {
+            let _ = fs::remove_file(&st.token_file);
+            let _ = fs::remove_file(&st.account_file);
+        }
+    }
+}
+
+fn save_account(st: &AppState, a: &AccountStatus) {
+    if let Ok(s) = serde_json::to_string(a) {
+        let _ = fs::write(&st.account_file, s);
+    }
+}
+
+// ---------- вход ----------
+
+/// Текущий аккаунт или None, если не вошли / токен протух.
+/// Без сети отдаёт сохранённый аккаунт, чтобы можно было слушать загрузки.
+#[tauri::command]
+async fn account(st: State<'_, AppState>) -> R<Option<AccountStatus>> {
+    if st.client.token().is_none() {
+        return Ok(None);
+    }
+    match st.client.account_status().await {
+        Ok(a) => {
+            save_account(&st, &a);
+            Ok(Some(a))
+        }
+        Err(Error::Unauthorized(_)) => {
+            st.client.set_token(None);
+            save_token(&st, None);
+            Ok(None)
+        }
+        Err(e @ Error::Http(_)) => {
+            let cached: Option<AccountStatus> =
+                fs::read_to_string(&st.account_file).ok().and_then(|s| serde_json::from_str(&s).ok());
+            match cached {
+                Some(a) => Ok(Some(a)),
+                None => Err(e),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Принимает токен или целиком ссылку редиректа с `#access_token=`.
+#[tauri::command]
+async fn login_with_token(st: State<'_, AppState>, token: String) -> R<AccountStatus> {
+    let token = token_from_url(&token).unwrap_or_else(|| token.trim().to_owned());
+    st.client.set_token(Some(token.clone()));
+    match st.client.account_status().await {
+        Ok(a) => {
+            save_token(&st, Some(&token));
+            save_account(&st, &a);
+            Ok(a)
+        }
+        Err(e) => {
+            st.client.set_token(None);
+            Err(e)
+        }
+    }
+}
+
+/// Открывает окно с официальной страницей входа Яндекса. Пароль вводится только там;
+/// приложение перехватывает лишь редирект с токеном и шлёт его в главное окно.
+///
+/// Команда обязательно async: на Windows окно, созданное из синхронной команды,
+/// зависает и остаётся белым (ограничение WebView2 в Tauri 2).
+#[tauri::command]
+async fn open_login_window(app: AppHandle) -> std::result::Result<(), String> {
+    if let Some(w) = app.get_webview_window("auth") {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let url = auth_url().parse().map_err(|e| format!("{e}"))?;
+    let sent = Arc::new(AtomicBool::new(false));
+
+    // Токен может прийти и в событии навигации, и в событии загрузки страницы —
+    // отправляем его в главное окно только один раз.
+    let deliver = {
+        let app = app.clone();
+        let sent = sent.clone();
+        move |token: String| {
+            if sent.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let h = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = h.emit_to("main", "auth-token", token);
+                if let Some(w) = h.get_webview_window("auth") {
+                    let _ = w.close();
+                }
+            });
+        }
+    };
+    let deliver2 = deliver.clone();
+
+    WebviewWindowBuilder::new(&app, "auth", WebviewUrl::External(url))
+        .title("Вход в аккаунт Яндекса")
+        .inner_size(480.0, 720.0)
+        .center()
+        .on_navigation(move |url| match token_from_url(url.as_str()) {
+            Some(token) => {
+                deliver(token);
+                false
+            }
+            None => true,
+        })
+        .on_page_load(move |_w, payload| {
+            if let Some(token) = token_from_url(payload.url().as_str()) {
+                deliver2(token);
+            }
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn logout(st: State<'_, AppState>) {
+    st.client.set_token(None);
+    save_token(&st, None);
+}
+
+// ---------- коллекция ----------
+
+#[tauri::command]
+async fn liked_ids(st: State<'_, AppState>) -> R<Vec<String>> {
+    st.client.liked_ids().await
+}
+
+#[tauri::command]
+async fn liked_tracks(st: State<'_, AppState>) -> R<Vec<Track>> {
+    st.client.liked_tracks().await
+}
+
+#[tauri::command]
+async fn set_track_like(st: State<'_, AppState>, id: String, like: bool) -> R<()> {
+    st.client.set_track_like(&id, like).await
+}
+
+#[tauri::command]
+async fn set_like(st: State<'_, AppState>, kind: String, id: String, like: bool) -> R<()> {
+    st.client.set_like(&kind, &id, like).await
+}
+
+#[tauri::command]
+async fn dislike_track(st: State<'_, AppState>, id: String) -> R<()> {
+    st.client.track_dislike(&id).await
+}
+
+#[tauri::command]
+async fn liked_albums(st: State<'_, AppState>) -> R<Vec<Album>> {
+    st.client.liked_albums().await
+}
+
+#[tauri::command]
+async fn liked_artists(st: State<'_, AppState>) -> R<Vec<Artist>> {
+    st.client.liked_artists().await
+}
+
+#[tauri::command]
+async fn liked_playlists(st: State<'_, AppState>) -> R<Vec<Playlist>> {
+    st.client.liked_playlists().await
+}
+
+// ---------- плейлисты ----------
+
+#[tauri::command]
+async fn my_playlists(st: State<'_, AppState>) -> R<Vec<Playlist>> {
+    st.client.user_playlists().await
+}
+
+#[tauri::command]
+async fn playlist(st: State<'_, AppState>, owner: String, kind: String) -> R<Playlist> {
+    st.client.playlist(&owner, &kind).await
+}
+
+#[tauri::command]
+async fn create_playlist(st: State<'_, AppState>, title: String) -> R<Playlist> {
+    st.client.create_playlist(&title).await
+}
+
+#[tauri::command]
+async fn rename_playlist(st: State<'_, AppState>, kind: String, title: String) -> R<Playlist> {
+    st.client.rename_playlist(&kind, &title).await
+}
+
+#[tauri::command]
+async fn delete_playlist(st: State<'_, AppState>, kind: String) -> R<()> {
+    st.client.delete_playlist(&kind).await
+}
+
+#[tauri::command]
+async fn playlist_add_track(st: State<'_, AppState>, kind: String, track: Track) -> R<Playlist> {
+    st.client.playlist_add_track(&kind, &track).await
+}
+
+#[tauri::command]
+async fn playlist_remove_track(st: State<'_, AppState>, kind: String, index: u32) -> R<Playlist> {
+    st.client.playlist_remove_track(&kind, index).await
+}
+
+// ---------- каталог ----------
+
+#[tauri::command]
+async fn search(st: State<'_, AppState>, text: String, kind: String, page: u32) -> R<SearchResult> {
+    st.client.search(&text, &kind, page).await
+}
+
+#[tauri::command]
+async fn search_suggest(st: State<'_, AppState>, part: String) -> R<Vec<String>> {
+    st.client.search_suggest(&part).await
+}
+
+#[tauri::command]
+async fn album(st: State<'_, AppState>, id: String) -> R<Album> {
+    st.client.album(&id).await
+}
+
+#[tauri::command]
+async fn artist(st: State<'_, AppState>, id: String) -> R<ArtistBrief> {
+    st.client.artist(&id).await
+}
+
+#[tauri::command]
+async fn artist_tracks(st: State<'_, AppState>, id: String, page: u32) -> R<Vec<Track>> {
+    st.client.artist_tracks(&id, page).await
+}
+
+#[tauri::command]
+async fn artist_albums(st: State<'_, AppState>, id: String, page: u32) -> R<Vec<Album>> {
+    st.client.artist_albums(&id, page).await
+}
+
+#[tauri::command]
+async fn similar_tracks(st: State<'_, AppState>, id: String) -> R<Vec<Track>> {
+    st.client.similar_tracks(&id).await
+}
+
+#[tauri::command]
+async fn personal_playlists(st: State<'_, AppState>) -> R<Vec<Playlist>> {
+    st.client.personal_playlists().await
+}
+
+#[tauri::command]
+async fn chart(st: State<'_, AppState>) -> R<Playlist> {
+    st.client.chart().await
+}
+
+#[tauri::command]
+async fn new_releases(st: State<'_, AppState>) -> R<Vec<Album>> {
+    st.client.new_releases().await
+}
+
+#[tauri::command]
+async fn new_playlists(st: State<'_, AppState>) -> R<Vec<Playlist>> {
+    st.client.new_playlists().await
+}
+
+// ---------- волна ----------
+
+#[tauri::command]
+async fn stations(st: State<'_, AppState>) -> R<Vec<StationInfo>> {
+    st.client.stations().await
+}
+
+#[tauri::command]
+async fn station_tracks(st: State<'_, AppState>, station: String, queue: Option<String>) -> R<StationTracks> {
+    st.client.station_tracks(&station, queue.as_deref()).await
+}
+
+#[tauri::command]
+async fn station_feedback(
+    st: State<'_, AppState>,
+    station: String,
+    batch_id: Option<String>,
+    kind: String,
+    track_id: Option<String>,
+    played_seconds: Option<f64>,
+) -> R<()> {
+    st.client
+        .station_feedback(&station, batch_id.as_deref(), &kind, track_id.as_deref(), played_seconds)
+        .await
+}
+
+// ---------- аудио ----------
+
+#[tauri::command]
+async fn track_url(st: State<'_, AppState>, id: String) -> R<String> {
+    st.client.track_url(&id).await
+}
+
+#[tauri::command]
+async fn lyrics(st: State<'_, AppState>, id: String) -> R<Option<Lyrics>> {
+    // Для скачанных треков текст лежит локально — работает и без сети.
+    if let Some(l) = st.downloads.get(&id).and_then(|d| d.lyrics) {
+        return Ok(Some(l));
+    }
+    st.client.lyrics(&id).await
+}
+
+// ---------- загрузки ----------
+
+#[tauri::command]
+fn downloads_list(st: State<'_, AppState>) -> Vec<Downloaded> {
+    st.downloads.list()
+}
+
+#[tauri::command]
+async fn download_track(st: State<'_, AppState>, track: Track) -> R<Downloaded> {
+    st.downloads.download(&st.client, track).await
+}
+
+#[tauri::command]
+fn delete_download(st: State<'_, AppState>, id: String) {
+    st.downloads.remove(&id);
+}
+
+#[tauri::command]
+fn delete_all_downloads(st: State<'_, AppState>) {
+    st.downloads.remove_all();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let config = app.path().app_config_dir()?;
+            let token_file = config.join("token");
+            let account_file = config.join("account.json");
+            let downloads = Downloads::load(app.path().app_data_dir()?.join("downloads"));
+            let client = Client::new();
+            if let Ok(t) = fs::read_to_string(&token_file) {
+                let t = t.trim();
+                if !t.is_empty() {
+                    client.set_token(Some(t.to_owned()));
+                }
+            }
+            app.manage(AppState { client, token_file, account_file, downloads });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            account,
+            login_with_token,
+            open_login_window,
+            logout,
+            liked_ids,
+            liked_tracks,
+            set_track_like,
+            set_like,
+            dislike_track,
+            liked_albums,
+            liked_artists,
+            liked_playlists,
+            my_playlists,
+            playlist,
+            create_playlist,
+            rename_playlist,
+            delete_playlist,
+            playlist_add_track,
+            playlist_remove_track,
+            search,
+            search_suggest,
+            album,
+            artist,
+            artist_tracks,
+            artist_albums,
+            similar_tracks,
+            personal_playlists,
+            chart,
+            new_releases,
+            new_playlists,
+            stations,
+            station_tracks,
+            station_feedback,
+            track_url,
+            lyrics,
+            downloads_list,
+            download_track,
+            delete_download,
+            delete_all_downloads,
+        ])
+        .run(tauri::generate_context!())
+        .expect("не удалось запустить приложение");
+}

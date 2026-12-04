@@ -1,0 +1,215 @@
+import { invoke } from "@tauri-apps/api/core";
+
+// Типы зеркалят ym-core/src/models.rs (serde camelCase).
+export interface Artist {
+  id: string;
+  name: string;
+  cover?: { uri?: string | null } | null;
+  ogImage?: string | null;
+  genres: string[];
+}
+
+export interface Album {
+  id: string;
+  title: string;
+  version?: string | null;
+  year?: number | null;
+  coverUri?: string | null;
+  artists: Artist[];
+  trackCount?: number | null;
+  genre?: string | null;
+  type?: string | null;
+  volumes?: Track[][] | null;
+}
+
+export interface Track {
+  id: string;
+  title: string;
+  version?: string | null;
+  durationMs?: number | null;
+  artists: Artist[];
+  albums: Album[];
+  coverUri?: string | null;
+  available?: boolean | null;
+  contentWarning?: string | null;
+  lyricsInfo?: { hasAvailableSyncLyrics: boolean; hasAvailableTextLyrics: boolean } | null;
+}
+
+export interface Playlist {
+  uid: string;
+  kind: string;
+  title: string;
+  description?: string | null;
+  trackCount?: number | null;
+  durationMs?: number | null;
+  cover?: { type?: string | null; uri?: string | null; itemsUri: string[] } | null;
+  ogImage?: string | null;
+  owner?: { uid: string; login?: string | null; name?: string | null } | null;
+  playlistUuid?: string | null;
+  tracks: { id: string; track?: Track | null }[];
+}
+
+export interface Block<T> {
+  total: number;
+  results: T[];
+}
+
+export interface SearchResult {
+  text: string;
+  misspellCorrected: boolean;
+  misspellResult?: string | null;
+  best?: { type: string; result: unknown } | null;
+  tracks?: Block<Track> | null;
+  albums?: Block<Album> | null;
+  artists?: Block<Artist> | null;
+  playlists?: Block<Playlist> | null;
+}
+
+export interface ArtistBrief {
+  artist: Artist;
+  albums: Album[];
+  alsoAlbums: Album[];
+  popularTracks: Track[];
+  similarArtists: Artist[];
+}
+
+export interface StationTracks {
+  batchId: string;
+  sequence: { track: Track; liked: boolean }[];
+}
+
+export interface StationInfo {
+  id: string;
+  name: string;
+  iconUri?: string | null;
+  color?: string | null;
+}
+
+export interface AccountStatus {
+  account: { uid: string; login?: string | null; displayName?: string | null; fullName?: string | null };
+  plus?: { hasPlus: boolean } | null;
+}
+
+export interface Lyrics {
+  synced: boolean;
+  text: string;
+}
+
+export interface Downloaded {
+  track: Track;
+  file: string;
+  cover?: string | null;
+  size: number;
+  added: number;
+  lyrics?: Lyrics | null;
+}
+
+export const api = {
+  account: () => invoke<AccountStatus | null>("account"),
+  loginWithToken: (token: string) => invoke<AccountStatus>("login_with_token", { token }),
+  openLoginWindow: () => invoke<void>("open_login_window"),
+  logout: () => invoke<void>("logout"),
+
+  likedIds: () => invoke<string[]>("liked_ids"),
+  likedTracks: () => invoke<Track[]>("liked_tracks"),
+  setTrackLike: (id: string, like: boolean) => invoke<void>("set_track_like", { id, like }),
+  setLike: (kind: "album" | "artist" | "playlist", id: string, like: boolean) =>
+    invoke<void>("set_like", { kind, id, like }),
+  dislikeTrack: (id: string) => invoke<void>("dislike_track", { id }),
+  likedAlbums: () => invoke<Album[]>("liked_albums"),
+  likedArtists: () => invoke<Artist[]>("liked_artists"),
+  likedPlaylists: () => invoke<Playlist[]>("liked_playlists"),
+
+  myPlaylists: () => invoke<Playlist[]>("my_playlists"),
+  playlist: (owner: string, kind: string) => invoke<Playlist>("playlist", { owner, kind }),
+  createPlaylist: (title: string) => invoke<Playlist>("create_playlist", { title }),
+  renamePlaylist: (kind: string, title: string) => invoke<Playlist>("rename_playlist", { kind, title }),
+  deletePlaylist: (kind: string) => invoke<void>("delete_playlist", { kind }),
+  playlistAddTrack: (kind: string, track: Track) => invoke<Playlist>("playlist_add_track", { kind, track }),
+  playlistRemoveTrack: (kind: string, index: number) =>
+    invoke<Playlist>("playlist_remove_track", { kind, index }),
+
+  search: (text: string, kind = "all", page = 0) => invoke<SearchResult>("search", { text, kind, page }),
+  searchSuggest: (part: string) => invoke<string[]>("search_suggest", { part }),
+  album: (id: string) => invoke<Album>("album", { id }),
+  artist: (id: string) => invoke<ArtistBrief>("artist", { id }),
+  artistTracks: (id: string, page = 0) => invoke<Track[]>("artist_tracks", { id, page }),
+  artistAlbums: (id: string, page = 0) => invoke<Album[]>("artist_albums", { id, page }),
+  similarTracks: (id: string) => invoke<Track[]>("similar_tracks", { id }),
+  personalPlaylists: () => invoke<Playlist[]>("personal_playlists"),
+  chart: () => invoke<Playlist>("chart"),
+  newReleases: () => invoke<Album[]>("new_releases"),
+  newPlaylists: () => invoke<Playlist[]>("new_playlists"),
+
+  stations: () => invoke<StationInfo[]>("stations"),
+  stationTracks: (station: string, queue: string | null) =>
+    invoke<StationTracks>("station_tracks", { station, queue }),
+  stationFeedback: (
+    station: string,
+    batchId: string | null,
+    kind: "radioStarted" | "trackStarted" | "trackFinished" | "skip",
+    trackId: string | null,
+    playedSeconds: number | null,
+  ) => invoke<void>("station_feedback", { station, batchId, kind, trackId, playedSeconds }),
+
+  trackUrl: (id: string) => invoke<string>("track_url", { id }),
+  lyrics: (id: string) => invoke<Lyrics | null>("lyrics", { id }),
+
+  downloadsList: () => invoke<Downloaded[]>("downloads_list"),
+  downloadTrack: (track: Track) => invoke<Downloaded>("download_track", { track }),
+  deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
+  deleteAllDownloads: () => invoke<void>("delete_all_downloads"),
+};
+
+export function fmtSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} МБ`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} ГБ`;
+}
+
+// ---------- помощники ----------
+
+/** Адреса обложек приходят как `avatars.yandex.net/.../%%` — подставляем размер. */
+export function cover(uri: string | null | undefined, size = 200): string | undefined {
+  if (!uri) return undefined;
+  return "https://" + uri.replace("%%", `${size}x${size}`);
+}
+
+export function trackCover(t: Track, size = 200) {
+  return cover(t.coverUri ?? t.albums[0]?.coverUri, size);
+}
+
+export function playlistCover(p: Playlist, size = 200) {
+  return cover(p.cover?.uri ?? p.cover?.itemsUri?.[0] ?? p.ogImage, size);
+}
+
+export function artistCover(a: Artist, size = 200) {
+  return cover(a.cover?.uri ?? a.ogImage, size);
+}
+
+export function artistNames(list: { name: string }[]) {
+  return list.map((a) => a.name).join(", ");
+}
+
+export function fmtTime(sec: number) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const s = Math.floor(sec % 60);
+  const m = Math.floor(sec / 60) % 60;
+  const h = Math.floor(sec / 3600);
+  const ss = String(s).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** «trackId:albumId» — формат, который ждёт обратная связь волны. */
+export function trackKey(t: Track) {
+  const album = t.albums[0]?.id;
+  return album ? `${t.id}:${album}` : t.id;
+}
+
+export function playlistTracks(p: Playlist): Track[] {
+  return p.tracks.map((i) => i.track).filter((t): t is Track => !!t);
+}
+
+export function errText(e: unknown) {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}

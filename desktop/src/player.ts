@@ -1,0 +1,387 @@
+import { useSyncExternalStore } from "react";
+import { api, artistNames, errText, Track, trackKey } from "./api";
+import { coverOf, getDownloaded, localSrc } from "./downloads";
+
+export type Repeat = "off" | "all" | "one";
+
+/** Таймер сна: остановить в момент `at` (мс) или по окончании текущего трека. */
+export type Sleep = { mode: "time"; at: number; minutes: number } | { mode: "track" } | null;
+
+export interface WaveSource {
+  station: string;
+  batchId: string;
+  title: string;
+}
+
+export interface PlayerState {
+  queue: Track[];
+  index: number;
+  playing: boolean;
+  loading: boolean;
+  position: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  shuffle: boolean;
+  repeat: Repeat;
+  wave: WaveSource | null;
+  liked: Set<string>;
+  error: string | null;
+  sleep: Sleep;
+  /** Источник текущего трека: файл на диске или сеть. */
+  offline: boolean;
+}
+
+function loadNum(key: string, def: number) {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? def : Number(v);
+  } catch {
+    return def;
+  }
+}
+
+function saveNum(key: string, v: number) {
+  try {
+    localStorage.setItem(key, String(v));
+  } catch {
+    /* хранилище недоступно — не страшно */
+  }
+}
+
+const audio = new Audio();
+audio.preload = "auto";
+
+let state: PlayerState = {
+  queue: [],
+  index: -1,
+  playing: false,
+  loading: false,
+  position: 0,
+  duration: 0,
+  volume: loadNum("volume", 0.8),
+  muted: false,
+  shuffle: false,
+  repeat: "off",
+  wave: null,
+  liked: new Set(),
+  error: null,
+  sleep: null,
+  offline: false,
+};
+audio.volume = state.volume;
+
+const listeners = new Set<() => void>();
+function set(patch: Partial<PlayerState>) {
+  state = { ...state, ...patch };
+  listeners.forEach((l) => l());
+}
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function usePlayer() {
+  return useSyncExternalStore(subscribe, () => state);
+}
+export function getPlayer() {
+  return state;
+}
+export function currentTrack(): Track | undefined {
+  return state.queue[state.index];
+}
+
+// ---------- события <audio> ----------
+
+audio.addEventListener("timeupdate", () => set({ position: audio.currentTime }));
+audio.addEventListener("durationchange", () => {
+  if (isFinite(audio.duration)) set({ duration: audio.duration });
+});
+audio.addEventListener("play", () => set({ playing: true }));
+audio.addEventListener("pause", () => set({ playing: false }));
+audio.addEventListener("ended", () => void onEnded());
+audio.addEventListener("error", () => {
+  if (!audio.src) return;
+  set({ error: "не удалось воспроизвести трек", playing: false });
+});
+
+// ---------- загрузка трека ----------
+
+let loadToken = 0;
+
+async function loadIndex(i: number, autoplay = true) {
+  const t = state.queue[i];
+  if (!t) return;
+  const my = ++loadToken;
+  set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null });
+  updateMediaSession(t);
+  try {
+    // Скачанный трек играем с диска — работает без сети и не тратит трафик.
+    const local = getDownloaded(t.id);
+    const url = local ? localSrc(local.file) : await api.trackUrl(t.id);
+    if (my !== loadToken) return;
+    set({ offline: !!local });
+    audio.src = url;
+    if (autoplay) await audio.play();
+    sendWave("trackStarted", t, null);
+  } catch (e) {
+    if (my === loadToken) set({ error: errText(e), playing: false });
+  } finally {
+    if (my === loadToken) set({ loading: false });
+  }
+  if (state.wave && i >= state.queue.length - 2) void extendWave();
+}
+
+/** Играть список с позиции `start` (обычный режим, не волна). */
+export function playTracks(tracks: Track[], start = 0) {
+  const playable = tracks.filter((t) => t.available !== false);
+  const startTrack = tracks[start];
+  const idx = Math.max(0, startTrack ? playable.indexOf(startTrack) : 0);
+  set({ queue: playable, wave: null });
+  void loadIndex(idx);
+}
+
+export function playAt(i: number) {
+  void loadIndex(i);
+}
+
+export function addToQueue(t: Track, next = false) {
+  const q = [...state.queue];
+  if (next && state.index >= 0) q.splice(state.index + 1, 0, t);
+  else q.push(t);
+  set({ queue: q });
+  if (state.index < 0) void loadIndex(0);
+}
+
+export function removeFromQueue(i: number) {
+  if (i === state.index) return;
+  const q = state.queue.filter((_, j) => j !== i);
+  set({ queue: q, index: i < state.index ? state.index - 1 : state.index });
+}
+
+// ---------- Моя волна ----------
+
+function sendWave(kind: "trackStarted" | "trackFinished" | "skip", t: Track, played: number | null) {
+  const w = state.wave;
+  if (!w) return;
+  api.stationFeedback(w.station, w.batchId, kind, trackKey(t), played).catch(() => {});
+}
+
+export async function startWave(station = "user:onyourwave", title = "Моя волна") {
+  try {
+    set({ loading: true, error: null });
+    const r = await api.stationTracks(station, null);
+    const tracks = r.sequence.map((s) => s.track);
+    set({ queue: tracks, wave: { station, batchId: r.batchId, title } });
+    api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
+    await loadIndex(0);
+  } catch (e) {
+    set({ error: errText(e), loading: false });
+  }
+}
+
+let extending = false;
+async function extendWave() {
+  const w = state.wave;
+  const last = state.queue[state.queue.length - 1];
+  if (!w || extending) return;
+  extending = true;
+  try {
+    const r = await api.stationTracks(w.station, last ? last.id : null);
+    if (state.wave?.station !== w.station) return;
+    const have = new Set(state.queue.map((t) => t.id));
+    const fresh = r.sequence.map((s) => s.track).filter((t) => !have.has(t.id));
+    set({ queue: [...state.queue, ...fresh], wave: { ...w, batchId: r.batchId } });
+  } catch {
+    /* повторим при следующем треке */
+  } finally {
+    extending = false;
+  }
+}
+
+// ---------- управление ----------
+
+export function toggle() {
+  if (state.index < 0) return void startWave();
+  if (audio.paused) void audio.play().catch((e) => set({ error: errText(e) }));
+  else audio.pause();
+}
+
+export function next(manual = true) {
+  const cur = currentTrack();
+  if (manual && cur) sendWave("skip", cur, audio.currentTime);
+  if (!state.queue.length) return;
+  let i: number;
+  if (state.shuffle && !state.wave && state.queue.length > 1) {
+    do i = Math.floor(Math.random() * state.queue.length);
+    while (i === state.index);
+  } else {
+    i = state.index + 1;
+  }
+  if (i >= state.queue.length) {
+    if (state.repeat === "all") i = 0;
+    else {
+      audio.pause();
+      return;
+    }
+  }
+  void loadIndex(i);
+}
+
+export function prev() {
+  if (audio.currentTime > 3 || state.index <= 0) {
+    audio.currentTime = 0;
+    return;
+  }
+  void loadIndex(state.index - 1);
+}
+
+async function onEnded() {
+  const cur = currentTrack();
+  if (cur) sendWave("trackFinished", cur, audio.duration || audio.currentTime);
+  if (state.sleep?.mode === "track") {
+    set({ sleep: null });
+    return;
+  }
+  if (state.repeat === "one") {
+    audio.currentTime = 0;
+    void audio.play();
+    return;
+  }
+  next(false);
+}
+
+export function seek(sec: number) {
+  if (isFinite(sec)) audio.currentTime = sec;
+}
+
+export function setVolume(v: number) {
+  v = Math.min(1, Math.max(0, v));
+  audio.volume = v;
+  audio.muted = false;
+  saveNum("volume", v);
+  set({ volume: v, muted: false });
+}
+
+export function toggleMute() {
+  audio.muted = !audio.muted;
+  set({ muted: audio.muted });
+}
+
+export function toggleShuffle() {
+  set({ shuffle: !state.shuffle });
+}
+
+export function cycleRepeat() {
+  const order: Repeat[] = ["off", "all", "one"];
+  set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
+}
+
+// ---------- таймер сна ----------
+
+const FADE_MS = 10_000;
+let sleepTimer: number | undefined;
+let fading = false;
+
+/** minutes > 0 — остановить через N минут; "track" — после текущего трека; null — выключить. */
+export function setSleep(v: number | "track" | null) {
+  window.clearInterval(sleepTimer);
+  sleepTimer = undefined;
+  if (fading) restoreVolume();
+  if (v === null) return set({ sleep: null });
+  if (v === "track") return set({ sleep: { mode: "track" } });
+  set({ sleep: { mode: "time", at: Date.now() + v * 60_000, minutes: v } });
+  sleepTimer = window.setInterval(sleepTick, 500);
+}
+
+function restoreVolume() {
+  fading = false;
+  audio.volume = state.volume;
+}
+
+function sleepTick() {
+  const s = state.sleep;
+  if (!s || s.mode !== "time") return;
+  const left = s.at - Date.now();
+  if (left <= 0) {
+    window.clearInterval(sleepTimer);
+    sleepTimer = undefined;
+    audio.pause();
+    restoreVolume();
+    set({ sleep: null });
+  } else if (left < FADE_MS && !audio.paused) {
+    // Плавное затухание в последние 10 секунд.
+    fading = true;
+    audio.volume = state.volume * (left / FADE_MS);
+  }
+}
+
+export function stop() {
+  audio.pause();
+  audio.removeAttribute("src");
+  set({ queue: [], index: -1, wave: null, playing: false, position: 0, duration: 0 });
+}
+
+// ---------- лайки ----------
+
+export async function loadLikes() {
+  try {
+    set({ liked: new Set(await api.likedIds()) });
+  } catch {
+    /* без лайков приложение всё равно работает */
+  }
+}
+
+export function isLiked(t: Track) {
+  return state.liked.has(t.id);
+}
+
+export async function toggleLike(t: Track) {
+  const like = !state.liked.has(t.id);
+  const upd = (on: boolean) => {
+    const s = new Set(state.liked);
+    if (on) s.add(t.id);
+    else s.delete(t.id);
+    set({ liked: s });
+  };
+  upd(like);
+  try {
+    await api.setTrackLike(t.id, like);
+  } catch (e) {
+    upd(!like);
+    set({ error: errText(e) });
+  }
+}
+
+export async function dislikeCurrent() {
+  const t = currentTrack();
+  if (!t) return;
+  api.dislikeTrack(t.id).catch(() => {});
+  next(true);
+}
+
+export function clearError() {
+  set({ error: null });
+}
+
+// ---------- системные медиаклавиши (Windows SMTC через WebView2) ----------
+
+function updateMediaSession(t: Track) {
+  if (!("mediaSession" in navigator)) return;
+  const art = coverOf(t, 400);
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: t.title,
+    artist: artistNames(t.artists),
+    album: t.albums[0]?.title ?? "",
+    artwork: art ? [{ src: art, sizes: "400x400", type: "image/jpeg" }] : [],
+  });
+}
+
+if ("mediaSession" in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler("play", () => toggle());
+  ms.setActionHandler("pause", () => toggle());
+  ms.setActionHandler("nexttrack", () => next(true));
+  ms.setActionHandler("previoustrack", () => prev());
+  ms.setActionHandler("seekto", (d) => d.seekTime != null && seek(d.seekTime));
+}

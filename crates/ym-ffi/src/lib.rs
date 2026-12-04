@@ -1,0 +1,187 @@
+//! Мост ym-core → Kotlin через UniFFI.
+//! Данные отдаём JSON-строками (те же поля camelCase, что видит ПК-клиент),
+//! на стороне Kotlin их разбирает kotlinx.serialization.
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use ym_core::Client;
+
+uniffi::setup_scaffolding!();
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum YmError {
+    /// Токен недействителен — нужно войти заново.
+    #[error("{msg}")]
+    Unauthorized { msg: String },
+    #[error("{msg}")]
+    Other { msg: String },
+}
+
+impl From<ym_core::Error> for YmError {
+    fn from(e: ym_core::Error) -> Self {
+        match e {
+            ym_core::Error::Unauthorized(_) | ym_core::Error::NoToken => YmError::Unauthorized { msg: e.to_string() },
+            other => YmError::Other { msg: other.to_string() },
+        }
+    }
+}
+
+type R = Result<String, YmError>;
+
+fn js<T: Serialize>(v: ym_core::Result<T>) -> R {
+    let v = v?;
+    serde_json::to_string(&v).map_err(|e| YmError::Other { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn auth_url() -> String {
+    ym_core::auth_url()
+}
+
+#[uniffi::export]
+pub fn token_from_url(url: String) -> Option<String> {
+    ym_core::token_from_url(&url)
+}
+
+#[derive(uniffi::Object)]
+pub struct YmClient {
+    inner: Client,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl YmClient {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { inner: Client::new() })
+    }
+
+    pub fn set_token(&self, token: Option<String>) {
+        self.inner.set_token(token);
+    }
+
+    pub fn token(&self) -> Option<String> {
+        self.inner.token()
+    }
+
+    // ---------- аккаунт ----------
+    pub async fn account(&self) -> R {
+        js(self.inner.account_status().await)
+    }
+
+    // ---------- коллекция ----------
+    pub async fn liked_ids(&self) -> R {
+        js(self.inner.liked_ids().await)
+    }
+    pub async fn liked_tracks(&self) -> R {
+        js(self.inner.liked_tracks().await)
+    }
+    pub async fn set_track_like(&self, id: String, like: bool) -> Result<(), YmError> {
+        Ok(self.inner.set_track_like(&id, like).await?)
+    }
+    pub async fn set_like(&self, kind: String, id: String, like: bool) -> Result<(), YmError> {
+        Ok(self.inner.set_like(&kind, &id, like).await?)
+    }
+    pub async fn dislike_track(&self, id: String) -> Result<(), YmError> {
+        Ok(self.inner.track_dislike(&id).await?)
+    }
+    pub async fn liked_albums(&self) -> R {
+        js(self.inner.liked_albums().await)
+    }
+    pub async fn liked_artists(&self) -> R {
+        js(self.inner.liked_artists().await)
+    }
+    pub async fn liked_playlists(&self) -> R {
+        js(self.inner.liked_playlists().await)
+    }
+
+    // ---------- плейлисты ----------
+    pub async fn my_playlists(&self) -> R {
+        js(self.inner.user_playlists().await)
+    }
+    pub async fn playlist(&self, owner: String, kind: String) -> R {
+        js(self.inner.playlist(&owner, &kind).await)
+    }
+    pub async fn create_playlist(&self, title: String) -> R {
+        js(self.inner.create_playlist(&title).await)
+    }
+    pub async fn rename_playlist(&self, kind: String, title: String) -> R {
+        js(self.inner.rename_playlist(&kind, &title).await)
+    }
+    pub async fn delete_playlist(&self, kind: String) -> Result<(), YmError> {
+        Ok(self.inner.delete_playlist(&kind).await?)
+    }
+    /// `track_json` — трек в том же JSON-формате, что отдают остальные методы.
+    pub async fn playlist_add_track(&self, kind: String, track_json: String) -> R {
+        let track: ym_core::Track =
+            serde_json::from_str(&track_json).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        js(self.inner.playlist_add_track(&kind, &track).await)
+    }
+    pub async fn playlist_remove_track(&self, kind: String, index: u32) -> R {
+        js(self.inner.playlist_remove_track(&kind, index).await)
+    }
+
+    // ---------- каталог ----------
+    pub async fn search(&self, text: String, kind: String, page: u32) -> R {
+        js(self.inner.search(&text, &kind, page).await)
+    }
+    pub async fn search_suggest(&self, part: String) -> R {
+        js(self.inner.search_suggest(&part).await)
+    }
+    pub async fn album(&self, id: String) -> R {
+        js(self.inner.album(&id).await)
+    }
+    pub async fn artist(&self, id: String) -> R {
+        js(self.inner.artist(&id).await)
+    }
+    pub async fn artist_tracks(&self, id: String, page: u32) -> R {
+        js(self.inner.artist_tracks(&id, page).await)
+    }
+    pub async fn artist_albums(&self, id: String, page: u32) -> R {
+        js(self.inner.artist_albums(&id, page).await)
+    }
+    pub async fn similar_tracks(&self, id: String) -> R {
+        js(self.inner.similar_tracks(&id).await)
+    }
+    pub async fn personal_playlists(&self) -> R {
+        js(self.inner.personal_playlists().await)
+    }
+    pub async fn chart(&self) -> R {
+        js(self.inner.chart().await)
+    }
+    pub async fn new_releases(&self) -> R {
+        js(self.inner.new_releases().await)
+    }
+    pub async fn new_playlists(&self) -> R {
+        js(self.inner.new_playlists().await)
+    }
+
+    // ---------- волна ----------
+    pub async fn stations(&self) -> R {
+        js(self.inner.stations().await)
+    }
+    pub async fn station_tracks(&self, station: String, queue: Option<String>) -> R {
+        js(self.inner.station_tracks(&station, queue.as_deref()).await)
+    }
+    pub async fn station_feedback(
+        &self,
+        station: String,
+        batch_id: Option<String>,
+        kind: String,
+        track_id: Option<String>,
+        played_seconds: Option<f64>,
+    ) -> Result<(), YmError> {
+        Ok(self
+            .inner
+            .station_feedback(&station, batch_id.as_deref(), &kind, track_id.as_deref(), played_seconds)
+            .await?)
+    }
+
+    // ---------- аудио ----------
+    pub async fn track_url(&self, id: String) -> Result<String, YmError> {
+        Ok(self.inner.track_url(&id).await?)
+    }
+    pub async fn lyrics(&self, id: String) -> R {
+        js(self.inner.lyrics(&id).await)
+    }
+}

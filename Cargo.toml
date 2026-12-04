@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/ym-core", "desktop/src-tauri"]
+# Android-мост (Compose + UniFFI) ещё в работе — подключим, когда начнём мобильную версию.
+exclude = ["crates/ym-ffi", "crates/uniffi-bindgen"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

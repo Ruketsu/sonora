@@ -1,0 +1,378 @@
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { api, errText, fmtTime, Playlist, Track } from "./api";
+import { coverOf, download, removeDownload, useDownloads } from "./downloads";
+import { useNav } from "./nav";
+import { addToQueue, playTracks, toggle, toggleLike, usePlayer } from "./player";
+
+// ---------- иконки ----------
+
+const PATHS: Record<string, string> = {
+  play: "M8 5v14l11-7z",
+  pause: "M6 5h4v14H6zM14 5h4v14h-4z",
+  next: "M6 6l8.5 6L6 18zM16 6h2v12h-2z",
+  prev: "M18 6l-8.5 6L18 18zM6 6h2v12H6z",
+  heart: "M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3.1 4.5 6.8 4.5c2 0 3.6 1.1 5.2 3 1.6-1.9 3.2-3 5.2-3 3.7 0 5.9 3.7 4.4 7.2C19.5 16.4 12 21 12 21z",
+  shuffle: "M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
+  repeat: "M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+  volume: "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14",
+  mute: "M11 5 6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6",
+  home: "M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5",
+  library: "M4 4h3v16H4zM10 4h3v16h-3zM16 5l3-1 3 15-3 1z",
+  lyrics: "M4 6h16M4 12h10M4 18h7M18 14v6a2 2 0 1 1-2-2h2",
+  queue: "M3 6h13M3 12h13M3 18h9M18 14v6l4-3z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  back: "M15 18l-6-6 6-6",
+  ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
+  plus: "M12 5v14M5 12h14",
+  wave: "M2 13c3 0 3-6 6-6s3 10 6 10 3-12 6-12 2 8 2 8",
+  close: "M6 6l12 12M18 6 6 18",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+  check: "M5 12l5 5L20 7",
+  timer: "M12 8v5l3 2M9 2h6M12 22a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  offline: "M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2-1.5M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M12 20h.01",
+};
+const FILLED = new Set(["play", "pause", "next", "prev"]);
+
+export function Icon({ name, size = 20, filled }: { name: string; size?: number; filled?: boolean }) {
+  const fill = filled ?? FILLED.has(name);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={fill ? "currentColor" : "none"}
+      stroke={fill ? "none" : "currentColor"}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+// ---------- загрузка данных ----------
+
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fn()
+      .then((d) => alive && setData(d))
+      .catch((e) => alive && setError(errText(e)))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, tick]);
+  return { data, error, loading, reload: () => setTick((t) => t + 1), setData };
+}
+
+export function Loader() {
+  return <div className="loader" />;
+}
+
+export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="error-box">
+      <span>{text}</span>
+      {onRetry && <button onClick={onRetry}>Повторить</button>}
+    </div>
+  );
+}
+
+export function Async<T>({
+  state,
+  children,
+}: {
+  state: { data: T | null; error: string | null; loading: boolean; reload: () => void };
+  children: (d: T) => ReactNode;
+}) {
+  if (state.error) return <ErrorBox text={state.error} onRetry={state.reload} />;
+  if (state.loading && state.data == null) return <Loader />;
+  if (state.data == null) return null;
+  return <>{children(state.data)}</>;
+}
+
+// ---------- карточки ----------
+
+export function Card({
+  image,
+  title,
+  subtitle,
+  round,
+  onClick,
+}: {
+  image?: string;
+  title: string;
+  subtitle?: string;
+  round?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className="card" onClick={onClick} title={title}>
+      <div className={"card-img" + (round ? " round" : "")}>
+        {image ? <img src={image} alt="" loading="lazy" /> : <Icon name="wave" size={40} />}
+      </div>
+      <div className="card-title">{title}</div>
+      {subtitle && <div className="card-sub">{subtitle}</div>}
+    </button>
+  );
+}
+
+export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="section">
+      <div className="section-head">
+        <h2>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// ---------- список треков ----------
+
+export function TrackList({
+  tracks,
+  showAlbum = true,
+  numbered = false,
+  onRemove,
+}: {
+  tracks: Track[];
+  showAlbum?: boolean;
+  numbered?: boolean;
+  onRemove?: (index: number) => void;
+}) {
+  const p = usePlayer();
+  const dl = useDownloads();
+  const nav = useNav();
+  const [menu, setMenu] = useState<{ i: number; x: number; y: number } | null>(null);
+  const cur = p.queue[p.index];
+
+  if (!tracks.length) return <div className="empty">Здесь пока пусто</div>;
+
+  return (
+    <div className="tracks">
+      {tracks.map((t, i) => {
+        const active = cur?.id === t.id;
+        const off = t.available === false;
+        return (
+          <div
+            key={t.id + ":" + i}
+            className={"track" + (active ? " active" : "") + (off ? " off" : "")}
+            onDoubleClick={() => !off && playTracks(tracks, i)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ i, x: e.clientX, y: e.clientY });
+            }}
+          >
+            <button
+              className="track-num"
+              disabled={off}
+              onClick={() => (active ? toggle() : playTracks(tracks, i))}
+              title={active && p.playing ? "Пауза" : "Играть"}
+            >
+              <span className="n">{numbered ? i + 1 : ""}</span>
+              <Icon name={active && p.playing ? "pause" : "play"} size={16} />
+            </button>
+            <img className="track-cover" src={coverOf(t, 100)} alt="" loading="lazy" />
+            <div className="track-main">
+              <div className="track-title">
+                {t.title}
+                {t.version && <span className="muted"> {t.version}</span>}
+                {t.contentWarning === "explicit" && <span className="badge">E</span>}
+              </div>
+              <div className="track-artists">
+                {t.artists.map((a, k) => (
+                  <span key={a.id + k}>
+                    {k > 0 && ", "}
+                    <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a>
+                  </span>
+                ))}
+              </div>
+            </div>
+            {showAlbum && (
+              <div className="track-album">
+                {t.albums[0] && (
+                  <a onClick={() => nav.go({ name: "album", id: t.albums[0].id })}>{t.albums[0].title}</a>
+                )}
+              </div>
+            )}
+            <button
+              className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
+              onClick={() => toggleLike(t)}
+              title="Мне нравится"
+            >
+              <Icon name="heart" size={18} filled={p.liked.has(t.id)} />
+            </button>
+            <DlMark status={dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} />
+            <div className="track-dur">{fmtTime((t.durationMs ?? 0) / 1000)}</div>
+            <button className="icon-btn" onClick={(e) => setMenu({ i, x: e.clientX, y: e.clientY })}>
+              <Icon name="more" size={18} />
+            </button>
+          </div>
+        );
+      })}
+      {menu && (
+        <TrackMenu
+          track={tracks[menu.i]}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          onRemove={onRemove ? () => onRemove(menu.i) : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Значок состояния загрузки трека в строке списка. */
+function DlMark({ status }: { status?: "done" | "queued" | "loading" | "error" }) {
+  if (!status) return <span className="dl-mark" />;
+  const title = { done: "Скачан", queued: "В очереди", loading: "Скачивается", error: "Ошибка загрузки" }[status];
+  return (
+    <span className={"dl-mark " + status} title={title}>
+      {status === "loading" ? <span className="spin tiny" /> : <Icon name={status === "done" ? "check" : status === "error" ? "close" : "download"} size={14} />}
+    </span>
+  );
+}
+
+/** Кнопка «Скачать всё» для альбома/плейлиста/лайков с прогрессом. */
+export function DownloadAll({ tracks }: { tracks: Track[] }) {
+  const dl = useDownloads();
+  const playable = tracks.filter((t) => t.available !== false);
+  const done = playable.filter((t) => dl.done.has(t.id)).length;
+  const active = playable.filter((t) => {
+    const s = dl.pending.get(t.id);
+    return s === "queued" || s === "loading";
+  }).length;
+  const all = playable.length > 0 && done === playable.length;
+  return (
+    <button
+      className={"btn" + (all ? " ok" : "")}
+      disabled={!playable.length || all || active > 0}
+      onClick={() => download(playable)}
+      title={all ? "Все треки скачаны" : "Скачать для прослушивания без интернета"}
+    >
+      <Icon name={all ? "check" : "download"} size={18} />
+      {all ? "Скачано" : active > 0 ? `Скачивание ${done}/${playable.length}` : done > 0 ? `Скачать (${done}/${playable.length})` : "Скачать"}
+    </button>
+  );
+}
+
+function TrackMenu({
+  track,
+  x,
+  y,
+  onClose,
+  onRemove,
+}: {
+  track: Track;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onRemove?: () => void;
+}) {
+  const nav = useNav();
+  const dl = useDownloads();
+  const ref = useRef<HTMLDivElement>(null);
+  const [lists, setLists] = useState<Playlist[] | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    setTimeout(() => document.addEventListener("mousedown", h), 0);
+    document.addEventListener("keydown", k);
+    return () => {
+      document.removeEventListener("mousedown", h);
+      document.removeEventListener("keydown", k);
+    };
+  }, [onClose]);
+
+  const left = Math.min(x, window.innerWidth - 240);
+  const top = Math.min(y, window.innerHeight - 320);
+  const act = (f: () => void) => () => {
+    f();
+    onClose();
+  };
+
+  return (
+    <div className="menu" ref={ref} style={{ left, top }}>
+      {msg ? (
+        <div className="menu-msg">{msg}</div>
+      ) : lists ? (
+        <>
+          <div className="menu-head">Добавить в плейлист</div>
+          {lists.map((pl) => (
+            <button
+              key={pl.kind}
+              onClick={() =>
+                api
+                  .playlistAddTrack(pl.kind, track)
+                  .then(() => setMsg(`Добавлено в «${pl.title}»`))
+                  .catch((e) => setMsg(errText(e)))
+                  .finally(() => setTimeout(onClose, 900))
+              }
+            >
+              {pl.title}
+            </button>
+          ))}
+          {!lists.length && <div className="menu-msg">Нет своих плейлистов</div>}
+        </>
+      ) : (
+        <>
+          <button onClick={act(() => addToQueue(track, true))}>Играть следующим</button>
+          <button onClick={act(() => addToQueue(track))}>Добавить в очередь</button>
+          {dl.done.has(track.id) ? (
+            <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
+          ) : (
+            <button onClick={act(() => download([track]))}>Скачать</button>
+          )}
+          <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
+            Добавить в плейлист…
+          </button>
+          {track.albums[0] && (
+            <button onClick={act(() => nav.go({ name: "album", id: track.albums[0].id }))}>К альбому</button>
+          )}
+          {track.artists[0] && (
+            <button onClick={act(() => nav.go({ name: "artist", id: track.artists[0].id }))}>
+              К исполнителю
+            </button>
+          )}
+          <button
+            onClick={() =>
+              api
+                .similarTracks(track.id)
+                .then((t) => {
+                  if (t.length) playTracks(t, 0);
+                  onClose();
+                })
+                .catch((e) => setMsg(errText(e)))
+            }
+          >
+            Похожие треки
+          </button>
+          {onRemove && (
+            <button className="danger" onClick={act(onRemove)}>
+              Удалить из плейлиста
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
