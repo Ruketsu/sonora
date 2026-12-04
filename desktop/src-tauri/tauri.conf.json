@@ -29,8 +29,16 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhEN0QxMTg4REVCMTc3QzEKUldUQmQ3SGVpQkY5alRQbDVMeGhFZE55S0hZUUorLzQ2cDJxV2lMVTU2YzJPMTc1SkViUlRoeUgK",
+      "endpoints": ["https://github.com/Ruketsu/sonora-releases/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "publisher": "Ruketsu",

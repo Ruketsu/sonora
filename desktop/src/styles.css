@@ -18,6 +18,24 @@
   background: var(--bg);
 }
 
+/* Темы: переменные переопределяются по data-theme (см. theme.ts). Акцент задаётся из настроек. */
+:root[data-theme="light"] {
+  --bg: #f6f5fa;
+  --bg2: #ffffff;
+  --bg3: #eceaf3;
+  --line: #dcd9e8;
+  --text: #1b1924;
+  --muted: #6b6780;
+  --accent2: #149e97;
+  color-scheme: light;
+}
+:root[data-theme="oled"] {
+  --bg: #000000;
+  --bg2: #09090c;
+  --bg3: #141319;
+  --line: #222029;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -93,7 +111,7 @@ img {
   border-color: var(--muted);
 }
 .btn.primary {
-  background: linear-gradient(135deg, var(--accent), #6a4de0);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 75%, #000));
   border-color: transparent;
   color: #fff;
 }
@@ -545,7 +563,7 @@ h3.volume {
   border-radius: 24px;
   margin-top: 16px;
   background:
-    radial-gradient(circle at 15% 50%, rgba(139, 108, 255, 0.35), transparent 55%),
+    radial-gradient(circle at 15% 50%, color-mix(in srgb, var(--accent) 35%, transparent), transparent 55%),
     radial-gradient(circle at 85% 30%, rgba(63, 208, 201, 0.25), transparent 50%),
     var(--bg2);
 }
@@ -1306,6 +1324,97 @@ input[type="range"]:hover::-webkit-slider-thumb {
   display: block;
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
+}
+
+/* ---------- настройки ---------- */
+.settings-link {
+  margin-top: 8px;
+  flex: none;
+}
+.set-card {
+  max-width: 760px;
+  padding: 20px 24px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+}
+.set-card h2 {
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+.set-card h3 {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 16px 0 8px;
+}
+.cat-preview {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+.cat-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--muted);
+}
+.cat-option.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.swatches {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid;
+}
+.swatch.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.seg button {
+  padding: 8px 14px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.seg button.on {
+  background: var(--accent);
+  color: #fff;
+}
+.changelog {
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 /* ---------- вход в сервис внутри его раздела ---------- */

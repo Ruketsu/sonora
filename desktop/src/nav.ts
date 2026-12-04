@@ -7,6 +7,7 @@ export type Route =
   | { name: "playlist"; owner: string; kind: string }
   | { name: "chart" }
   | { name: "likes" }
+  | { name: "settings" }
   | { name: "downloads"; tab?: "all" | "downloaded" | "files" }
   | { name: "album"; id: string }
   | { name: "artist"; id: string };

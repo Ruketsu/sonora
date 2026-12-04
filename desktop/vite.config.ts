@@ -9,6 +9,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 1430,
     strictPort: true,
+    // shared/cats.json лежит вне desktop/ — разрешаем dev-серверу его читать.
+    fs: { allow: [".."] },
     watch: { ignored: ["**/src-tauri/**"] },
   },
 });

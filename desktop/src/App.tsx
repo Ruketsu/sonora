@@ -6,6 +6,7 @@ import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
 import { Cat } from "./Cat";
 import { LikesView } from "./LikesView";
+import { SettingsView } from "./SettingsView";
 import { LocalView } from "./LocalView";
 import { loadLikes, stop } from "./player";
 import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
@@ -303,6 +304,9 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             </Sub>
           </div>
 
+          <button className={"nav-item settings-link" + (route.name === "settings" ? " on" : "")} onClick={() => nav.go({ name: "settings" })}>
+            <Icon name="settings" /> Настройки
+          </button>
           <div className="account">
             {account ? (
               <>
@@ -346,6 +350,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <LocalView tab={route.tab} />
           ) : route.name === "likes" ? (
             <LikesView yandexReady={!!account} />
+          ) : route.name === "settings" ? (
+            <SettingsView />
           ) : (
             <YandexGate auth={yandex}>
               <YandexRoute route={route} uid={account?.account.uid ?? ""} />
@@ -363,7 +369,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
 
 type SectionId = "likes" | "yandex" | "vk" | "local";
 
-function sectionOf(r: Route): SectionId {
+function sectionOf(r: Route): SectionId | null {
+  if (r.name === "settings") return null;
   if (r.name === "likes") return "likes";
   if (r.name === "downloads") return "local";
   return "yandex";
