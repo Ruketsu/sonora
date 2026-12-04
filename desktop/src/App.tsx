@@ -317,12 +317,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
                 </button>
               </>
             ) : account === null ? (
-              <button className="cat-login" onClick={() => nav.go({ name: "home" })} title="Войти в Яндекс Музыку">
+              <button className="cat-login" onClick={() => nav.go({ name: "home" })} title="Подключить музыку">
                 <Cat />
-                <span>
-                  <b>Мур! Котику скучно</b>
-                  <small>Подключи Яндекс Музыку — будем слушать вместе</small>
-                </span>
               </button>
             ) : (
               <span className="muted small">Проверяю вход…</span>
