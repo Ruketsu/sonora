@@ -8,12 +8,65 @@ use serde_json::Value;
 use crate::models::*;
 use crate::{Error, Result};
 
-/// Клиент Kate Mobile — его токен открывает методы audio.*.
+/// Клиент Kate Mobile — для входа по паролю и через страницу.
 const CLIENT_ID: &str = "2685278";
 const CLIENT_SECRET: &str = "lxhD8OD7dMsqtXIm5IUY";
 const UA: &str = "KateMobileAndroid/56 lite-460 (Android 4.4.2; SDK 19; x86; unknown Android SDK built for x86; en)";
 const API: &str = "https://api.vk.com/method";
 const V: &str = "5.131";
+
+/// Приложение VK, от имени которого получен токен (от него зависят доступные методы).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub enum AppClient {
+    #[default]
+    Kate,
+    /// Официальное приложение VK для Android: выдаёт QR-коды для входа.
+    VkAndroid,
+}
+
+impl AppClient {
+    fn id(self) -> &'static str {
+        match self {
+            AppClient::Kate => CLIENT_ID,
+            AppClient::VkAndroid => "2274003",
+        }
+    }
+    fn secret(self) -> &'static str {
+        match self {
+            AppClient::Kate => CLIENT_SECRET,
+            AppClient::VkAndroid => "hHbZxrka2uZ6jB1inYsH",
+        }
+    }
+    fn ua(self) -> &'static str {
+        match self {
+            AppClient::Kate => UA,
+            AppClient::VkAndroid => "VKAndroidApp/8.52-14102 (Android 13; SDK 33; arm64-v8a; Sonora; ru; 2400x1080)",
+        }
+    }
+}
+
+/// Начатый вход по QR: `auth_url` нужно показать QR-кодом (или открыть на телефоне).
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrLogin {
+    pub auth_url: String,
+    pub auth_hash: String,
+    pub expires_in: u64,
+    anon: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum QrStatus {
+    Waiting,
+    /// Код отсканирован, ждём подтверждения на телефоне.
+    Scanned,
+    #[serde(rename_all = "camelCase")]
+    Done { token: String, user_id: i64 },
+    Expired,
+    /// Неизвестный ответ (для диагностики — без значений токенов).
+    Other { info: String },
+}
 
 /// Страница входа VK (OAuth, implicit flow) для того же клиента Kate Mobile.
 /// Пользователь входит на сайте VK любым способом VK ID; после входа браузер
@@ -58,6 +111,7 @@ struct Session {
 #[derive(Clone)]
 pub struct VkClient {
     http: reqwest::Client,
+    app: AppClient,
     session: Arc<RwLock<Session>>,
 }
 
@@ -69,10 +123,69 @@ impl Default for VkClient {
 
 impl VkClient {
     pub fn new() -> Self {
+        Self::for_app(AppClient::Kate)
+    }
+
+    /// Клиент от имени конкретного приложения VK (UA и id должны совпадать с токеном).
+    pub fn for_app(app: AppClient) -> Self {
         let mut h = HeaderMap::new();
-        h.insert(USER_AGENT, HeaderValue::from_static(UA));
+        h.insert(USER_AGENT, HeaderValue::from_static(app.ua()));
         let http = reqwest::Client::builder().default_headers(h).gzip(true).build().expect("http client");
-        Self { http, session: Default::default() }
+        Self { http, app, session: Default::default() }
+    }
+
+    pub fn app(&self) -> AppClient {
+        self.app
+    }
+
+    // ---------- вход по QR ----------
+
+    /// Начинает вход по QR-коду: анонимный токен приложения → auth.getAuthCode.
+    pub async fn qr_start(&self) -> Result<QrLogin> {
+        let q = [("client_id", self.app.id()), ("client_secret", self.app.secret()), ("v", V)];
+        let r: Value = self.http.get("https://oauth.vk.com/get_anonym_token").query(&q).send().await?.json().await?;
+        let anon = r
+            .get("token")
+            .or(r.get("access_token"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Auth(format!("VK не выдал анонимный токен: {}", r.get("error").unwrap_or(&r))))?
+            .to_owned();
+        let q = [("access_token", anon.as_str()), ("client_id", self.app.id()), ("device_name", "Sonora"), ("v", V), ("force_regenerate", "1")];
+        let r: Value = self.http.post(format!("{API}/auth.getAuthCode")).form(&q).send().await?.json().await?;
+        let resp = r.get("response").ok_or_else(|| Error::Auth(format!("VK не выдал QR-код: {}", r.pointer("/error/error_msg").unwrap_or(&r))))?;
+        Ok(QrLogin {
+            auth_url: resp.get("auth_url").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            auth_hash: resp.get("auth_hash").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            expires_in: resp.get("expires_in").and_then(Value::as_u64).unwrap_or(120),
+            anon,
+        })
+    }
+
+    /// Проверяет, подтвердил ли пользователь вход на телефоне. При успехе токен запоминается.
+    pub async fn qr_check(&self, qr: &QrLogin) -> Result<QrStatus> {
+        let q = [("access_token", qr.anon.as_str()), ("auth_hash", qr.auth_hash.as_str()), ("client_id", self.app.id()), ("v", V)];
+        let r: Value = self.http.post(format!("{API}/auth.checkAuthCode")).form(&q).send().await?.json().await?;
+        let Some(resp) = r.get("response") else {
+            let msg = r.pointer("/error/error_msg").and_then(Value::as_str).unwrap_or("ошибка");
+            return Ok(QrStatus::Other { info: msg.to_owned() });
+        };
+        if let Some(token) = resp.get("access_token").and_then(Value::as_str) {
+            let user_id = resp.get("user_id").and_then(Value::as_i64).unwrap_or(0);
+            self.set_token(Some(token.to_owned()), user_id);
+            return Ok(QrStatus::Done { token: token.to_owned(), user_id });
+        }
+        let status = resp.get("status").and_then(Value::as_i64).unwrap_or(-1);
+        Ok(match status {
+            0 => QrStatus::Waiting,
+            1 => QrStatus::Scanned,
+            4 => QrStatus::Expired,
+            _ => QrStatus::Other {
+                info: format!(
+                    "статус {status}, поля: {}",
+                    resp.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>().join(",")).unwrap_or_default()
+                ),
+            },
+        })
     }
 
     pub fn http(&self) -> &reqwest::Client {
