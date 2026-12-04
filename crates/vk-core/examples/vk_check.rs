@@ -49,9 +49,15 @@ async fn login_qr() -> Option<VkClient> {
     println!("Или откройте ссылку на телефоне: {}", qr.auth_url);
     let deadline = Instant::now() + Duration::from_secs(qr.expires_in.max(60));
     let mut last = String::new();
+    let mut code: Option<String> = None;
     while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        match vk.qr_check(&qr).await {
+        match vk.qr_check_code(&qr, code.as_deref()).await {
+            Ok(QrStatus::NeedCode) if code.is_none() => {
+                println!("  VK прислал на телефон «Запрос входа в ваш VK ID с нового устройства» и 6 цифр.");
+                code = Some(ask("  Введите эти 6 цифр: ").chars().filter(|c| c.is_ascii_digit()).collect());
+                continue;
+            }
             Ok(QrStatus::Done { token, user_id }) => {
                 save_token(&token, user_id, AppClient::VkAndroid);
                 return Some(vk);
@@ -64,6 +70,7 @@ async fn login_qr() -> Option<VkClient> {
                 let now = match &s {
                     QrStatus::Waiting => "ждём сканирования…".to_string(),
                     QrStatus::Scanned => "отсканировано, подтвердите вход на телефоне…".to_string(),
+                    QrStatus::NeedCode => "код отправлен, ждём подтверждения VK…".to_string(),
                     QrStatus::Other { info } => format!("ответ VK: {info}"),
                     _ => String::new(),
                 };
