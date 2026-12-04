@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AccountStatus, api, errText, Playlist, playlistCover } from "./api";
 import { Icon, Loader } from "./components";
@@ -7,15 +7,7 @@ import { loadDownloads } from "./downloads";
 import { LocalView } from "./LocalView";
 import { loadLikes, stop } from "./player";
 import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
-import {
-  AlbumView,
-  ArtistView,
-  ChartView,
-  CollectionView,
-  HomeView,
-  PlaylistView,
-  SearchView,
-} from "./views";
+import { AlbumView, ArtistView, ChartView, CollectionView, HomeView, PlaylistView, SearchView } from "./views";
 
 void loadDownloads();
 
@@ -34,67 +26,78 @@ function useOnline() {
   return online;
 }
 
-export default function App() {
-  const [account, setAccount] = useState<AccountStatus | null | undefined>(undefined);
-  const [bootError, setBootError] = useState<string | null>(null);
+/** undefined — ещё проверяем, null — не вошли в Яндекс. */
+type Account = AccountStatus | null | undefined;
 
-  const boot = useCallback(() => {
-    setBootError(null);
+/**
+ * Приложение открывается сразу, без экрана входа: «Локально» работает без аккаунтов,
+ * а вход в сервис предлагается только внутри его разделов.
+ */
+export default function App() {
+  const [account, setAccount] = useState<Account>(undefined);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const check = useCallback(() => {
+    setAuthError(null);
     api
       .account()
       .then((a) => {
         setAccount(a);
         if (a) void loadLikes();
       })
-      .catch((e) => setBootError(errText(e)));
+      .catch((e) => {
+        // Нет сети и нет сохранённого аккаунта — разделы Яндекса покажут ошибку с повтором.
+        setAuthError(errText(e));
+        setAccount(null);
+      });
   }, []);
 
-  useEffect(boot, [boot]);
+  useEffect(check, [check]);
+
+  const onLogin = useCallback((a: AccountStatus) => {
+    setAuthError(null);
+    setAccount(a);
+    void loadLikes();
+  }, []);
 
   // Токен из окна входа Яндекса.
   useEffect(() => {
     const un = listen<string>("auth-token", async (e) => {
       try {
-        const a = await api.loginWithToken(e.payload);
-        setAccount(a);
-        void loadLikes();
+        onLogin(await api.loginWithToken(e.payload));
       } catch (err) {
-        setBootError(errText(err));
+        setAuthError(errText(err));
       }
     });
     return () => {
       void un.then((f) => f());
     };
-  }, []);
+  }, [onLogin]);
 
-  if (bootError && account === undefined)
-    return (
-      <div className="center-screen">
-        <p>{bootError}</p>
-        <button className="btn primary" onClick={boot}>
-          Повторить
-        </button>
-      </div>
-    );
-  if (account === undefined)
-    return (
-      <div className="center-screen">
-        <Loader />
-      </div>
-    );
-  if (!account) return <Login onLogin={(a) => (setAccount(a), void loadLikes())} error={bootError} />;
-  return (
-    <Shell
-      account={account}
-      onLogout={() => {
-        stop();
-        void api.logout().then(() => setAccount(null));
-      }}
-    />
-  );
+  const yandex: YandexAuth = {
+    account,
+    error: authError,
+    onLogin,
+    retry: check,
+    onLogout: () => {
+      stop();
+      void api.logout().then(() => setAccount(null));
+    },
+  };
+
+  return <Shell yandex={yandex} />;
 }
 
-function Login({ onLogin, error }: { onLogin: (a: AccountStatus) => void; error: string | null }) {
+interface YandexAuth {
+  account: Account;
+  error: string | null;
+  onLogin: (a: AccountStatus) => void;
+  retry: () => void;
+  onLogout: () => void;
+}
+
+/** Вход в Яндекс внутри его разделов (не на весь экран). */
+function YandexLogin({ auth }: { auth: YandexAuth }) {
   const [manual, setManual] = useState(false);
   const [token, setToken] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -104,7 +107,7 @@ function Login({ onLogin, error }: { onLogin: (a: AccountStatus) => void; error:
     setBusy(true);
     setErr(null);
     try {
-      onLogin(await api.loginWithToken(token));
+      auth.onLogin(await api.loginWithToken(token));
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -112,13 +115,16 @@ function Login({ onLogin, error }: { onLogin: (a: AccountStatus) => void; error:
     }
   };
 
+  const error = err || auth.error;
   return (
-    <div className="center-screen login">
+    <div className="service-login">
       <div className="logo">
-        <Icon name="wave" size={56} />
+        <Icon name="wave" size={44} />
       </div>
-      <h1>Sonora</h1>
-      <p className="muted">Сторонний клиент Яндекс Музыки. Для полных треков нужна подписка Плюс.</p>
+      <h2>Яндекс Музыка</h2>
+      <p className="muted">
+        Войдите, чтобы слушать Мою волну, коллекцию, плейлисты и поиск. Для полных треков нужна подписка Плюс.
+      </p>
       <button className="btn primary big" onClick={() => api.openLoginWindow().catch((e) => setErr(errText(e)))}>
         Войти через Яндекс
       </button>
@@ -138,7 +144,14 @@ function Login({ onLogin, error }: { onLogin: (a: AccountStatus) => void; error:
           </button>
         </div>
       )}
-      {(err || error) && <p className="error-text">{err || error}</p>}
+      {error && (
+        <p className="error-text">
+          {error}{" "}
+          <button className="link" onClick={auth.retry}>
+            Повторить
+          </button>
+        </p>
+      )}
       <p className="muted small">
         Пароль вводится только на странице Яндекса. Приложение хранит лишь токен доступа на этом компьютере.
       </p>
@@ -146,12 +159,20 @@ function Login({ onLogin, error }: { onLogin: (a: AccountStatus) => void; error:
   );
 }
 
-function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => void }) {
+/** Показывает раздел Яндекса только после входа. */
+function YandexGate({ auth, children }: { auth: YandexAuth; children: ReactNode }) {
+  if (auth.account === undefined) return <Loader />;
+  if (!auth.account) return <YandexLogin auth={auth} />;
+  return <>{children}</>;
+}
+
+function Shell({ yandex }: { yandex: YandexAuth }) {
   const online = useOnline();
   const [stack, setStack] = useState<Route[]>(() => [navigator.onLine ? { name: "home" } : { name: "downloads" }]);
   const [panel, setPanel] = useState<Panel>(null);
   const [lists, setLists] = useState<Playlist[]>([]);
   const route = stack[stack.length - 1];
+  const account = yandex.account;
 
   const nav: Nav = useMemo(
     () => ({
@@ -167,8 +188,9 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
   );
 
   useEffect(() => {
+    if (!account) return setLists([]);
     api.myPlaylists().then(setLists).catch(() => {});
-  }, [route.name]);
+  }, [route.name, account]);
 
   // Кнопка «назад» на мыши.
   useEffect(() => {
@@ -177,8 +199,8 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
     return () => window.removeEventListener("mouseup", h);
   }, [nav]);
 
-  const name = account.account.displayName || account.account.login || "Аккаунт";
-  const hasPlus = account.plus?.hasPlus;
+  const name = account ? account.account.displayName || account.account.login || "Аккаунт" : null;
+  const hasPlus = account?.plus?.hasPlus;
 
   return (
     <NavContext.Provider value={nav}>
@@ -187,26 +209,26 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
           <div className="brand">
             <Icon name="wave" size={26} /> Sonora
           </div>
+
+          <div className="side-title">Яндекс Музыка</div>
           <NavItem icon="home" label="Главная" active={route.name === "home"} onClick={() => nav.go({ name: "home" })} />
-          <NavItem
-            icon="search"
-            label="Поиск"
-            active={route.name === "search"}
-            onClick={() => nav.go({ name: "search" })}
-          />
+          <NavItem icon="search" label="Поиск" active={route.name === "search"} onClick={() => nav.go({ name: "search" })} />
           <NavItem
             icon="library"
             label="Коллекция"
             active={route.name === "collection"}
             onClick={() => nav.go({ name: "collection", tab: "tracks" })}
           />
+
+          <div className="side-title">На устройстве</div>
           <NavItem
             icon="download"
             label="Локально"
             active={route.name === "downloads"}
             onClick={() => nav.go({ name: "downloads" })}
           />
-          <div className="side-title">Мои плейлисты</div>
+
+          {lists.length > 0 && <div className="side-title">Мои плейлисты</div>}
           <div className="side-lists">
             {lists.map((p) => (
               <button
@@ -222,21 +244,34 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
               </button>
             ))}
           </div>
+
           <div className="account">
-            <div>
-              <div className="acc-name">{name}</div>
-              <div className={"acc-plus" + (hasPlus ? " on" : "")}>{hasPlus ? "Плюс активен" : "Без Плюса — 30 сек"}</div>
-            </div>
-            <button className="link" onClick={onLogout}>
-              Выйти
-            </button>
+            {account ? (
+              <>
+                <div>
+                  <div className="acc-name">{name}</div>
+                  <div className={"acc-plus" + (hasPlus ? " on" : "")}>
+                    Яндекс · {hasPlus ? "Плюс активен" : "без Плюса — 30 сек"}
+                  </div>
+                </div>
+                <button className="link" onClick={yandex.onLogout}>
+                  Выйти
+                </button>
+              </>
+            ) : account === null ? (
+              <button className="link" onClick={() => nav.go({ name: "home" })}>
+                Войти в Яндекс Музыку
+              </button>
+            ) : (
+              <span className="muted small">Проверяю вход…</span>
+            )}
           </div>
         </aside>
 
         <main className="content">
           {!online && (
             <div className="offline-banner">
-              <Icon name="offline" size={16} /> Нет интернета — доступны скачанные треки.{" "}
+              <Icon name="offline" size={16} /> Нет интернета — доступны скачанные и свои треки.{" "}
               {route.name !== "downloads" && (
                 <button className="link" onClick={() => nav.go({ name: "downloads" })}>
                   Открыть «Локально»
@@ -249,7 +284,13 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
               <Icon name="back" />
             </button>
           )}
-          <RouteView route={route} uid={account.account.uid} />
+          {route.name === "downloads" ? (
+            <LocalView />
+          ) : (
+            <YandexGate auth={yandex}>
+              <YandexRoute route={route} uid={account?.account.uid ?? ""} />
+            </YandexGate>
+          )}
         </main>
 
         {panel && <aside className="right">{panel === "lyrics" ? <LyricsPanel /> : <QueuePanel />}</aside>}
@@ -260,17 +301,7 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
   );
 }
 
-function NavItem({
-  icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: string;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function NavItem({ icon, label, active, onClick }: { icon: string; label: string; active: boolean; onClick: () => void }) {
   return (
     <button className={"nav-item" + (active ? " on" : "")} onClick={onClick}>
       <Icon name={icon} /> {label}
@@ -278,7 +309,7 @@ function NavItem({
   );
 }
 
-function RouteView({ route, uid }: { route: Route; uid: string }) {
+function YandexRoute({ route, uid }: { route: Route; uid: string }) {
   switch (route.name) {
     case "home":
       return <HomeView />;
@@ -288,13 +319,13 @@ function RouteView({ route, uid }: { route: Route; uid: string }) {
       return <CollectionView tab={route.tab} />;
     case "chart":
       return <ChartView />;
-    case "downloads":
-      return <LocalView />;
     case "playlist":
       return <PlaylistView key={route.owner + route.kind} owner={route.owner} kind={route.kind} myUid={uid} />;
     case "album":
       return <AlbumView key={route.id} id={route.id} />;
     case "artist":
       return <ArtistView key={route.id} id={route.id} />;
+    default:
+      return null;
   }
 }

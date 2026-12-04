@@ -999,6 +999,42 @@ input[type="range"]:hover::-webkit-slider-thumb {
   color: #ffd27a;
 }
 
+/* ---------- вход в сервис внутри его раздела ---------- */
+.service-login {
+  max-width: 520px;
+  margin: 64px auto;
+  padding: 36px 32px;
+  border-radius: 20px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.service-login .logo {
+  width: 80px;
+  height: 80px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  background: var(--bg3);
+  color: var(--accent);
+}
+.service-login h2 {
+  font-size: 26px;
+}
+.service-login p {
+  margin: 0;
+}
+.service-login .token-row {
+  width: 100%;
+}
+.account .link {
+  text-align: left;
+}
+
 /* ---------- вкладка «Локально» ---------- */
 .wave-hero.small {
   justify-content: space-between;
