@@ -51,6 +51,8 @@ impl AppClient {
 pub struct QrLogin {
     pub auth_url: String,
     pub auth_hash: String,
+    /// Короткий код: VK ID присылает его на телефон для сверки («вход с нового устройства»).
+    pub auth_code: String,
     pub expires_in: u64,
     anon: String,
 }
@@ -158,6 +160,7 @@ impl VkClient {
         Ok(QrLogin {
             auth_url: resp.get("auth_url").and_then(Value::as_str).unwrap_or_default().to_owned(),
             auth_hash: resp.get("auth_hash").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            auth_code: resp.get("auth_code").map(|c| c.as_str().map(str::to_owned).unwrap_or_else(|| c.to_string())).unwrap_or_default(),
             expires_in: resp.get("expires_in").and_then(Value::as_u64).unwrap_or(120),
             anon,
         })

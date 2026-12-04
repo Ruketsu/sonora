@@ -54,8 +54,10 @@ async fn login_qr() -> Option<VkClient> {
         tokio::time::sleep(Duration::from_secs(2)).await;
         match vk.qr_check_code(&qr, code.as_deref()).await {
             Ok(QrStatus::NeedCode) if code.is_none() => {
-                println!("  VK прислал на телефон «Запрос входа в ваш VK ID с нового устройства» и 6 цифр.");
-                code = Some(ask("  Введите эти 6 цифр: ").chars().filter(|c| c.is_ascii_digit()).collect());
+                println!("  VK прислал на телефон «Запрос входа в ваш VK ID с нового устройства».");
+                println!("  Сверьте цифры: здесь {} — на телефоне должны быть такие же.", qr.auth_code);
+                println!("  Если совпадают — подтвердите вход в уведомлении на телефоне.");
+                code = Some(qr.auth_code.clone());
                 continue;
             }
             Ok(QrStatus::Done { token, user_id }) => {
