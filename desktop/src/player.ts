@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, artistNames, errText, Track, trackKey } from "./api";
+import { api, artistNames, Candidate, errText, isLocal, Track, trackKey } from "./api";
 import { coverOf, getDownloaded, localSrc } from "./downloads";
 
 export type Repeat = "off" | "all" | "one";
@@ -25,6 +25,8 @@ export interface PlayerState {
   shuffle: boolean;
   repeat: Repeat;
   wave: WaveSource | null;
+  /** Своя волна (по локальным/скачанным/лайкам) — название набора. */
+  own: { title: string } | null;
   liked: Set<string>;
   error: string | null;
   sleep: Sleep;
@@ -64,6 +66,7 @@ let state: PlayerState = {
   shuffle: false,
   repeat: "off",
   wave: null,
+  own: null,
   liked: new Set(),
   error: null,
   sleep: null,
@@ -93,7 +96,24 @@ export function currentTrack(): Track | undefined {
 
 // ---------- события <audio> ----------
 
-audio.addEventListener("timeupdate", () => set({ position: audio.currentTime }));
+audio.addEventListener("timeupdate", () => {
+  set({ position: audio.currentTime });
+  if (playing && audio.currentTime > playing.maxSec) playing.maxSec = audio.currentTime;
+});
+
+// ---------- история прослушиваний (для своей волны) ----------
+
+/** Текущий трек и сколько из него реально прослушано. */
+let playing: { key: string; durationMs: number; maxSec: number } | null = null;
+
+function finishPlay(completed = false) {
+  const p = playing;
+  playing = null;
+  if (!p) return;
+  const played = completed ? p.durationMs : p.maxSec * 1000;
+  if (played < 1000 && !completed) return; // случайный клик — не считаем
+  api.recordPlay(p.key, played, p.durationMs).catch(() => {});
+}
 audio.addEventListener("durationchange", () => {
   if (isFinite(audio.duration)) set({ duration: audio.duration });
 });
@@ -113,15 +133,17 @@ async function loadIndex(i: number, autoplay = true) {
   const t = state.queue[i];
   if (!t) return;
   const my = ++loadToken;
+  finishPlay();
   set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null });
   updateMediaSession(t);
   try {
-    // Скачанный трек играем с диска — работает без сети и не тратит трафик.
-    const local = getDownloaded(t.id);
-    const url = local ? localSrc(local.file) : await api.trackUrl(t.id);
+    // Свои файлы и скачанные треки играем с диска — без сети и без трафика.
+    const local = t.file ?? getDownloaded(t.id)?.file;
+    const url = local ? localSrc(local) : await api.trackUrl(t.id);
     if (my !== loadToken) return;
     set({ offline: !!local });
     audio.src = url;
+    playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
     if (autoplay) await audio.play();
     sendWave("trackStarted", t, null);
   } catch (e) {
@@ -130,6 +152,7 @@ async function loadIndex(i: number, autoplay = true) {
     if (my === loadToken) set({ loading: false });
   }
   if (state.wave && i >= state.queue.length - 2) void extendWave();
+  if (state.own && i >= state.queue.length - 2) void extendOwn();
 }
 
 /** Играть список с позиции `start` (обычный режим, не волна). */
@@ -137,8 +160,59 @@ export function playTracks(tracks: Track[], start = 0) {
   const playable = tracks.filter((t) => t.available !== false);
   const startTrack = tracks[start];
   const idx = Math.max(0, startTrack ? playable.indexOf(startTrack) : 0);
-  set({ queue: playable, wave: null });
+  set({ queue: playable, wave: null, own: null });
   void loadIndex(idx);
+}
+
+// ---------- своя волна ----------
+
+/** Набор, по которому идёт своя волна, и быстрый доступ к трекам по ключу. */
+let ownPool: Candidate[] = [];
+let ownTracks = new Map<string, Track>();
+
+/**
+ * Своя волна по набору треков (локальные, скачанные, лайки): движок в Rust-ядре
+ * подбирает следующие треки по истории, лайкам и графу похожести.
+ */
+export async function startOwnWave(title: string, tracks: Track[]) {
+  const playable = tracks.filter((t) => t.available !== false);
+  if (!playable.length) return;
+  ownTracks = new Map(playable.map((t) => [t.id, t]));
+  ownPool = playable.map((t) => ({
+    key: t.id,
+    artist: t.artists[0]?.name ?? "",
+    liked: state.liked.has(t.id),
+  }));
+  try {
+    set({ loading: true, error: null });
+    const keys = await api.waveNext(ownPool, null, [], 6);
+    const queue = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
+    set({ queue, wave: null, own: { title }, shuffle: false, repeat: "off" });
+    await loadIndex(0);
+  } catch (e) {
+    set({ error: errText(e), loading: false });
+  }
+  // Пока есть сеть, дособираем граф похожести для треков Яндекса — волна станет «плавнее».
+  const yandexIds = playable.filter((t) => !isLocal(t)).map((t) => t.id);
+  if (yandexIds.length) api.similarBackfill(yandexIds, 25).catch(() => {});
+}
+
+let extendingOwn = false;
+async function extendOwn() {
+  if (!state.own || extendingOwn) return;
+  extendingOwn = true;
+  try {
+    const seed = state.queue[state.queue.length - 1]?.id ?? null;
+    const session = state.queue.slice(-60).map((t) => t.id);
+    const keys = await api.waveNext(ownPool, seed, session, 5);
+    if (!state.own) return;
+    const more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
+    set({ queue: [...state.queue, ...more] });
+  } catch {
+    /* повторим на следующем треке */
+  } finally {
+    extendingOwn = false;
+  }
 }
 
 export function playAt(i: number) {
@@ -172,7 +246,7 @@ export async function startWave(station = "user:onyourwave", title = "Моя в�
     set({ loading: true, error: null });
     const r = await api.stationTracks(station, null);
     const tracks = r.sequence.map((s) => s.track);
-    set({ queue: tracks, wave: { station, batchId: r.batchId, title } });
+    set({ queue: tracks, wave: { station, batchId: r.batchId, title }, own: null });
     api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
     await loadIndex(0);
   } catch (e) {
@@ -239,6 +313,7 @@ export function prev() {
 async function onEnded() {
   const cur = currentTrack();
   if (cur) sendWave("trackFinished", cur, audio.duration || audio.currentTime);
+  finishPlay(true);
   if (state.sleep?.mode === "track") {
     set({ sleep: null });
     return;
@@ -269,10 +344,12 @@ export function toggleMute() {
 }
 
 export function toggleShuffle() {
+  if (state.wave || state.own) return;
   set({ shuffle: !state.shuffle });
 }
 
 export function cycleRepeat() {
+  if (state.wave || state.own) return;
   const order: Repeat[] = ["off", "all", "one"];
   set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
 }
@@ -318,8 +395,9 @@ function sleepTick() {
 
 export function stop() {
   audio.pause();
+  finishPlay();
   audio.removeAttribute("src");
-  set({ queue: [], index: -1, wave: null, playing: false, position: 0, duration: 0 });
+  set({ queue: [], index: -1, wave: null, own: null, playing: false, position: 0, duration: 0 });
 }
 
 // ---------- лайки ----------

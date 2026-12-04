@@ -54,6 +54,7 @@ export function localCover(t: Track): string | undefined {
 
 /** Обложка трека: локальная для скачанных (работает офлайн), иначе из сети. */
 export function coverOf(t: Track, size = 200): string | undefined {
+  if (t.localCover) return convertFileSrc(t.localCover);
   return localCover(t) ?? trackCover(t, size);
 }
 

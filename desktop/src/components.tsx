@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, errText, fmtTime, Playlist, Track } from "./api";
+import { api, errText, fmtTime, isLocal, Playlist, Track } from "./api";
 import { coverOf, download, removeDownload, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { addToQueue, playTracks, toggle, toggleLike, usePlayer } from "./player";
@@ -31,6 +31,7 @@ const PATHS: Record<string, string> = {
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
   check: "M5 12l5 5L20 7",
   timer: "M12 8v5l3 2M9 2h6M12 22a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   offline: "M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2-1.5M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M12 20h.01",
 };
 const FILLED = new Set(["play", "pause", "next", "prev"]);
@@ -197,26 +198,35 @@ export function TrackList({
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a>
+                    {a.id ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : a.name}
                   </span>
                 ))}
               </div>
             </div>
             {showAlbum && (
               <div className="track-album">
-                {t.albums[0] && (
-                  <a onClick={() => nav.go({ name: "album", id: t.albums[0].id })}>{t.albums[0].title}</a>
-                )}
+                {t.albums[0] &&
+                  (t.albums[0].id ? (
+                    <a onClick={() => nav.go({ name: "album", id: t.albums[0].id })}>{t.albums[0].title}</a>
+                  ) : (
+                    t.albums[0].title
+                  ))}
               </div>
             )}
-            <button
-              className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
-              onClick={() => toggleLike(t)}
-              title="Мне нравится"
-            >
-              <Icon name="heart" size={18} filled={p.liked.has(t.id)} />
-            </button>
-            <DlMark status={dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} />
+            {isLocal(t) ? (
+              <span className="icon-btn" title="Свой файл">
+                <Icon name="folder" size={16} />
+              </span>
+            ) : (
+              <button
+                className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
+                onClick={() => toggleLike(t)}
+                title="Мне нравится"
+              >
+                <Icon name="heart" size={18} filled={p.liked.has(t.id)} />
+              </button>
+            )}
+            <DlMark status={isLocal(t) || dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} />
             <div className="track-dur">{fmtTime((t.durationMs ?? 0) / 1000)}</div>
             <button className="icon-btn" onClick={(e) => setMenu({ i, x: e.clientX, y: e.clientY })}>
               <Icon name="more" size={18} />
@@ -337,23 +347,27 @@ function TrackMenu({
         <>
           <button onClick={act(() => addToQueue(track, true))}>Играть следующим</button>
           <button onClick={act(() => addToQueue(track))}>Добавить в очередь</button>
-          {dl.done.has(track.id) ? (
-            <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
-          ) : (
-            <button onClick={act(() => download([track]))}>Скачать</button>
+          {/* Для своих файлов действия сервиса (скачать, плейлисты, похожие) не имеют смысла. */}
+          {!isLocal(track) &&
+            (dl.done.has(track.id) ? (
+              <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
+            ) : (
+              <button onClick={act(() => download([track]))}>Скачать</button>
+            ))}
+          {!isLocal(track) && (
+            <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
+              Добавить в плейлист…
+            </button>
           )}
-          <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
-            Добавить в плейлист…
-          </button>
-          {track.albums[0] && (
+          {track.albums[0]?.id && (
             <button onClick={act(() => nav.go({ name: "album", id: track.albums[0].id }))}>К альбому</button>
           )}
-          {track.artists[0] && (
+          {track.artists[0]?.id && (
             <button onClick={act(() => nav.go({ name: "artist", id: track.artists[0].id }))}>
               К исполнителю
             </button>
           )}
-          <button
+          {!isLocal(track) && <button
             onClick={() =>
               api
                 .similarTracks(track.id)
@@ -365,7 +379,7 @@ function TrackMenu({
             }
           >
             Похожие треки
-          </button>
+          </button>}
           {onRemove && (
             <button className="danger" onClick={act(onRemove)}>
               Удалить из плейлиста

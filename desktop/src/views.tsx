@@ -14,10 +14,8 @@ import {
   Track,
 } from "./api";
 import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
-import { cancelQueued, removeAllDownloads, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startWave, usePlayer } from "./player";
-import { fmtSize } from "./api";
 
 // ---------- общие сетки ----------
 
@@ -440,60 +438,6 @@ function LikedAlbums() {
 function LikedArtists() {
   const s = useAsync(api.likedArtists, []);
   return <Async state={s}>{(d) => <ArtistGrid artists={d} />}</Async>;
-}
-
-// ---------- Загрузки ----------
-
-export function DownloadsView() {
-  const dl = useDownloads();
-  const [filter, setFilter] = useState("");
-  const items = [...dl.done.values()].sort((a, b) => b.added - a.added);
-  const tracks = items.map((d) => d.track);
-  const size = items.reduce((s, d) => s + d.size, 0);
-  const inQueue = [...dl.pending.values()].filter((s) => s === "queued" || s === "loading").length;
-  const errors = [...dl.pending.values()].filter((s) => s === "error").length;
-  const f = filter.toLowerCase();
-  const shown = f
-    ? tracks.filter((t) => (t.title + " " + artistNames(t.artists)).toLowerCase().includes(f))
-    : tracks;
-
-  return (
-    <div className="page">
-      <h1 className="page-title">Загрузки</h1>
-      <p className="muted">
-        Эти треки играют с диска — без интернета и без трафика. {tracks.length} треков · {fmtSize(size)}
-        {inQueue > 0 && ` · в очереди ${inQueue}`}
-        {errors > 0 && ` · с ошибкой ${errors}`}
-      </p>
-      <div className="toolbar">
-        <PlayAll tracks={shown} />
-        <input className="filter" placeholder="Фильтр" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        {inQueue > 0 && (
-          <button className="btn" onClick={cancelQueued}>
-            Остановить очередь
-          </button>
-        )}
-        {tracks.length > 0 && (
-          <button
-            className="btn"
-            onClick={() => {
-              if (confirm(`Удалить все загрузки (${fmtSize(size)})?`)) void removeAllDownloads();
-            }}
-          >
-            <Icon name="trash" size={18} /> Удалить всё
-          </button>
-        )}
-      </div>
-      {tracks.length ? (
-        <TrackList tracks={shown} />
-      ) : (
-        <div className="empty">
-          Пока ничего не скачано. Нажмите «Скачать» на альбоме, плейлисте или в «Мне нравится», либо выберите
-          «Скачать» в меню трека.
-        </div>
-      )}
-    </div>
-  );
 }
 
 // ---------- Плейлист ----------

@@ -999,6 +999,54 @@ input[type="range"]:hover::-webkit-slider-thumb {
   color: #ffd27a;
 }
 
+/* ---------- вкладка «Локально» ---------- */
+.wave-hero.small {
+  justify-content: space-between;
+  padding: 24px 28px;
+  margin: 16px 0 8px;
+}
+.wave-hero.small h2 {
+  font-size: 22px;
+}
+.wave-hero.small p {
+  margin: 6px 0 0;
+}
+.select {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 19px;
+  background: var(--bg3);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.btn.on-plain {
+  border-color: var(--accent);
+}
+.folders {
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+}
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  color: var(--muted);
+}
+.folder-path {
+  flex: 1;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
 /* ---------- таймер сна ---------- */
 .sleep {
   position: relative;

@@ -33,7 +33,47 @@ export interface Track {
   available?: boolean | null;
   contentWarning?: string | null;
   lyricsInfo?: { hasAvailableSyncLyrics: boolean; hasAvailableTextLyrics: boolean } | null;
+  /** Откуда трек. Нет поля — Яндекс Музыка. */
+  source?: "yandex" | "local";
+  /** Путь к файлу для своих локальных треков. */
+  file?: string;
+  /** Обложка из тегов локального файла. */
+  localCover?: string | null;
 }
+
+/** Свой файл из папки (sonora-core/src/library.rs). */
+export interface LocalTrack {
+  key: string;
+  file: string;
+  title: string;
+  artist: string;
+  album: string;
+  year?: number | null;
+  durationMs: number;
+  cover?: string | null;
+}
+
+/** Кандидат своей волны (sonora-core/src/wave.rs). */
+export interface Candidate {
+  key: string;
+  artist: string;
+  liked: boolean;
+}
+
+export function localToTrack(l: LocalTrack): Track {
+  return {
+    id: l.key,
+    title: l.title,
+    durationMs: l.durationMs,
+    artists: l.artist ? [{ id: "", name: l.artist, genres: [] }] : [],
+    albums: l.album ? [{ id: "", title: l.album, year: l.year, artists: [] }] : [],
+    source: "local",
+    file: l.file,
+    localCover: l.cover,
+  };
+}
+
+export const isLocal = (t: Track) => t.source === "local";
 
 export interface Playlist {
   uid: string;
@@ -159,6 +199,15 @@ export const api = {
   downloadTrack: (track: Track) => invoke<Downloaded>("download_track", { track }),
   deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
   deleteAllDownloads: () => invoke<void>("delete_all_downloads"),
+
+  recordPlay: (key: string, playedMs: number, durationMs: number) =>
+    invoke<void>("record_play", { key, playedMs: Math.round(playedMs), durationMs: Math.round(durationMs) }),
+  localFolders: () => invoke<string[]>("local_folders"),
+  setLocalFolders: (list: string[]) => invoke<void>("set_local_folders", { list }),
+  localScan: () => invoke<LocalTrack[]>("local_scan"),
+  waveNext: (pool: Candidate[], seed: string | null, session: string[], count: number) =>
+    invoke<string[]>("wave_next", { pool, seed, session, count }),
+  similarBackfill: (ids: string[], limit: number) => invoke<number>("similar_backfill", { ids, limit }),
 };
 
 export function fmtSize(bytes: number) {

@@ -11,9 +11,10 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 use ym_core::*;
 
 mod downloads;
+mod local;
 use downloads::{Downloaded, Downloads};
 
-struct AppState {
+pub(crate) struct AppState {
     client: Client,
     token_file: PathBuf,
     /// Последний успешно полученный аккаунт — чтобы открываться без интернета.
@@ -340,8 +341,17 @@ fn downloads_list(st: State<'_, AppState>) -> Vec<Downloaded> {
 }
 
 #[tauri::command]
-async fn download_track(st: State<'_, AppState>, track: Track) -> R<Downloaded> {
-    st.downloads.download(&st.client, track).await
+async fn download_track(st: State<'_, AppState>, loc: State<'_, local::LocalState>, track: Track) -> R<Downloaded> {
+    let id = track.id.clone();
+    let d = st.downloads.download(&st.client, track).await?;
+    // Сразу сохраняем похожие — для офлайн-волны по скачанному.
+    if loc.store.missing_similar(std::slice::from_ref(&id)).map(|m| !m.is_empty()).unwrap_or(false) {
+        if let Ok(list) = st.client.similar_tracks(&id).await {
+            let others: Vec<String> = list.into_iter().map(|t| t.id).collect();
+            let _ = loc.store.set_similar(&id, &others);
+        }
+    }
+    Ok(d)
 }
 
 #[tauri::command]
@@ -357,6 +367,7 @@ fn delete_all_downloads(st: State<'_, AppState>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -376,6 +387,19 @@ pub fn run() {
                 }
             }
             app.manage(AppState { client, token_file, account_file, downloads });
+
+            let data = app.path().app_data_dir()?;
+            let store = sonora_core::Store::open(data.join("sonora.db"))?;
+            let store = std::sync::Arc::new(store);
+            let saved: Vec<String> = store
+                .setting("local_folders")
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            local::allow_folders(app.handle(), &saved);
+            let _ = app.asset_protocol_scope().allow_directory(data.join("covers"), true);
+            app.manage(local::LocalState { store, covers: data.join("covers") });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -418,6 +442,12 @@ pub fn run() {
             download_track,
             delete_download,
             delete_all_downloads,
+            local::record_play,
+            local::local_folders,
+            local::set_local_folders,
+            local::local_scan,
+            local::wave_next,
+            local::similar_backfill,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");

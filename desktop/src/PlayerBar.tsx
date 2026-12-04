@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, artistNames, errText, fmtTime, Lyrics } from "./api";
+import { api, artistNames, errText, fmtTime, isLocal, Lyrics } from "./api";
 import { Icon, Loader } from "./components";
 import { clearDlError, coverOf, useDownloads } from "./downloads";
 import { useNav } from "./nav";
@@ -79,13 +79,15 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
                 ))}
               </div>
             </div>
-            <button
-              className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
-              onClick={() => toggleLike(t)}
-              title="Мне нравится"
-            >
-              <Icon name="heart" filled={p.liked.has(t.id)} />
-            </button>
+            {!isLocal(t) && (
+              <button
+                className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
+                onClick={() => toggleLike(t)}
+                title="Мне нравится"
+              >
+                <Icon name="heart" filled={p.liked.has(t.id)} />
+              </button>
+            )}
             {p.wave && (
               <button className="icon-btn" onClick={dislikeCurrent} title="Не рекомендовать">
                 <Icon name="ban" />
@@ -102,7 +104,7 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
           <button
             className={"icon-btn" + (p.shuffle ? " on" : "")}
             onClick={toggleShuffle}
-            disabled={!!p.wave}
+            disabled={!!p.wave || !!p.own}
             title="Перемешать"
           >
             <Icon name="shuffle" size={18} />
@@ -119,7 +121,7 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
           <button
             className={"icon-btn repeat" + (p.repeat !== "off" ? " on" : "")}
             onClick={cycleRepeat}
-            disabled={!!p.wave}
+            disabled={!!p.wave || !!p.own}
             title={p.repeat === "one" ? "Повтор трека" : p.repeat === "all" ? "Повтор очереди" : "Без повтора"}
           >
             <Icon name="repeat" size={18} />
@@ -147,11 +149,9 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
           />
           <span>{fmtTime(dur)}</span>
         </div>
-        {(p.wave || p.offline) && (
+        {(p.wave || p.own || p.offline) && (
           <div className="wave-label">
-            {p.offline && <span title="Играет с диска">скачан</span>}
-            {p.wave && p.offline && " · "}
-            {p.wave?.title}
+            {[p.offline ? "с диска" : null, p.wave?.title ?? p.own?.title].filter(Boolean).join(" · ")}
           </div>
         )}
       </div>
@@ -333,6 +333,10 @@ export function LyricsPanel() {
     setLyr(undefined);
     setErr(null);
     if (!t) return;
+    if (isLocal(t)) {
+      setLyr(null); // у своих файлов текста из сервиса нет
+      return;
+    }
     let alive = true;
     api
       .lyrics(t.id)

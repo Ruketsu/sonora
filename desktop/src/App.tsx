@@ -4,6 +4,7 @@ import { AccountStatus, api, errText, Playlist, playlistCover } from "./api";
 import { Icon, Loader } from "./components";
 import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
+import { LocalView } from "./LocalView";
 import { loadLikes, stop } from "./player";
 import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
 import {
@@ -11,7 +12,6 @@ import {
   ArtistView,
   ChartView,
   CollectionView,
-  DownloadsView,
   HomeView,
   PlaylistView,
   SearchView,
@@ -202,7 +202,7 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
           />
           <NavItem
             icon="download"
-            label="Загрузки"
+            label="Локально"
             active={route.name === "downloads"}
             onClick={() => nav.go({ name: "downloads" })}
           />
@@ -239,7 +239,7 @@ function Shell({ account, onLogout }: { account: AccountStatus; onLogout: () => 
               <Icon name="offline" size={16} /> Нет интернета — доступны скачанные треки.{" "}
               {route.name !== "downloads" && (
                 <button className="link" onClick={() => nav.go({ name: "downloads" })}>
-                  Открыть загрузки
+                  Открыть «Локально»
                 </button>
               )}
             </div>
@@ -289,7 +289,7 @@ function RouteView({ route, uid }: { route: Route; uid: string }) {
     case "chart":
       return <ChartView />;
     case "downloads":
-      return <DownloadsView />;
+      return <LocalView />;
     case "playlist":
       return <PlaylistView key={route.owner + route.kind} owner={route.owner} kind={route.kind} myUid={uid} />;
     case "album":
