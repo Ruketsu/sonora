@@ -75,6 +75,71 @@ export function localToTrack(l: LocalTrack): Track {
 
 export const isLocal = (t: Track) => t.source === "local";
 
+// ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
+
+export interface SmartItem {
+  key: string;
+  artist: string;
+  title: string;
+  album: string;
+  year?: number | null;
+  durationMs: number;
+  downloaded: boolean;
+}
+
+export type SortBy = "original" | "mostPlayed" | "leastRecent" | "random";
+
+export interface Rules {
+  name: string;
+  artist?: string | null;
+  text?: string | null;
+  yearFrom?: number | null;
+  yearTo?: number | null;
+  minDurationSec?: number | null;
+  maxDurationSec?: number | null;
+  neverPlayed: boolean;
+  minPlays?: number | null;
+  notPlayedDays?: number | null;
+  downloadedOnly: boolean;
+  sort: SortBy;
+  limit?: number | null;
+}
+
+export const emptyRules = (name = "Новый плейлист"): Rules => ({
+  name,
+  neverPlayed: false,
+  downloadedOnly: false,
+  sort: "original",
+});
+
+export interface Summary {
+  totalPlays: number;
+  totalMs: number;
+  playsWeek: number;
+  playsMonth: number;
+  playedTracks: number;
+  since: number;
+  topArtists: { artist: string; plays: number; playedMs: number }[];
+  topTracks: { key: string; plays: number }[];
+}
+
+export interface Wanted {
+  artist: string;
+  title: string;
+}
+
+export function toSmartItem(t: Track, downloaded: boolean): SmartItem {
+  return {
+    key: t.id,
+    artist: t.artists[0]?.name ?? "",
+    title: t.title,
+    album: t.albums[0]?.title ?? "",
+    year: t.albums[0]?.year ?? null,
+    durationMs: t.durationMs ?? 0,
+    downloaded,
+  };
+}
+
 export interface Playlist {
   uid: string;
   kind: string;
@@ -208,6 +273,16 @@ export const api = {
   waveNext: (pool: Candidate[], seed: string | null, session: string[], count: number) =>
     invoke<string[]>("wave_next", { pool, seed, session, count }),
   similarBackfill: (ids: string[], limit: number) => invoke<number>("similar_backfill", { ids, limit }),
+
+  tracksByIds: (ids: string[]) => invoke<Track[]>("tracks_by_ids", { ids }),
+  smartApply: (items: SmartItem[], rules: Rules) => invoke<string[]>("smart_apply", { items, rules }),
+  smartPresets: () => invoke<Rules[]>("smart_presets"),
+  listenStats: (items: SmartItem[]) => invoke<Summary>("listen_stats", { items }),
+  exportList: (path: string, format: "csv" | "m3u", items: (SmartItem & { location: string })[]) =>
+    invoke<void>("export_list", { path, format, items }),
+  importParse: (path: string) => invoke<Wanted[]>("import_parse", { path }),
+  getSetting: (name: string) => invoke<string | null>("get_setting", { name }),
+  setSetting: (name: string, value: string) => invoke<void>("set_setting", { name, value }),
 };
 
 export function fmtSize(bytes: number) {

@@ -168,6 +168,11 @@ async fn liked_tracks(st: State<'_, AppState>) -> R<Vec<Track>> {
 }
 
 #[tauri::command]
+async fn tracks_by_ids(st: State<'_, AppState>, ids: Vec<String>) -> R<Vec<Track>> {
+    st.client.tracks(&ids).await
+}
+
+#[tauri::command]
 async fn set_track_like(st: State<'_, AppState>, id: String, like: bool) -> R<()> {
     st.client.set_track_like(&id, like).await
 }
@@ -409,6 +414,7 @@ pub fn run() {
             logout,
             liked_ids,
             liked_tracks,
+            tracks_by_ids,
             set_track_like,
             set_like,
             dislike_track,
@@ -448,6 +454,13 @@ pub fn run() {
             local::local_scan,
             local::wave_next,
             local::similar_backfill,
+            local::smart_apply,
+            local::smart_presets,
+            local::listen_stats,
+            local::export_list,
+            local::import_parse,
+            local::get_setting,
+            local::set_setting,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");

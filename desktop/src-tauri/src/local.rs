@@ -81,6 +81,50 @@ pub fn wave_next(
     wave::next(&st.store, &pool, seed.as_deref(), &session, count).map_err(e)
 }
 
+// ---------- этап 2: умные плейлисты, статистика, экспорт ----------
+
+use sonora_core::{export, smart, stats};
+
+#[tauri::command]
+pub fn smart_apply(st: State<'_, LocalState>, items: Vec<smart::Item>, rules: smart::Rules) -> R<Vec<String>> {
+    smart::apply(&st.store, &items, &rules).map_err(e)
+}
+
+#[tauri::command]
+pub fn smart_presets() -> Vec<smart::Rules> {
+    vec![smart::Rules::forgotten(), smart::Rules::never()]
+}
+
+#[tauri::command]
+pub fn listen_stats(st: State<'_, LocalState>, items: Vec<smart::Item>) -> R<stats::Summary> {
+    stats::summary(&st.store, &items, 10).map_err(e)
+}
+
+/// Сохраняет список в файл; `format` — "csv" или "m3u".
+#[tauri::command]
+pub fn export_list(path: String, format: String, items: Vec<export::ExportItem>) -> R<()> {
+    let text = if format == "m3u" { export::to_m3u(&items) } else { export::to_csv(&items) };
+    std::fs::write(path, text).map_err(e)
+}
+
+/// Читает файл со списком и разбирает строки «что искать».
+#[tauri::command]
+pub fn import_parse(path: String) -> R<Vec<export::Wanted>> {
+    let bytes = std::fs::read(path).map_err(e)?;
+    Ok(export::parse_import(&String::from_utf8_lossy(&bytes)))
+}
+
+/// Пользовательские настройки этапа 2 (JSON-строки по имени).
+#[tauri::command]
+pub fn get_setting(st: State<'_, LocalState>, name: String) -> R<Option<String>> {
+    st.store.setting(&name).map_err(e)
+}
+
+#[tauri::command]
+pub fn set_setting(st: State<'_, LocalState>, name: String, value: String) -> R<()> {
+    st.store.set_setting(&name, &value).map_err(e)
+}
+
 /// Собирает граф похожести для треков Яндекса, у которых его ещё нет
 /// (не больше `limit` за раз). Возвращает, сколько обработано.
 #[tauri::command]

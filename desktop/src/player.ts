@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, artistNames, Candidate, errText, isLocal, Track, trackKey } from "./api";
+import { onLiked, syncAutoDownload } from "./autodl";
 import { coverOf, getDownloaded, localSrc } from "./downloads";
 
 export type Repeat = "off" | "all" | "one";
@@ -169,14 +170,17 @@ export function playTracks(tracks: Track[], start = 0) {
 /** Набор, по которому идёт своя волна, и быстрый доступ к трекам по ключу. */
 let ownPool: Candidate[] = [];
 let ownTracks = new Map<string, Track>();
+/** Доля «нового» (0..1): похожие треки не из набора, подмешиваемые в волну. */
+let ownNovelty = 0;
 
 /**
  * Своя волна по набору треков (локальные, скачанные, лайки): движок в Rust-ядре
  * подбирает следующие треки по истории, лайкам и графу похожести.
  */
-export async function startOwnWave(title: string, tracks: Track[]) {
+export async function startOwnWave(title: string, tracks: Track[], novelty = 0) {
   const playable = tracks.filter((t) => t.available !== false);
   if (!playable.length) return;
+  ownNovelty = Math.min(1, Math.max(0, novelty));
   ownTracks = new Map(playable.map((t) => [t.id, t]));
   ownPool = playable.map((t) => ({
     key: t.id,
@@ -197,6 +201,24 @@ export async function startOwnWave(title: string, tracks: Track[]) {
   if (yandexIds.length) api.similarBackfill(yandexIds, 25).catch(() => {});
 }
 
+/**
+ * Подмешивает «новое» — похожие на текущий трек, которых нет в наборе и в очереди.
+ * Каждый из треков порции с вероятностью `ownNovelty` заменяется находкой.
+ */
+async function mixNew(batch: Track[], seed: string): Promise<Track[]> {
+  const slots = batch.map(() => Math.random() < ownNovelty);
+  if (!slots.some(Boolean)) return batch;
+  let similar: Track[] = [];
+  try {
+    similar = await api.similarTracks(seed);
+  } catch {
+    return batch; // нет сети — только знакомое
+  }
+  const inQueue = new Set(state.queue.map((t) => t.id));
+  const fresh = similar.filter((t) => t.available !== false && !ownTracks.has(t.id) && !inQueue.has(t.id));
+  return batch.map((t, i) => (slots[i] && fresh.length ? fresh.shift()! : t));
+}
+
 let extendingOwn = false;
 async function extendOwn() {
   if (!state.own || extendingOwn) return;
@@ -206,7 +228,8 @@ async function extendOwn() {
     const session = state.queue.slice(-60).map((t) => t.id);
     const keys = await api.waveNext(ownPool, seed, session, 5);
     if (!state.own) return;
-    const more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
+    let more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
+    if (ownNovelty > 0 && seed && !seed.startsWith("local:")) more = await mixNew(more, seed);
     set({ queue: [...state.queue, ...more] });
   } catch {
     /* повторим на следующем треке */
@@ -404,7 +427,9 @@ export function stop() {
 
 export async function loadLikes() {
   try {
-    set({ liked: new Set(await api.likedIds()) });
+    const ids = await api.likedIds();
+    set({ liked: new Set(ids) });
+    syncAutoDownload(ids).catch(() => {});
   } catch {
     /* без лайков приложение всё равно работает */
   }
@@ -425,6 +450,7 @@ export async function toggleLike(t: Track) {
   upd(like);
   try {
     await api.setTrackLike(t.id, like);
+    if (like) onLiked(t).catch(() => {});
   } catch (e) {
     upd(!like);
     set({ error: errText(e) });
