@@ -1,0 +1,259 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::library::LocalTrack;
+use crate::{now, Result};
+
+/// Сводка прослушиваний одного трека.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub plays: u32,
+    /// Дослушано (≥ 80% или до конца).
+    pub completes: u32,
+    /// Пропущено в первые 30 секунд.
+    pub skips: u32,
+    /// Последнее прослушивание, Unix-секунды; 0 — ни разу.
+    pub last_at: i64,
+}
+
+/// SQLite-хранилище Sonora. Потокобезопасно (одно соединение под мьютексом —
+/// нагрузка маленькая, а так проще и надёжнее на Android).
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS plays (
+    key TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    played_ms INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    completed INTEGER NOT NULL,
+    skipped INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plays_key ON plays(key);
+CREATE INDEX IF NOT EXISTS plays_at ON plays(at);
+
+CREATE TABLE IF NOT EXISTS similar (
+    key TEXT NOT NULL,
+    other TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    PRIMARY KEY (key, other)
+);
+CREATE TABLE IF NOT EXISTS similar_done (
+    key TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS local_files (
+    path TEXT PRIMARY KEY,
+    mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#;
+
+impl Store {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        if let Some(dir) = path.as_ref().parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    #[cfg(test)]
+    pub fn memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    // ---------- история ----------
+
+    /// Записывает прослушивание. Пропуском считается < 30 сек и < половины трека,
+    /// дослушиванием — ≥ 80% длительности.
+    pub fn record_play(&self, key: &str, played_ms: u64, duration_ms: u64) -> Result<()> {
+        let completed = duration_ms > 0 && played_ms * 10 >= duration_ms * 8;
+        let skipped = played_ms < 30_000 && (duration_ms == 0 || played_ms * 2 < duration_ms);
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO plays(key, at, played_ms, duration_ms, completed, skipped) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![key, now(), played_ms as i64, duration_ms as i64, completed, skipped],
+        )?;
+        Ok(())
+    }
+
+    /// Сводка по всем трекам, у которых есть история.
+    pub fn all_stats(&self) -> Result<HashMap<String, Stats>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare(
+            "SELECT key, COUNT(*), SUM(completed), SUM(skipped), MAX(at) FROM plays GROUP BY key",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Stats {
+                    plays: r.get::<_, i64>(1)? as u32,
+                    completes: r.get::<_, i64>(2)? as u32,
+                    skips: r.get::<_, i64>(3)? as u32,
+                    last_at: r.get(4)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Ключи последних `limit` прослушанных треков, новые первыми.
+    pub fn recent(&self, limit: u32) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT key FROM plays ORDER BY at DESC, rowid DESC LIMIT ?1")?;
+        let rows = st.query_map([limit], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---------- граф похожести ----------
+
+    /// Сохраняет список похожих для трека (в порядке убывания похожести).
+    pub fn set_similar(&self, key: &str, others: &[String]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM similar WHERE key = ?1", [key])?;
+        for (i, o) in others.iter().enumerate() {
+            tx.execute(
+                "INSERT OR REPLACE INTO similar(key, other, rank) VALUES (?1, ?2, ?3)",
+                params![key, o, i as i64],
+            )?;
+        }
+        tx.execute("INSERT OR REPLACE INTO similar_done(key, at) VALUES (?1, ?2)", params![key, now()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Похожие для трека в порядке похожести.
+    pub fn similar(&self, key: &str) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT other FROM similar WHERE key = ?1 ORDER BY rank")?;
+        let rows = st.query_map([key], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Обратные связи: треки, у которых `key` значится среди похожих.
+    pub fn similar_to(&self, key: &str) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT key FROM similar WHERE other = ?1")?;
+        let rows = st.query_map([key], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Из `keys` — те, для которых похожие ещё не собирались.
+    pub fn missing_similar(&self, keys: &[String]) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT 1 FROM similar_done WHERE key = ?1")?;
+        let mut out = Vec::new();
+        for k in keys {
+            if st.query_row([k], |_| Ok(())).optional()?.is_none() {
+                out.push(k.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    // ---------- локальная библиотека ----------
+
+    pub(crate) fn cached_local(&self, path: &str, mtime: i64, size: i64) -> Result<Option<LocalTrack>> {
+        let conn = self.conn.lock().unwrap();
+        let json: Option<String> = conn
+            .query_row(
+                "SELECT json FROM local_files WHERE path = ?1 AND mtime = ?2 AND size = ?3",
+                params![path, mtime, size],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    pub(crate) fn put_local(&self, t: &LocalTrack, mtime: i64, size: i64) -> Result<()> {
+        let json = serde_json::to_string(t).unwrap_or_default();
+        self.conn.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO local_files(path, mtime, size, json) VALUES (?1, ?2, ?3, ?4)",
+            params![t.file, mtime, size, json],
+        )?;
+        Ok(())
+    }
+
+    /// Удаляет из кэша файлы, которых больше нет в списке `keep`.
+    pub(crate) fn prune_local(&self, keep: &std::collections::HashSet<String>) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let paths: Vec<String> = {
+            let mut st = conn.prepare("SELECT path FROM local_files")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for p in paths.iter().filter(|p| !keep.contains(*p)) {
+            conn.execute("DELETE FROM local_files WHERE path = ?1", [p])?;
+        }
+        Ok(())
+    }
+
+    // ---------- настройки ----------
+
+    pub fn setting(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT value FROM settings WHERE name = ?1", [name], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, name: &str, value: &str) -> Result<()> {
+        self.conn
+            .lock()
+            .unwrap()
+            .execute("INSERT OR REPLACE INTO settings(name, value) VALUES (?1, ?2)", params![name, value])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plays_and_stats() {
+        let s = Store::memory().unwrap();
+        s.record_play("a", 200_000, 210_000).unwrap(); // дослушан
+        s.record_play("a", 5_000, 210_000).unwrap(); // пропущен
+        s.record_play("b", 100_000, 210_000).unwrap(); // ни то ни другое
+        let st = s.all_stats().unwrap();
+        assert_eq!(st["a"].plays, 2);
+        assert_eq!(st["a"].completes, 1);
+        assert_eq!(st["a"].skips, 1);
+        assert_eq!(st["b"].completes, 0);
+        assert_eq!(st["b"].skips, 0);
+        assert_eq!(s.recent(10).unwrap()[0], "b");
+    }
+
+    #[test]
+    fn similar_graph() {
+        let s = Store::memory().unwrap();
+        assert_eq!(s.missing_similar(&["a".into(), "b".into()]).unwrap().len(), 2);
+        s.set_similar("a", &["x".into(), "y".into()]).unwrap();
+        assert_eq!(s.similar("a").unwrap(), vec!["x", "y"]);
+        assert_eq!(s.missing_similar(&["a".into(), "b".into()]).unwrap(), vec!["b"]);
+        s.set_setting("k", "v").unwrap();
+        assert_eq!(s.setting("k").unwrap().as_deref(), Some("v"));
+    }
+}
