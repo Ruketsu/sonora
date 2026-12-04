@@ -5,7 +5,10 @@
 //!
 //! Используется и ПК-клиентом (Tauri), и Android (через UniFFI-мост).
 
+pub mod export;
 pub mod library;
+pub mod smart;
+pub mod stats;
 mod store;
 pub mod wave;
 

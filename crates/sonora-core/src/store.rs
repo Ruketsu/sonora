@@ -21,6 +21,16 @@ pub struct Stats {
     pub last_at: i64,
 }
 
+/// Общие суммы по истории прослушиваний.
+#[derive(Debug, Clone, Default)]
+pub struct Totals {
+    pub plays: u32,
+    pub played_ms: u64,
+    pub since: i64,
+    pub week: u32,
+    pub month: u32,
+}
+
 /// SQLite-хранилище Sonora. Потокобезопасно (одно соединение под мьютексом —
 /// нагрузка маленькая, а так проще и надёжнее на Android).
 pub struct Store {
@@ -112,6 +122,34 @@ impl Store {
                 },
             ))
         })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Общие суммы по истории.
+    pub fn totals(&self) -> Result<Totals> {
+        let t = now();
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(played_ms), 0), COALESCE(MIN(at), 0),
+                    COALESCE(SUM(at >= ?1), 0), COALESCE(SUM(at >= ?2), 0) FROM plays",
+            params![t - 7 * 86_400, t - 30 * 86_400],
+            |r| {
+                Ok(Totals {
+                    plays: r.get::<_, i64>(0)? as u32,
+                    played_ms: r.get::<_, i64>(1)? as u64,
+                    since: r.get(2)?,
+                    week: r.get::<_, i64>(3)? as u32,
+                    month: r.get::<_, i64>(4)? as u32,
+                })
+            },
+        )?)
+    }
+
+    /// Сколько миллисекунд прослушано по каждому треку.
+    pub fn played_ms_by_key(&self) -> Result<HashMap<String, u64>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT key, SUM(played_ms) FROM plays GROUP BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
