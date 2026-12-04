@@ -1,0 +1,391 @@
+package ru.ruketsu.sonora.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import kotlinx.coroutines.delay
+import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.Lyrics
+import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.data.artistNames
+import ru.ruketsu.sonora.data.fmtTime
+import ru.ruketsu.sonora.data.text
+import ru.ruketsu.sonora.player.PlayerHub
+import ru.ruketsu.sonora.player.Sleep
+import ru.ruketsu.sonora.ui.Accent
+import ru.ruketsu.sonora.ui.Accent2
+import ru.ruketsu.sonora.ui.Bg
+import ru.ruketsu.sonora.ui.Bg2
+import ru.ruketsu.sonora.ui.Danger
+import ru.ruketsu.sonora.ui.LocalNav
+import ru.ruketsu.sonora.ui.Muted
+import ru.ruketsu.sonora.ui.Routes
+import ru.ruketsu.sonora.ui.TrackCover
+
+// ---------- мини-плеер ----------
+
+@Composable
+fun MiniPlayer(onOpen: () -> Unit) {
+    val t by PlayerHub.current.collectAsState()
+    val playing by PlayerHub.playing.collectAsState()
+    val buffering by PlayerHub.buffering.collectAsState()
+    val pos by PlayerHub.position.collectAsState()
+    val dur by PlayerHub.duration.collectAsState()
+    val track = t ?: return
+    Column(Modifier.background(Bg2).clickable(onClick = onOpen)) {
+        LinearProgressIndicator(
+            progress = { if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = Accent,
+            trackColor = Color.Transparent,
+            drawStopIndicator = {},
+        )
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TrackCover(track, 44.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(track.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 13.sp)
+            }
+            IconButton(onClick = { PlayerHub.toggle() }) {
+                if (buffering && !playing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Accent)
+                else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза")
+            }
+            IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Default.SkipNext, "Дальше") }
+        }
+    }
+}
+
+// ---------- полноэкранный плеер ----------
+
+private enum class Pane { Cover, Lyrics, Queue }
+
+@Composable
+fun PlayerScreen(onClose: () -> Unit) {
+    val nav = LocalNav.current
+    val t by PlayerHub.current.collectAsState()
+    val playing by PlayerHub.playing.collectAsState()
+    val buffering by PlayerHub.buffering.collectAsState()
+    val pos by PlayerHub.position.collectAsState()
+    val dur by PlayerHub.duration.collectAsState()
+    val liked by PlayerHub.liked.collectAsState()
+    val wave by PlayerHub.wave.collectAsState()
+    val shuffle by PlayerHub.shuffle.collectAsState()
+    val repeat by PlayerHub.repeat.collectAsState()
+    val sleep by PlayerHub.sleep.collectAsState()
+    val done by Downloads.done.collectAsState()
+    var pane by remember { mutableStateOf(Pane.Cover) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragPos by remember { mutableFloatStateOf(0f) }
+    var sleepDialog by remember { mutableStateOf(false) }
+
+    val track = t
+    Column(
+        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Свернуть") }
+            Text(
+                listOfNotNull(wave?.title, if (track != null && done.containsKey(track.id)) "скачан" else null).joinToString(" · "),
+                color = Accent2,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            SleepButton(sleep) { sleepDialog = true }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when {
+                track == null -> Text("Ничего не играет", color = Muted)
+                pane == Pane.Lyrics -> LyricsPane(track.id, pos)
+                pane == Pane.Queue -> QueuePane()
+                else -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
+            }
+        }
+
+        if (track != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        track.artistNames,
+                        color = Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            track.artists.firstOrNull()?.let { onClose(); nav.navigate(Routes.artist(it.id)) }
+                        },
+                    )
+                }
+                if (wave != null) IconButton(onClick = { PlayerHub.dislikeCurrent() }) { Icon(Icons.Default.Block, "Не рекомендовать", tint = Muted) }
+                IconButton(onClick = { PlayerHub.toggleLike(track) }) {
+                    val on = track.id in liked
+                    Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+                }
+            }
+
+            val total = (if (dur > 0) dur else track.durationMs ?: 0).coerceAtLeast(1)
+            Slider(
+                value = if (dragging) dragPos else pos.toFloat().coerceIn(0f, total.toFloat()),
+                onValueChange = { dragging = true; dragPos = it },
+                onValueChangeFinished = { PlayerHub.seekTo(dragPos.toLong()); dragging = false },
+                valueRange = 0f..total.toFloat(),
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
+            )
+            Row {
+                Text(fmtTime(if (dragging) dragPos.toLong() else pos), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(fmtTime(total), color = Muted, fontSize = 12.sp)
+            }
+
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { PlayerHub.toggleShuffle() }, enabled = wave == null) {
+                    Icon(Icons.Default.Shuffle, "Перемешать", tint = if (shuffle) Accent else Muted)
+                }
+                IconButton(onClick = { PlayerHub.prev() }) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(36.dp)) }
+                Box(
+                    Modifier.size(72.dp).clip(CircleShape).background(Color.White).clickable { PlayerHub.toggle() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (buffering && !playing) CircularProgressIndicator(Modifier.size(28.dp), color = Bg)
+                    else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза", tint = Bg, modifier = Modifier.size(40.dp))
+                }
+                IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Default.SkipNext, "Дальше", Modifier.size(36.dp)) }
+                IconButton(onClick = { PlayerHub.cycleRepeat() }, enabled = wave == null) {
+                    Icon(
+                        if (repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                        "Повтор",
+                        tint = if (repeat != Player.REPEAT_MODE_OFF) Accent else Muted,
+                    )
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            PaneButton(Icons.Default.Lyrics, "Текст", pane == Pane.Lyrics) { pane = if (pane == Pane.Lyrics) Pane.Cover else Pane.Lyrics }
+            PaneButton(Icons.AutoMirrored.Filled.QueueMusic, "Очередь", pane == Pane.Queue) { pane = if (pane == Pane.Queue) Pane.Cover else Pane.Queue }
+        }
+    }
+
+    if (sleepDialog) SleepDialog(sleep) { sleepDialog = false }
+}
+
+@Composable
+private fun PaneButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Icon(icon, null, tint = if (on) Accent else Muted)
+        Text(" $label", color = if (on) Accent else Muted)
+    }
+}
+
+// ---------- таймер сна ----------
+
+@Composable
+private fun SleepButton(sleep: Sleep?, onClick: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sleep) {
+        while (sleep is Sleep.At) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    TextButton(onClick = onClick) {
+        Icon(Icons.Default.Bedtime, "Таймер сна", tint = if (sleep != null) Accent else Muted)
+        when (sleep) {
+            is Sleep.At -> Text(" " + fmtTime((sleep.endsAt - now).coerceAtLeast(0)), color = Accent)
+            Sleep.EndOfTrack -> Text(" конец трека", color = Accent)
+            null -> {}
+        }
+    }
+}
+
+@Composable
+private fun SleepDialog(sleep: Sleep?, onClose: () -> Unit) {
+    var custom by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Таймер сна") },
+        text = {
+            Column {
+                listOf(5, 15, 30, 45, 60, 90, 120).forEach { m ->
+                    val label = if (m < 60) "через $m мин" else if (m % 60 == 0) "через ${m / 60} ч" else "через ${m / 60} ч ${m % 60} мин"
+                    val on = sleep is Sleep.At && sleep.minutes == m
+                    Text(
+                        label,
+                        color = if (on) Accent else Color.Unspecified,
+                        fontWeight = if (on) FontWeight.Bold else null,
+                        modifier = Modifier.fillMaxWidth().clickable { PlayerHub.setSleep(m); onClose() }.padding(vertical = 10.dp),
+                    )
+                }
+                Text(
+                    "в конце трека",
+                    color = if (sleep == Sleep.EndOfTrack) Accent else Color.Unspecified,
+                    modifier = Modifier.fillMaxWidth().clickable { PlayerHub.setSleep(null, endOfTrack = true); onClose() }.padding(vertical = 10.dp),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        custom,
+                        { v -> custom = v.filter { it.isDigit() }.take(3) },
+                        label = { Text("Своё, мин") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(enabled = (custom.toIntOrNull() ?: 0) > 0, onClick = { PlayerHub.setSleep(custom.toInt()); onClose() }) { Text("OK") }
+                }
+                Text("В последние 10 секунд звук плавно затихает.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            if (sleep != null) TextButton(onClick = { PlayerHub.setSleep(null); onClose() }) { Text("Выключить", color = Danger) }
+            else TextButton(onClick = onClose) { Text("Закрыть") }
+        },
+    )
+}
+
+// ---------- текст песни ----------
+
+private data class LrcLine(val ms: Long, val text: String)
+
+private fun parseLrc(text: String): List<LrcLine> {
+    val re = Regex("""\[(\d+):(\d+(?:\.\d+)?)]""")
+    return text.lines().flatMap { raw ->
+        val stamps = re.findAll(raw).toList()
+        val s = raw.replace(Regex("""\[[^]]*]"""), "").trim()
+        stamps.map { m -> LrcLine((m.groupValues[1].toLong() * 60_000 + (m.groupValues[2].toDouble() * 1000).toLong()), s) }
+    }.sortedBy { it.ms }
+}
+
+@Composable
+private fun LyricsPane(trackId: String, pos: Long) {
+    var lyrics by remember(trackId) { mutableStateOf<Lyrics?>(null) }
+    var state by remember(trackId) { mutableStateOf("loading") }
+    LaunchedEffect(trackId) {
+        val local = Downloads.get(trackId)?.lyrics
+        state = try {
+            lyrics = local ?: Ym.lyrics(trackId)
+            if (lyrics == null) "none" else "ok"
+        } catch (e: Exception) {
+            e.text()
+        }
+    }
+    when (state) {
+        "loading" -> CircularProgressIndicator(color = Accent)
+        "none" -> Text("Текста нет", color = Muted)
+        "ok" -> {
+            val l = lyrics!!
+            if (l.synced) {
+                val lines = remember(l) { parseLrc(l.text) }
+                val cur = lines.indexOfLast { it.ms <= pos + 300 }
+                val list = rememberLazyListState()
+                LaunchedEffect(cur) { if (cur > 2) list.animateScrollToItem(cur - 2) }
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                    itemsIndexed(lines) { i, line ->
+                        Text(
+                            line.text.ifBlank { "♪" },
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (i == cur) Color.White else Muted.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth().clickable { PlayerHub.seekTo(line.ms) }.padding(vertical = 6.dp),
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) { item { Text(l.text, fontSize = 16.sp, lineHeight = 26.sp) } }
+            }
+        }
+        else -> Text(state, color = Danger)
+    }
+}
+
+// ---------- очередь ----------
+
+@Composable
+private fun QueuePane() {
+    val queue by PlayerHub.queue.collectAsState()
+    val index by PlayerHub.index.collectAsState()
+    val list = rememberLazyListState()
+    LaunchedEffect(Unit) { if (index > 0) list.scrollToItem(index) }
+    if (queue.isEmpty()) return Text("Очередь пуста", color = Muted)
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+        itemsIndexed(queue) { i, t ->
+            Row(
+                Modifier.fillMaxWidth().clickable { PlayerHub.playAt(i) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TrackCover(t, 40.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        t.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (i == index) Accent else if (i < index) Muted else Color.Unspecified,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(t.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
+                }
+                if (i != index) IconButton(onClick = { PlayerHub.removeAt(i) }) { Icon(Icons.Default.Close, "Убрать", tint = Muted) }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}

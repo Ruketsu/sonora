@@ -1,0 +1,171 @@
+package ru.ruketsu.sonora.data
+
+import kotlinx.serialization.Serializable
+
+// Модели зеркалят ym-core/src/models.rs (JSON camelCase). Все поля со значениями по умолчанию:
+// API неофициальный и иногда опускает поля.
+
+@Serializable
+data class Cover(val uri: String? = null)
+
+@Serializable
+data class Artist(
+    val id: String = "",
+    val name: String = "",
+    val cover: Cover? = null,
+    val ogImage: String? = null,
+    val genres: List<String> = emptyList(),
+)
+
+@Serializable
+data class Album(
+    val id: String = "",
+    val title: String = "",
+    val version: String? = null,
+    val year: Int? = null,
+    val coverUri: String? = null,
+    val artists: List<Artist> = emptyList(),
+    val trackCount: Int? = null,
+    val genre: String? = null,
+    val type: String? = null,
+    val volumes: List<List<Track>>? = null,
+)
+
+@Serializable
+data class Track(
+    val id: String = "",
+    val title: String = "",
+    val version: String? = null,
+    val durationMs: Long? = null,
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val coverUri: String? = null,
+    val available: Boolean? = null,
+    val contentWarning: String? = null,
+)
+
+@Serializable
+data class PlaylistCover(
+    val type: String? = null,
+    val uri: String? = null,
+    val itemsUri: List<String> = emptyList(),
+)
+
+@Serializable
+data class Owner(val uid: String = "", val login: String? = null, val name: String? = null)
+
+@Serializable
+data class PlaylistItem(val id: String = "", val track: Track? = null)
+
+@Serializable
+data class Playlist(
+    val uid: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val trackCount: Int? = null,
+    val durationMs: Long? = null,
+    val cover: PlaylistCover? = null,
+    val ogImage: String? = null,
+    val owner: Owner? = null,
+    val tracks: List<PlaylistItem> = emptyList(),
+)
+
+@Serializable
+data class Block<T>(val total: Long = 0, val results: List<T> = emptyList())
+
+@Serializable
+data class SearchResult(
+    val text: String = "",
+    val misspellCorrected: Boolean = false,
+    val misspellResult: String? = null,
+    val tracks: Block<Track>? = null,
+    val albums: Block<Album>? = null,
+    val artists: Block<Artist>? = null,
+    val playlists: Block<Playlist>? = null,
+)
+
+@Serializable
+data class ArtistBrief(
+    val artist: Artist = Artist(),
+    val albums: List<Album> = emptyList(),
+    val alsoAlbums: List<Album> = emptyList(),
+    val popularTracks: List<Track> = emptyList(),
+    val similarArtists: List<Artist> = emptyList(),
+)
+
+@Serializable
+data class SequenceItem(val track: Track = Track(), val liked: Boolean = false)
+
+@Serializable
+data class StationTracks(val batchId: String = "", val sequence: List<SequenceItem> = emptyList())
+
+@Serializable
+data class StationInfo(
+    val id: String = "",
+    val name: String = "",
+    val iconUri: String? = null,
+    val color: String? = null,
+)
+
+@Serializable
+data class Account(
+    val uid: String = "",
+    val login: String? = null,
+    val displayName: String? = null,
+    val fullName: String? = null,
+)
+
+@Serializable
+data class Plus(val hasPlus: Boolean = false)
+
+@Serializable
+data class AccountStatus(val account: Account = Account(), val plus: Plus? = null)
+
+@Serializable
+data class Lyrics(val synced: Boolean = false, val text: String = "")
+
+/** Запись офлайн-загрузки (индекс хранится в filesDir/downloads/index.json). */
+@Serializable
+data class Downloaded(
+    val track: Track,
+    val file: String,
+    val cover: String? = null,
+    val size: Long = 0,
+    val added: Long = 0,
+    val lyrics: Lyrics? = null,
+)
+
+// ---------- помощники ----------
+
+/** Адреса обложек приходят как `avatars.yandex.net/.../%%` — подставляем размер. */
+fun coverUrl(uri: String?, size: Int = 200): String? =
+    uri?.takeIf { it.isNotBlank() }?.let { "https://" + it.replace("%%", "${size}x$size") }
+
+fun Track.coverUrl(size: Int = 200) = coverUrl(coverUri ?: albums.firstOrNull()?.coverUri, size)
+fun Album.coverUrl(size: Int = 200) = coverUrl(coverUri, size)
+fun Artist.coverUrl(size: Int = 200) = coverUrl(cover?.uri ?: ogImage, size)
+fun Playlist.coverUrl(size: Int = 200) = coverUrl(cover?.uri ?: cover?.itemsUri?.firstOrNull() ?: ogImage, size)
+
+val Track.artistNames get() = artists.joinToString(", ") { it.name }
+
+/** «trackId:albumId» — формат, который ждёт обратная связь волны. */
+val Track.key get() = albums.firstOrNull()?.id?.let { "$id:$it" } ?: id
+
+val Track.playable get() = available != false
+
+fun Playlist.trackList() = tracks.mapNotNull { it.track }
+
+fun fmtTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val h = s / 3600
+    val m = (s / 60) % 60
+    val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+fun fmtSize(bytes: Long): String = when {
+    bytes < 1024 * 1024 -> "${bytes / 1024} КБ"
+    bytes < 1024L * 1024 * 1024 -> "%.1f МБ".format(bytes / 1048576.0)
+    else -> "%.2f ГБ".format(bytes / 1073741824.0)
+}

@@ -1,0 +1,15 @@
+package ru.ruketsu.sonora
+
+import android.app.Application
+import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.player.PlayerHub
+
+class SonoraApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Ym.init(this)
+        Downloads.init(this)
+        PlayerHub.init(this)
+    }
+}

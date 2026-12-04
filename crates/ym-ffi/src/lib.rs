@@ -184,4 +184,14 @@ impl YmClient {
     pub async fn lyrics(&self, id: String) -> R {
         js(self.inner.lyrics(&id).await)
     }
+
+    // ---------- загрузки ----------
+    /// Скачивает трек в `dest_path` (атомарно через .part). Возвращает размер в байтах.
+    pub async fn download_track(&self, id: String, dest_path: String) -> Result<u64, YmError> {
+        Ok(self.inner.download_track(&id, std::path::Path::new(&dest_path)).await?)
+    }
+    /// Скачивает произвольный адрес (обложку) в файл.
+    pub async fn download_url(&self, url: String, dest_path: String) -> Result<u64, YmError> {
+        Ok(self.inner.download_url(&url, std::path::Path::new(&dest_path)).await?)
+    }
 }

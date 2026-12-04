@@ -1,0 +1,382 @@
+package ru.ruketsu.sonora.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import ru.ruketsu.sonora.data.DlStatus
+import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.Playlist
+import ru.ruketsu.sonora.data.Track
+import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.data.artistNames
+import ru.ruketsu.sonora.data.coverUrl
+import ru.ruketsu.sonora.data.fmtTime
+import ru.ruketsu.sonora.data.playable
+import ru.ruketsu.sonora.data.text
+import ru.ruketsu.sonora.player.PlayerHub
+import java.io.File
+
+val LocalNav = staticCompositionLocalOf<NavController> { error("нет навигации") }
+
+object Routes {
+    const val HOME = "home"
+    const val SEARCH = "search"
+    const val COLLECTION = "collection"
+    const val DOWNLOADS = "downloads"
+    const val CHART = "chart"
+    fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
+    fun album(id: String) = "album/$id"
+    fun artist(id: String) = "artist/$id"
+}
+
+// ---------- загрузка данных ----------
+
+class Load<T>(val data: T?, val error: String?, val loading: Boolean, val reload: () -> Unit)
+
+@Composable
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Load<T> {
+    var data by remember(*keys) { mutableStateOf<T?>(null) }
+    var error by remember(*keys) { mutableStateOf<String?>(null) }
+    var loading by remember(*keys) { mutableStateOf(true) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(*keys, tick) {
+        loading = true
+        error = null
+        try {
+            data = block()
+        } catch (e: Exception) {
+            error = e.text()
+        }
+        loading = false
+    }
+    return Load(data, error, loading) { tick++ }
+}
+
+@Composable
+fun <T> LoadBox(load: Load<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    when {
+        load.error != null && load.data == null -> ErrorBox(load.error, load.reload, modifier)
+        load.data == null -> Box(modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
+            CircularProgressIndicator(color = Accent)
+        }
+        else -> content(load.data)
+    }
+}
+
+@Composable
+fun ErrorBox(text: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Danger.copy(alpha = 0.12f))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Danger, modifier = Modifier.weight(1f))
+        if (onRetry != null) TextButton(onClick = onRetry) { Text("Повторить") }
+    }
+}
+
+@Composable
+fun Empty(text: String) {
+    Text(text, color = Muted, modifier = Modifier.padding(24.dp))
+}
+
+// ---------- обложки и карточки ----------
+
+/** Обложка: локальный файл для скачанных треков (работает офлайн) или адрес из сети. */
+@Composable
+fun CoverImage(url: String?, size: Dp, shape: Shape = RoundedCornerShape(8.dp), localFile: String? = null) {
+    Box(
+        Modifier.size(size).clip(shape).background(Bg3),
+        contentAlignment = Alignment.Center,
+    ) {
+        val model: Any? = localFile?.let { File(it) } ?: url
+        if (model != null) {
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Icon(Icons.Default.MusicNote, null, tint = Muted)
+        }
+    }
+}
+
+@Composable
+fun TrackCover(t: Track, size: Dp, shape: Shape = RoundedCornerShape(8.dp)) {
+    val done by Downloads.done.collectAsState()
+    CoverImage(t.coverUrl(if (size > 100.dp) 400 else 100), size, shape, done[t.id]?.cover)
+}
+
+@Composable
+fun MediaCard(image: String?, title: String, subtitle: String? = null, round: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
+        CoverImage(image, 140.dp, if (round) CircleShape else RoundedCornerShape(12.dp))
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun <T> CardRow(items: List<T>, card: @Composable (T) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(items) { card(it) }
+    }
+}
+
+@Composable
+fun SectionTitle(title: String, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+@Composable
+fun PlaylistCard(p: Playlist) {
+    val nav = LocalNav.current
+    MediaCard(p.coverUrl(), p.title, p.trackCount?.let { "$it треков" } ?: p.owner?.name) {
+        nav.navigate(Routes.playlist(p.uid, p.kind))
+    }
+}
+
+// ---------- строка трека ----------
+
+@Composable
+fun TrackRow(
+    t: Track,
+    onPlay: () -> Unit,
+    number: Int? = null,
+    onRemove: (() -> Unit)? = null,
+) {
+    val current by PlayerHub.current.collectAsState()
+    val playing by PlayerHub.playing.collectAsState()
+    val liked by PlayerHub.liked.collectAsState()
+    val done by Downloads.done.collectAsState()
+    val pending by Downloads.pending.collectAsState()
+    val active = current?.id == t.id
+    var menu by remember { mutableStateOf(false) }
+    val alpha = if (t.playable) 1f else 0.4f
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = t.playable, onClick = onPlay)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (number != null) {
+            Text("$number", color = Muted, modifier = Modifier.width(28.dp), fontSize = 13.sp)
+        }
+        Box(contentAlignment = Alignment.Center) {
+            TrackCover(t, 48.dp)
+            if (active) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Bg.copy(alpha = 0.55f)), Alignment.Center) {
+                    Icon(Icons.Default.GraphicEq, null, tint = if (playing) Accent else Muted)
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                t.title + (t.version?.let { " ($it)" } ?: ""),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) Accent else MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    done.containsKey(t.id) -> Icon(Icons.Default.CheckCircle, "Скачан", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
+                    pending[t.id] == DlStatus.Loading || pending[t.id] == DlStatus.Queued ->
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Accent2)
+                    pending[t.id] == DlStatus.Error -> Icon(Icons.Default.ErrorOutline, "Ошибка загрузки", tint = Danger, modifier = Modifier.size(14.dp))
+                }
+                if (t.contentWarning == "explicit") Text("E ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    t.artistNames + "  ·  " + fmtTime(t.durationMs ?: 0),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+        IconButton(onClick = { PlayerHub.toggleLike(t) }) {
+            val on = t.id in liked
+            Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Ещё", tint = Muted) }
+            TrackMenu(t, menu, { menu = false }, onRemove)
+        }
+    }
+}
+
+@Composable
+fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val done by Downloads.done.collectAsState()
+    var pickPlaylist by remember { mutableStateOf(false) }
+
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem({ Text("Играть следующим") }, { PlayerHub.playNext(t); onDismiss() })
+        DropdownMenuItem({ Text("Добавить в очередь") }, { PlayerHub.addToQueue(t); onDismiss() })
+        if (done.containsKey(t.id)) {
+            DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
+        } else {
+            DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
+        }
+        DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
+        t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
+        t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
+        DropdownMenuItem({ Text("Похожие треки") }, {
+            onDismiss()
+            scope.launch { runCatching { Ym.similarTracks(t.id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { PlayerHub.playTracks(it) } }
+        })
+        if (onRemove != null) DropdownMenuItem({ Text("Удалить из плейлиста", color = Danger) }, { onRemove(); onDismiss() })
+    }
+    if (pickPlaylist) AddToPlaylistDialog(t) { pickPlaylist = false }
+}
+
+@Composable
+fun AddToPlaylistDialog(t: Track, onClose: () -> Unit) {
+    val lists = rememberLoad { Ym.myPlaylists() }
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Добавить в плейлист") },
+        text = {
+            Column {
+                if (msg != null) Text(msg!!)
+                else LoadBox(lists) { ls ->
+                    if (ls.isEmpty()) Text("Нет своих плейлистов", color = Muted)
+                    ls.forEach { p ->
+                        Text(
+                            p.title,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                scope.launch {
+                                    msg = try {
+                                        Ym.playlistAddTrack(p.kind, t); "Добавлено в «${p.title}»"
+                                    } catch (e: Exception) {
+                                        e.text()
+                                    }
+                                }
+                            }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(if (msg != null) "Готово" else "Отмена") } },
+    )
+}
+
+// ---------- кнопки над списками ----------
+
+@Composable
+fun PlayButtons(tracks: List<Track>, shuffle: Boolean = true) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty()) { Text("Слушать") }
+        if (shuffle) OutlinedButton(onClick = { PlayerHub.playTracks(tracks.shuffled()) }, enabled = tracks.isNotEmpty()) {
+            Text("Вперемешку")
+        }
+    }
+}
+
+@Composable
+fun DownloadAllButton(tracks: List<Track>) {
+    val done by Downloads.done.collectAsState()
+    val pending by Downloads.pending.collectAsState()
+    val playable = tracks.filter { it.playable }
+    val got = playable.count { done.containsKey(it.id) }
+    val active = playable.count { pending[it.id] == DlStatus.Queued || pending[it.id] == DlStatus.Loading }
+    val all = playable.isNotEmpty() && got == playable.size
+    OutlinedButton(onClick = { Downloads.download(playable) }, enabled = playable.isNotEmpty() && !all && active == 0) {
+        Icon(if (all) Icons.Default.CheckCircle else Icons.Default.Download, null, Modifier.size(18.dp), tint = if (all) Accent2 else MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            when {
+                all -> "Скачано"
+                active > 0 -> "$got/${playable.size}"
+                got > 0 -> "Скачать ($got/${playable.size})"
+                else -> "Скачать"
+            },
+        )
+    }
+}
+
+@Composable
+fun Header(image: String?, type: String, title: String, subtitle: String?, round: Boolean = false, actions: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CoverImage(image, 220.dp, if (round) CircleShape else RoundedCornerShape(16.dp))
+        Text(type.uppercase(), color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 16.dp))
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        actions()
+    }
+}

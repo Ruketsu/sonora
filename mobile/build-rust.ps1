@@ -1,10 +1,14 @@
-# Собирает Rust-ядро под Android и генерирует Kotlin-биндинги UniFFI.
-# Запуск: .\mobile\build-rust.ps1  (по умолчанию release, arm64 + x86_64 для эмулятора)
+# Builds the Rust core for Android and generates UniFFI Kotlin bindings.
+# Usage: .\mobile\build-rust.ps1            (release, arm64 + x86_64 for the emulator)
+#        .\mobile\build-rust.ps1 -Debug
+# Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts as ANSI.
 param(
     [string[]]$Targets = @("arm64-v8a", "x86_64"),
     [switch]$Debug
 )
-$ErrorActionPreference = "Stop"
+# Not "Stop": cargo writes normal progress to stderr, which PS 5.1 would treat as an error.
+# Failures are detected via $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
 $root = Resolve-Path "$PSScriptRoot\.."
 $app = "$PSScriptRoot\app\src\main"
 
@@ -19,16 +23,21 @@ Push-Location $root
 try {
     $tArgs = @()
     foreach ($t in $Targets) { $tArgs += @("-t", $t) }
-    $profileArgs = if ($Debug) { @() } else { @("--release") }
+    # Build as an explicit array: "if" would unroll a 1-element array into a string,
+    # and splatting a string passes it character by character.
+    $profileArgs = @()
+    if (-not $Debug) { $profileArgs += "--release" }
     cargo ndk @tArgs --platform 26 -o "$app\jniLibs" build -p ym-ffi @profileArgs
-    if ($LASTEXITCODE -ne 0) { throw "cargo ndk завершился с ошибкой" }
+    if ($LASTEXITCODE -ne 0) { throw "cargo ndk failed" }
 
-    $profileDir = if ($Debug) { "debug" } else { "release" }
-    $lib = "$root\target\aarch64-linux-android\$profileDir\libym_ffi.so"
-    if (-not (Test-Path $lib)) { $lib = (Get-ChildItem "$root\target\*-linux-android*\$profileDir\libym_ffi.so" | Select-Object -First 1).FullName }
+    # Bindings come from an unstripped host (debug) build: release .so files are stripped,
+    # which removes the UniFFI metadata. The interface is identical on every platform.
+    cargo build -q -p ym-ffi
+    if ($LASTEXITCODE -ne 0) { throw "host build of ym-ffi failed" }
+    $lib = "$root\target\debug\ym_ffi.dll"
     cargo run -q -p uniffi-bindgen -- generate --library $lib --language kotlin --no-format --out-dir "$app\java"
-    if ($LASTEXITCODE -ne 0) { throw "uniffi-bindgen завершился с ошибкой" }
-    Write-Host "Готово: $app\jniLibs и Kotlin-биндинги в $app\java\uniffi"
+    if ($LASTEXITCODE -ne 0) { throw "uniffi-bindgen failed" }
+    Write-Host "Done: $app\jniLibs and Kotlin bindings in $app\java\uniffi"
 }
 finally {
     Pop-Location

@@ -1,0 +1,404 @@
+package ru.ruketsu.sonora.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import ru.ruketsu.sonora.data.Downloads
+import ru.ruketsu.sonora.data.Track
+import ru.ruketsu.sonora.data.Ym
+import ru.ruketsu.sonora.data.artistNames
+import ru.ruketsu.sonora.data.coverUrl
+import ru.ruketsu.sonora.data.key
+import ru.ruketsu.sonora.data.playable
+import ru.ruketsu.sonora.data.text
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+data class WaveSource(val station: String, val batchId: String, val title: String)
+
+sealed interface Sleep {
+    data class At(val endsAt: Long, val minutes: Int) : Sleep
+    data object EndOfTrack : Sleep
+}
+
+/**
+ * Единый плеер приложения. UI работает с ним напрямую (один процесс),
+ * а PlaybackService публикует этот же ExoPlayer через MediaSession —
+ * отсюда уведомление, экран блокировки, гарнитура и Bluetooth.
+ */
+@OptIn(UnstableApi::class)
+object PlayerHub {
+    lateinit var player: ExoPlayer
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val tracks = ConcurrentHashMap<String, Track>()
+
+    private val _queue = MutableStateFlow<List<Track>>(emptyList())
+    val queue: StateFlow<List<Track>> = _queue
+    private val _index = MutableStateFlow(-1)
+    val index: StateFlow<Int> = _index
+    private val _current = MutableStateFlow<Track?>(null)
+    val current: StateFlow<Track?> = _current
+    private val _playing = MutableStateFlow(false)
+    val playing: StateFlow<Boolean> = _playing
+    private val _buffering = MutableStateFlow(false)
+    val buffering: StateFlow<Boolean> = _buffering
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position
+    private val _duration = MutableStateFlow(0L)
+    val duration: StateFlow<Long> = _duration
+    private val _wave = MutableStateFlow<WaveSource?>(null)
+    val wave: StateFlow<WaveSource?> = _wave
+    private val _liked = MutableStateFlow<Set<String>>(emptySet())
+    val liked: StateFlow<Set<String>> = _liked
+    private val _sleep = MutableStateFlow<Sleep?>(null)
+    val sleep: StateFlow<Sleep?> = _sleep
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
+    private val _shuffle = MutableStateFlow(false)
+    val shuffle: StateFlow<Boolean> = _shuffle
+    private val _repeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
+    val repeat: StateFlow<Int> = _repeat
+
+    /** Подписанные ссылки на mp3 живут недолго — кэшируем на 10 минут. */
+    private val urlCache = ConcurrentHashMap<String, Pair<String, Long>>()
+    private var lastStarted: Track? = null
+
+    fun init(context: Context) {
+        val upstream = DefaultDataSource.Factory(context)
+        val resolving = ResolvingDataSource.Factory(upstream) { spec ->
+            if (spec.uri.scheme != "ym") return@Factory spec
+            val id = spec.uri.lastPathSegment ?: throw IOException("нет id трека")
+            spec.withUri(resolve(id))
+        }
+        player = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(listener)
+        scope.launch {
+            while (isActive) {
+                if (player.isPlaying) _position.value = player.currentPosition
+                delay(500)
+            }
+        }
+    }
+
+    /** Вызывается на потоке загрузчика ExoPlayer: блокировка здесь допустима. */
+    private fun resolve(id: String): Uri {
+        Downloads.get(id)?.let { return Uri.fromFile(File(it.file)) }
+        urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
+        val url = try {
+            runBlocking { Ym.trackUrl(id) }
+        } catch (e: Exception) {
+            throw IOException(e.text(), e)
+        }
+        urlCache[id] = url to System.currentTimeMillis()
+        return Uri.parse(url)
+    }
+
+    private fun mediaItem(t: Track): MediaItem {
+        tracks[t.id] = t
+        val local = Downloads.get(t.id)?.cover?.let { Uri.fromFile(File(it)) }
+        val art = local ?: t.coverUrl(400)?.let(Uri::parse)
+        return MediaItem.Builder()
+            .setMediaId(t.id)
+            .setUri("ym://track/${t.id}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(t.title)
+                    .setArtist(t.artistNames)
+                    .setAlbumTitle(t.albums.firstOrNull()?.title)
+                    .setArtworkUri(art)
+                    .build(),
+            )
+            .build()
+    }
+
+    // ---------- события плеера ----------
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _playing.value = isPlaying
+            _position.value = player.currentPosition
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            _buffering.value = state == Player.STATE_BUFFERING
+            if (state == Player.STATE_READY) _duration.value = player.duration.coerceAtLeast(0)
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = syncQueue()
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            val prev = lastStarted
+            if (prev != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                feedback("trackFinished", prev, (_duration.value / 1000.0))
+            }
+            syncQueue()
+            _position.value = 0
+            _duration.value = _current.value?.durationMs ?: 0
+            _current.value?.let {
+                feedback("trackStarted", it, null)
+                lastStarted = it
+            }
+            val w = _wave.value
+            if (w != null && player.currentMediaItemIndex >= player.mediaItemCount - 2) extendWave()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Таймер «в конце трека» сработал.
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                player.pauseAtEndOfMediaItems = false
+                _sleep.value = null
+            }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _shuffle.value = shuffleModeEnabled
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _repeat.value = repeatMode
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _error.value = error.cause?.message ?: error.message ?: "Ошибка воспроизведения"
+            // Недоступный трек не должен останавливать всю очередь.
+            if (player.hasNextMediaItem()) {
+                scope.launch {
+                    delay(1500)
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                }
+            }
+        }
+    }
+
+    private fun syncQueue() {
+        val list = (0 until player.mediaItemCount).mapNotNull { tracks[player.getMediaItemAt(it).mediaId] }
+        _queue.value = list
+        _index.value = player.currentMediaItemIndex.takeIf { list.isNotEmpty() } ?: -1
+        _current.value = player.currentMediaItem?.mediaId?.let { tracks[it] }
+    }
+
+    // ---------- воспроизведение ----------
+
+    fun playTracks(list: List<Track>, start: Int = 0) {
+        val playable = list.filter { it.playable }
+        if (playable.isEmpty()) return
+        val startTrack = list.getOrNull(start)
+        val idx = playable.indexOf(startTrack).coerceAtLeast(0)
+        _wave.value = null
+        _error.value = null
+        player.shuffleModeEnabled = false
+        player.setMediaItems(playable.map(::mediaItem), idx, 0)
+        player.prepare()
+        player.play()
+    }
+
+    fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {
+        scope.launch {
+            try {
+                _error.value = null
+                _buffering.value = true
+                val r = Ym.stationTracks(station, null)
+                val list = r.sequence.map { it.track }.filter { it.playable }
+                _wave.value = WaveSource(station, r.batchId, title)
+                player.shuffleModeEnabled = false
+                player.repeatMode = Player.REPEAT_MODE_OFF
+                player.setMediaItems(list.map(::mediaItem), 0, 0)
+                player.prepare()
+                player.play()
+                runCatching { Ym.stationFeedback(station, r.batchId, "radioStarted", null, null) }
+            } catch (e: Exception) {
+                _error.value = e.text()
+                _buffering.value = false
+            }
+        }
+    }
+
+    private var extending: Job? = null
+    private fun extendWave() {
+        val w = _wave.value ?: return
+        if (extending?.isActive == true) return
+        extending = scope.launch {
+            runCatching {
+                val last = _queue.value.lastOrNull()
+                val r = Ym.stationTracks(w.station, last?.id)
+                if (_wave.value?.station != w.station) return@launch
+                val have = _queue.value.map { it.id }.toSet()
+                val fresh = r.sequence.map { it.track }.filter { it.playable && it.id !in have }
+                player.addMediaItems(fresh.map(::mediaItem))
+                _wave.value = w.copy(batchId = r.batchId)
+            }
+        }
+    }
+
+    private fun feedback(kind: String, t: Track, played: Double?) {
+        val w = _wave.value ?: return
+        scope.launch { runCatching { Ym.stationFeedback(w.station, w.batchId, kind, t.key, played) } }
+    }
+
+    fun toggle() {
+        if (player.mediaItemCount == 0) return startWave()
+        if (player.isPlaying) player.pause() else {
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+        }
+    }
+
+    fun next() {
+        _current.value?.let { feedback("skip", it, player.currentPosition / 1000.0) }
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+    }
+
+    fun prev() {
+        if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) player.seekTo(0)
+        else player.seekToPreviousMediaItem()
+    }
+
+    fun seekTo(ms: Long) {
+        player.seekTo(ms)
+        _position.value = ms
+    }
+
+    fun playAt(i: Int) {
+        if (i in 0 until player.mediaItemCount) {
+            player.seekTo(i, 0)
+            player.prepare()
+            player.play()
+        }
+    }
+
+    fun playNext(t: Track) {
+        val at = if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1
+        player.addMediaItem(at, mediaItem(t))
+        if (player.mediaItemCount == 1) { player.prepare(); player.play() }
+    }
+
+    fun addToQueue(t: Track) {
+        player.addMediaItem(mediaItem(t))
+        if (player.mediaItemCount == 1) { player.prepare(); player.play() }
+    }
+
+    fun removeAt(i: Int) {
+        if (i != player.currentMediaItemIndex && i in 0 until player.mediaItemCount) player.removeMediaItem(i)
+    }
+
+    fun toggleShuffle() {
+        if (_wave.value == null) player.shuffleModeEnabled = !player.shuffleModeEnabled
+    }
+
+    fun cycleRepeat() {
+        if (_wave.value != null) return
+        player.repeatMode = when (player.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+
+    fun clearError() {
+        _error.value = null
+    }
+
+    // ---------- лайки ----------
+
+    fun loadLikes() {
+        scope.launch { runCatching { _liked.value = Ym.likedIds().toSet() } }
+    }
+
+    fun toggleLike(t: Track) {
+        val like = t.id !in _liked.value
+        _liked.value = if (like) _liked.value + t.id else _liked.value - t.id
+        scope.launch {
+            try {
+                Ym.setTrackLike(t.id, like)
+            } catch (e: Exception) {
+                _liked.value = if (like) _liked.value - t.id else _liked.value + t.id
+                _error.value = e.text()
+            }
+        }
+    }
+
+    fun dislikeCurrent() {
+        val t = _current.value ?: return
+        scope.launch { runCatching { Ym.dislikeTrack(t.id) } }
+        next()
+    }
+
+    // ---------- таймер сна ----------
+
+    private var sleepJob: Job? = null
+    private const val FADE_MS = 10_000L
+
+    /** minutes > 0 — остановить через N минут; endOfTrack — после текущего трека; оба null — выключить. */
+    fun setSleep(minutes: Int?, endOfTrack: Boolean = false) {
+        sleepJob?.cancel()
+        player.volume = 1f
+        player.pauseAtEndOfMediaItems = false
+        when {
+            endOfTrack -> {
+                player.pauseAtEndOfMediaItems = true
+                _sleep.value = Sleep.EndOfTrack
+            }
+            minutes != null && minutes > 0 -> {
+                val endsAt = System.currentTimeMillis() + minutes * 60_000L
+                _sleep.value = Sleep.At(endsAt, minutes)
+                sleepJob = scope.launch {
+                    while (isActive) {
+                        val left = endsAt - System.currentTimeMillis()
+                        if (left <= 0) {
+                            player.pause()
+                            player.volume = 1f
+                            _sleep.value = null
+                            break
+                        }
+                        // Плавное затухание в последние 10 секунд.
+                        if (left < FADE_MS && player.isPlaying) player.volume = left / FADE_MS.toFloat()
+                        delay(250)
+                    }
+                }
+            }
+            else -> _sleep.value = null
+        }
+    }
+
+    fun stop() {
+        player.stop()
+        player.clearMediaItems()
+        _wave.value = null
+        setSleep(null)
+    }
+}
