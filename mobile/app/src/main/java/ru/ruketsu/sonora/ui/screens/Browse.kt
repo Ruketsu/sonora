@@ -432,15 +432,41 @@ private fun StationTile(s: StationInfo, on: Boolean, modifier: Modifier, onClick
     val base = runCatching { Color(android.graphics.Color.parseColor(s.color)) }.getOrDefault(Accent)
     Box(
         modifier
-            .height(84.dp)
+            .height(96.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.3f))))
             .then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
-        s.iconUri?.let { CoverImage(coverUrl(it, 100), 28.dp, RoundedCornerShape(4.dp)) }
+        var broken by remember(s.id) { mutableStateOf(false) }
+        if (s.iconUri != null && !broken) {
+            coil3.compose.AsyncImage(
+                model = coverUrl(s.iconUri, 100),
+                contentDescription = null,
+                onError = { broken = true },
+                modifier = Modifier.size(28.dp),
+            )
+        } else {
+            Text(KIND_EMOJI[s.kind] ?: "🎵", fontSize = 22.sp)
+        }
         if (on) Icon(Icons.Default.Check, "В Моей волне", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
-        Text(s.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, lineHeight = 15.sp, modifier = Modifier.align(Alignment.BottomStart))
+        Text(
+            s.name,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (s.name.length > 18) 11.sp else 13.sp,
+            maxLines = 2,
+            lineHeight = 14.sp,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+        )
     }
 }
+
+/** Запасной значок, если картинка станции не загрузилась. */
+private val KIND_EMOJI = mapOf(
+    "personal" to "💜", "mood" to "😊", "mix-by-mood" to "😊", "activity" to "🏃", "mix-by-activity" to "🏃",
+    "tempo" to "⏱️", "mix-by-tempo" to "⏱️", "genre" to "🎸", "mix-by-genre" to "🎸", "micro-genre" to "🎧",
+    "mix-by-micro-genre" to "🎧", "epoch" to "📻", "local-language" to "🌐", "editorial" to "✨", "author" to "🎤",
+)

@@ -16,6 +16,9 @@ async fn main() {
         by.entry(s.kind.clone().unwrap_or_default()).or_default().push(s.name.clone());
     }
     println!("всего: {}", all.len());
+    let no_icon: Vec<_> = all.iter().filter(|s| s.icon_uri.is_none()).map(|s| s.name.clone()).collect();
+    println!("без картинки: {} — {:?}", no_icon.len(), no_icon.iter().take(8).collect::<Vec<_>>());
+    for s in all.iter().take(3) { println!("пример: {} | {:?} | {:?}", s.name, s.icon_uri, s.color); }
     for (k, v) in by {
         println!("{k}: {} — {}", v.len(), v.iter().take(6).cloned().collect::<Vec<_>>().join(", "));
     }

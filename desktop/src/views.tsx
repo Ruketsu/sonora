@@ -759,7 +759,15 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
 }
 
 /** Плитка станции: цвет станции фоном, иконка и название. */
+/** Запасной значок, если картинка станции не загрузилась. */
+const KIND_EMOJI: Record<string, string> = {
+  personal: "💜", mood: "😊", "mix-by-mood": "😊", activity: "🏃", "mix-by-activity": "🏃", tempo: "⏱️", "mix-by-tempo": "⏱️",
+  genre: "🎸", "mix-by-genre": "🎸", "micro-genre": "🎧", "mix-by-micro-genre": "🎧", epoch: "📻", "local-language": "🌐",
+  editorial: "✨", author: "🎤",
+};
+
 function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick: () => void }) {
+  const [broken, setBroken] = useState(false);
   return (
     <button
       className={"station-tile" + (on ? " on" : "")}
@@ -767,7 +775,11 @@ function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick:
       onClick={onClick}
       title={on ? `Убрать «${s.name}» из Моей волны` : `Добавить «${s.name}» в Мою волну`}
     >
-      {s.iconUri ? <img src={cover(s.iconUri, 100)} alt="" loading="lazy" /> : <Icon name="wave" size={28} />}
+      {s.iconUri && !broken ? (
+        <img src={cover(s.iconUri, 100)} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        <em className="station-emoji">{KIND_EMOJI[s.kind ?? ""] ?? "🎵"}</em>
+      )}
       <span>{s.name}</span>
       {on && <Icon name="check" size={18} />}
     </button>
