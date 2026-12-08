@@ -5,7 +5,7 @@ import { check, Update } from "@tauri-apps/plugin-updater";
 import { api, errText } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { Cat } from "./Cat";
-import { CATS, setCatPrefs, useCatPrefs } from "./catPrefs";
+import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
 import { ACCENTS, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
@@ -125,7 +125,7 @@ export function SettingsView() {
         </div>
         <h3>Стиль</h3>
         <div className="cat-grid">
-          {CATS.styles.map((s) => (
+          {CATS.styles.filter((s) => styleAvailable(s.id, cat)).map((s) => (
             <button key={s.id} className={"cat-option" + (cat.style === s.id ? " on" : "")} onClick={() => setCatPrefs({ style: s.id })}>
               <Cat size={64} style={s.id} />
               <span>{s.name}</span>
@@ -133,17 +133,28 @@ export function SettingsView() {
           ))}
         </div>
         <h3>Цвет</h3>
-        <div className="swatches">
-          {CATS.palettes.map((p) => (
-            <button
-              key={p.id}
-              className={"swatch" + (cat.color === p.id ? " on" : "")}
-              style={{ background: p.P, borderColor: p.O }}
-              title={p.name}
-              onClick={() => setCatPrefs({ color: p.id })}
-            />
-          ))}
-        </div>
+        {CATS.styles.find((s) => s.id === cat.style)?.fixedColors && (
+          <p className="muted small">У этого питомца свои цвета — выбор цвета на него не действует.</p>
+        )}
+        {[...new Set(CATS.palettes.map((p) => p.group ?? ""))].map((g) => (
+          <div key={g} className="swatch-group">
+            {g && <span className="swatch-title">{g}</span>}
+            <div className="swatches big">
+              {CATS.palettes
+                .filter((p) => (p.group ?? "") === g)
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    className={"swatch" + (cat.color === p.id ? " on" : "")}
+                    style={{ background: p.P, borderColor: p.O }}
+                    title={p.name}
+                    onClick={() => setCatPrefs({ color: p.id })}
+                  />
+                ))}
+            </div>
+          </div>
+        ))}
+        <SecretCode />
         <p className="muted small">Питомец живёт внизу меню и встречает там, где сервис ещё не подключён.</p>
       </section>
 
@@ -184,6 +195,35 @@ export function SettingsView() {
         )}
         {upd.kind === "found" && upd.update.body && <pre className="changelog">{upd.update.body}</pre>}
       </section>
+    </div>
+  );
+}
+
+/** Поле секретного кода: открывает скрытых питомцев и другие фишки. */
+function SecretCode() {
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const submit = async () => {
+    const title = await redeemCode(code);
+    setMsg(title ? { ok: true, text: `Открыто: ${title}` } : { ok: false, text: "Такого кода нет" });
+    if (title) setCode("");
+  };
+  return (
+    <div className="secret-code">
+      <h3>Секретный код</h3>
+      <div className="toolbar">
+        <input
+          className="filter"
+          placeholder="Введите код"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && void submit()}
+        />
+        <button className="btn" disabled={!code.trim()} onClick={() => void submit()}>
+          Применить
+        </button>
+      </div>
+      {msg && <p className={msg.ok ? "ok-text" : "error-text"}>{msg.text}</p>}
     </div>
   );
 }

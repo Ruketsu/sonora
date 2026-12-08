@@ -13,12 +13,19 @@ import ru.ruketsu.sonora.data.Ym
 data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f, val snow: Boolean = true)
 
 @Serializable
-data class CatPrefs(val style: String = "sit", val color: String = "violet", val emotion: String = "normal", val hat: String = "none")
+data class CatPrefs(
+    val style: String = "sit",
+    val color: String = "violet",
+    val emotion: String = "normal",
+    val hat: String = "none",
+    /** Открытое секретными кодами, например "style:furry". */
+    val unlocked: List<String> = emptyList(),
+)
 
 // ---------- карты котиков из shared/cats.json ----------
 
 @Serializable
-data class CatPalette(val id: String, val name: String, val P: String, val L: String, val D: String, val O: String)
+data class CatPalette(val id: String, val name: String, val P: String, val L: String, val D: String, val O: String, val group: String = "")
 
 @Serializable
 data class CatStyle(
@@ -31,7 +38,15 @@ data class CatStyle(
     val head: List<Int> = emptyList(),
     /** Пиксели эмоций поверх глаз: id эмоции → [[x, y, "цвет"]]. */
     val faces: Map<String, List<List<kotlinx.serialization.json.JsonPrimitive>>> = emptyMap(),
+    /** Открывается секретным кодом. */
+    val locked: Boolean = false,
+    /** Свои цвета — выбор цвета на него не действует. */
+    val fixedColors: Boolean = false,
 )
+
+/** Секретный код: хранится только SHA-256, сам код в файле не лежит. */
+@Serializable
+data class SecretCode(val hash: String, val unlocks: List<String> = emptyList(), val title: String = "")
 
 @Serializable
 data class CatOption(val id: String, val name: String, val map: List<String> = emptyList())
@@ -43,6 +58,7 @@ data class CatsData(
     val styles: List<CatStyle>,
     val emotions: List<CatOption> = emptyList(),
     val hats: List<CatOption> = emptyList(),
+    val codes: List<SecretCode> = emptyList(),
 )
 
 data class AccentOption(val id: String, val name: String, val color: Long)
@@ -98,6 +114,23 @@ object Prefs {
     fun setUi(p: UiPrefs) {
         _ui.value = p
         Local.setSetting("ui_prefs", Ym.json.encodeToString(p))
+    }
+
+    fun styleAvailable(id: String, p: CatPrefs = _cat.value): Boolean {
+        val s = cats.styles.firstOrNull { it.id == id } ?: return false
+        return !s.locked || "style:$id" in p.unlocked
+    }
+
+    /** Ввод секретного кода: название открытого или null, если такого кода нет. */
+    fun redeem(code: String): String? {
+        val clean = code.trim().uppercase()
+        if (clean.isEmpty()) return null
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(clean.toByteArray()).joinToString("") { "%02x".format(it) }
+        val hit = cats.codes.firstOrNull { it.hash == hash } ?: return null
+        val p = _cat.value
+        val style = hit.unlocks.firstOrNull { it.startsWith("style:") }?.removePrefix("style:")
+        setCat(p.copy(unlocked = (p.unlocked + hit.unlocks).distinct(), style = style ?: p.style))
+        return hit.title
     }
 
     fun setCat(p: CatPrefs) {

@@ -5,7 +5,7 @@ import { api } from "./api";
 /** Карты котиков и палитры — общий файл shared/cats.json (тот же читает Android). */
 export const CATS = cats as unknown as {
   fixed: Record<string, string>;
-  palettes: { id: string; name: string; P: string; L: string; D: string; O: string }[];
+  palettes: { id: string; name: string; group?: string; P: string; L: string; D: string; O: string }[];
   styles: {
     id: string;
     name: string;
@@ -16,7 +16,13 @@ export const CATS = cats as unknown as {
     head?: [number, number];
     /** Пиксели эмоций поверх глаз. */
     faces?: Record<string, [number, number, string][]>;
+    /** Открывается секретным кодом. */
+    locked?: boolean;
+    /** Свои цвета — выбор цвета на него не действует. */
+    fixedColors?: boolean;
   }[];
+  /** Секретные коды: в файле только SHA-256, сам код не хранится. */
+  codes?: { hash: string; unlocks: string[]; title: string }[];
   emotions: { id: string; name: string }[];
   hats: { id: string; name: string; map: string[] }[];
 };
@@ -26,6 +32,8 @@ export interface CatPrefs {
   color: string;
   emotion?: string;
   hat?: string;
+  /** Открытое кодами, например "style:furry". */
+  unlocked?: string[];
 }
 
 const KEY = "cat_prefs";
@@ -57,4 +65,24 @@ export function setCatPrefs(patch: Partial<CatPrefs>) {
   prefs = { ...prefs, ...patch };
   listeners.forEach((l) => l());
   api.setSetting(KEY, JSON.stringify(prefs)).catch(() => {});
+}
+
+/** Доступен ли стиль: обычные — всегда, закрытые — после ввода кода. */
+export function styleAvailable(id: string, p: CatPrefs = prefs) {
+  const s = CATS.styles.find((x) => x.id === id);
+  return !!s && (!s.locked || !!p.unlocked?.includes(`style:${id}`));
+}
+
+/** Ввод секретного кода. Возвращает название открытого или null, если код неверный. */
+export async function redeemCode(code: string): Promise<string | null> {
+  const clean = code.trim().toUpperCase();
+  if (!clean) return null;
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clean));
+  const hash = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hit = CATS.codes?.find((c) => c.hash === hash);
+  if (!hit) return null;
+  const unlocked = [...new Set([...(prefs.unlocked ?? []), ...hit.unlocks])];
+  const style = hit.unlocks.find((u) => u.startsWith("style:"))?.slice(6);
+  setCatPrefs({ unlocked, ...(style ? { style } : {}) });
+  return hit.title;
 }

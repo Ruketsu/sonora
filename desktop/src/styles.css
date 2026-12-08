@@ -1801,3 +1801,23 @@ input[type="range"]:hover::-webkit-slider-thumb {
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* ---------- цвета питомца по группам, секретный код ---------- */
+.swatch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.swatch-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.swatches.big .swatch {
+  width: 36px;
+  height: 36px;
+}
+.ok-text {
+  color: var(--accent2);
+}

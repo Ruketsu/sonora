@@ -55,6 +55,7 @@ import ru.ruketsu.sonora.ui.Bg2
 import ru.ruketsu.sonora.ui.Bg3
 import ru.ruketsu.sonora.ui.LocalNav
 import ru.ruketsu.sonora.ui.Muted
+import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.PixelCat
 import ru.ruketsu.sonora.ui.Prefs
 
@@ -98,9 +99,9 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) = FilterC
 )
 
 @Composable
-private fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) {
+private fun Swatch(color: Color, selected: Boolean, size: androidx.compose.ui.unit.Dp = 36.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(36.dp).clip(CircleShape).background(color)
+        Modifier.size(size).clip(CircleShape).background(color)
             .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -143,7 +144,7 @@ private fun CatCard() {
         Text("Нажмите на питомца, чтобы выбрать эмоцию и шапку", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Label("Стиль")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            data.styles.forEach { s ->
+            data.styles.filter { Prefs.styleAvailable(it.id, cat) }.forEach { s ->
                 val on = cat.style == s.id
                 Column(
                     Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
@@ -158,12 +159,45 @@ private fun CatCard() {
             }
         }
         Label("Цвет")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            data.palettes.forEach { p ->
-                Swatch(Color(android.graphics.Color.parseColor(p.P)), cat.color == p.id) { Prefs.setCat(cat.copy(color = p.id)) }
+        if (data.styles.firstOrNull { it.id == cat.style }?.fixedColors == true) {
+            Text("У этого питомца свои цвета — выбор цвета на него не действует.", color = Muted, fontSize = 12.sp)
+        }
+        data.palettes.groupBy { it.group }.forEach { (group, list) ->
+            if (group.isNotEmpty()) Text(group, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                list.forEach { p ->
+                    Swatch(Color(android.graphics.Color.parseColor(p.P)), cat.color == p.id, 42.dp) { Prefs.setCat(cat.copy(color = p.id)) }
+                }
             }
         }
+        SecretCodeField()
     }
+}
+
+/** Поле секретного кода: открывает скрытых питомцев и другие фишки. */
+@Composable
+private fun SecretCodeField() {
+    var code by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    fun submit() {
+        val title = Prefs.redeem(code)
+        msg = if (title != null) true to "Открыто: $title" else false to "Такого кода нет"
+        if (title != null) code = ""
+    }
+    Label("Секретный код")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.OutlinedTextField(
+            value = code,
+            onValueChange = { code = it },
+            placeholder = { Text("Введите код") },
+            singleLine = true,
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = { submit() }, enabled = code.isNotBlank()) { Text("ОК") }
+    }
+    msg?.let { (ok, text) -> Text(text, color = if (ok) Accent else Danger, fontSize = 13.sp) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
