@@ -1,0 +1,213 @@
+package ru.ruketsu.sonora.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import ru.ruketsu.sonora.BuildConfig
+import ru.ruketsu.sonora.data.AutoDownload
+import ru.ruketsu.sonora.data.Updater
+import ru.ruketsu.sonora.player.PlayerHub
+import ru.ruketsu.sonora.ui.Accent
+import ru.ruketsu.sonora.ui.Bg2
+import ru.ruketsu.sonora.ui.Bg3
+import ru.ruketsu.sonora.ui.LocalNav
+import ru.ruketsu.sonora.ui.Muted
+import ru.ruketsu.sonora.ui.PixelCat
+import ru.ruketsu.sonora.ui.Prefs
+
+/** Настройки: оформление, котик, загрузки, обновления. */
+@Composable
+fun SettingsScreen() {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
+        AppearanceCard()
+        CatCard()
+        DownloadsCard()
+        UpdatesCard()
+    }
+}
+
+@Composable
+private fun Card(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp)).background(Bg2).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, color = Muted, fontSize = 13.sp)
+
+@Composable
+private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) = FilterChip(
+    selected, onClick, { Text(text) },
+    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent.copy(alpha = 0.25f), selectedLabelColor = Accent),
+)
+
+@Composable
+private fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(36.dp).clip(CircleShape).background(color)
+            .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceCard() {
+    val ui by Prefs.ui.collectAsState()
+    Card("Оформление") {
+        Label("Тема")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Prefs.THEMES.forEach { (id, name) -> Chip(name, ui.theme == id) { Prefs.setUi(ui.copy(theme = id)) } }
+        }
+        Label("Акцент")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Prefs.ACCENTS.forEach { a -> Swatch(Color(a.color), ui.accent == a.id) { Prefs.setUi(ui.copy(accent = a.id)) } }
+        }
+        Label("Размер интерфейса")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Prefs.SCALES.forEach { s -> Chip("${(s * 100).toInt()}%", ui.scale == s) { Prefs.setUi(ui.copy(scale = s)) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatCard() {
+    val cat by Prefs.cat.collectAsState()
+    val data = Prefs.cats
+    Card("Котик") {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp) }
+        Label("Стиль")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            data.styles.forEach { s ->
+                val on = cat.style == s.id
+                Column(
+                    Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (on) Accent.copy(alpha = 0.22f) else Bg3)
+                        .clickable { Prefs.setCat(cat.copy(style = s.id)) }
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PixelCat(56.dp, style = s.id)
+                    Text(s.name, fontSize = 12.sp, color = if (on) Accent else Muted, maxLines = 1)
+                }
+            }
+        }
+        Label("Цвет")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            data.palettes.forEach { p ->
+                Swatch(Color(android.graphics.Color.parseColor(p.P)), cat.color == p.id) { Prefs.setCat(cat.copy(color = p.id)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadsCard() {
+    val mode by AutoDownload.mode.collectAsState()
+    Card("Загрузки") {
+        Label("Автоскачивание новых лайков в Music/Sonora")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AutoDownload.Mode.entries.forEach { m ->
+                Chip(m.label, mode == m) { AutoDownload.setMode(m, PlayerHub.liked.value) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdatesCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var update by remember { mutableStateOf<Updater.Update?>(null) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Card("Обновления") {
+        Label("Версия ${BuildConfig.VERSION_NAME}")
+        val u = update
+        if (u == null) {
+            Button(enabled = !busy, onClick = {
+                busy = true
+                status = "Проверяю…"
+                scope.launch {
+                    runCatching { Updater.check(BuildConfig.VERSION_NAME) }
+                        .onSuccess { update = it; status = if (it == null) "Установлена последняя версия" else null }
+                        .onFailure { status = "Не удалось проверить: ${it.message}" }
+                    busy = false
+                }
+            }) { Text("Проверить обновления") }
+        } else {
+            Text("Доступна версия ${u.version}", fontWeight = FontWeight.Bold)
+            if (u.notes.isNotBlank()) Text(u.notes.take(600), color = Muted, fontSize = 13.sp)
+            Button(enabled = !busy, onClick = {
+                busy = true
+                progress = 0f
+                scope.launch {
+                    runCatching { Updater.download(ctx, u) { p -> progress = p } }
+                        .onSuccess { Updater.install(ctx, it); status = "Подтвердите установку" }
+                        .onFailure { status = "Ошибка загрузки: ${it.message}" }
+                    progress = null
+                    busy = false
+                }
+            }) { Text("Обновить") }
+            progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = Accent) }
+        }
+        status?.let { Text(it, color = Muted, fontSize = 13.sp) }
+    }
+}

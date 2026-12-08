@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -104,6 +105,10 @@ fun SectionHeader(title: String, subtitle: String? = null, action: (@Composable 
             if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         action?.invoke()
+        val nav = LocalNav.current
+        IconButton(onClick = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }) {
+            Icon(Icons.Default.Settings, "Настройки", tint = Muted)
+        }
     }
 }
 

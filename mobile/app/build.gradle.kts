@@ -36,7 +36,11 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
+
+    // Общие с ПК данные (карты котиков) — shared/cats.json.
+    sourceSets["main"].assets.srcDirs("../../shared")
 }
 
 kotlin {

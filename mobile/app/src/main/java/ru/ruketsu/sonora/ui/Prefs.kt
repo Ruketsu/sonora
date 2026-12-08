@@ -1,0 +1,73 @@
+package ru.ruketsu.sonora.ui
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import ru.ruketsu.sonora.data.Local
+import ru.ruketsu.sonora.data.Ym
+
+/** Оформление: тема (dark|light|oled|system), акцент, масштаб. Те же ключи, что на ПК. */
+@Serializable
+data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f)
+
+@Serializable
+data class CatPrefs(val style: String = "sit", val color: String = "violet")
+
+// ---------- карты котиков из shared/cats.json ----------
+
+@Serializable
+data class CatPalette(val id: String, val name: String, val P: String, val L: String, val D: String, val O: String)
+
+@Serializable
+data class CatStyle(
+    val id: String,
+    val name: String,
+    val map: List<String>,
+    val eyes: List<List<kotlinx.serialization.json.JsonPrimitive>> = emptyList(),
+    val blink: List<List<Int>> = emptyList(),
+)
+
+@Serializable
+data class CatsData(val fixed: Map<String, String>, val palettes: List<CatPalette>, val styles: List<CatStyle>)
+
+data class AccentOption(val id: String, val name: String, val color: Long)
+
+object Prefs {
+    val THEMES = listOf("dark" to "Тёмная", "light" to "Светлая", "oled" to "Чёрная (OLED)", "system" to "Как в системе")
+    val ACCENTS = listOf(
+        AccentOption("violet", "Фиолетовый", 0xFF8B6CFF),
+        AccentOption("blue", "Синий", 0xFF4F8CFF),
+        AccentOption("teal", "Бирюзовый", 0xFF22B8B0),
+        AccentOption("pink", "Розовый", 0xFFFF5FA2),
+        AccentOption("orange", "Оранжевый", 0xFFFF8A3D),
+        AccentOption("green", "Зелёный", 0xFF36C26B),
+        AccentOption("red", "Красный", 0xFFFF4F6A),
+    )
+    val SCALES = listOf(0.9f, 1f, 1.1f, 1.25f)
+
+    lateinit var cats: CatsData
+        private set
+
+    private val _ui = MutableStateFlow(UiPrefs())
+    val ui: StateFlow<UiPrefs> = _ui
+    private val _cat = MutableStateFlow(CatPrefs())
+    val cat: StateFlow<CatPrefs> = _cat
+
+    fun init(context: Context) {
+        cats = Ym.json.decodeFromString(context.assets.open("cats.json").bufferedReader().use { it.readText() })
+        Local.setting("ui_prefs")?.let { s -> runCatching { _ui.value = Ym.json.decodeFromString(s) } }
+        Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = Ym.json.decodeFromString(s) } }
+    }
+
+    fun setUi(p: UiPrefs) {
+        _ui.value = p
+        Local.setSetting("ui_prefs", Ym.json.encodeToString(p))
+    }
+
+    fun setCat(p: CatPrefs) {
+        _cat.value = p
+        Local.setSetting("cat_prefs", Ym.json.encodeToString(p))
+    }
+}

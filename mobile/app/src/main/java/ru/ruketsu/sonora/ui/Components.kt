@@ -85,6 +85,7 @@ object Routes {
     const val VK = "vk"
     const val LOCAL = "local"
     const val CHART = "chart"
+    const val SETTINGS = "settings"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
     fun artist(id: String) = "artist/$id"

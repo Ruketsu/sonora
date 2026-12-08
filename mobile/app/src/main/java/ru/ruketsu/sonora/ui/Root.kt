@@ -63,6 +63,7 @@ import ru.ruketsu.sonora.ui.screens.LocalScreen
 import ru.ruketsu.sonora.ui.screens.MiniPlayer
 import ru.ruketsu.sonora.ui.screens.PlayerScreen
 import ru.ruketsu.sonora.ui.screens.PlaylistScreen
+import ru.ruketsu.sonora.ui.screens.SettingsScreen
 import ru.ruketsu.sonora.ui.screens.VkScreen
 import ru.ruketsu.sonora.ui.screens.YandexGate
 import ru.ruketsu.sonora.ui.screens.YandexScreen
@@ -97,7 +98,7 @@ fun rememberOnline(): Boolean {
 
 /** Раздел нижней панели для текущего маршрута (подробные экраны относятся к Яндексу). */
 private fun sectionOf(route: String?): String = when (route) {
-    Routes.LIKES, Routes.VK, Routes.LOCAL -> route
+    Routes.LIKES, Routes.VK, Routes.LOCAL, Routes.SETTINGS -> route
     else -> Routes.YANDEX
 }
 
@@ -179,6 +180,7 @@ private fun MainScaffold() {
                     composable(Routes.YANDEX) { YandexScreen() }
                     composable(Routes.VK) { VkScreen() }
                     composable(Routes.LOCAL) { LocalScreen() }
+                    composable(Routes.SETTINGS) { SettingsScreen() }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }
                     composable(
                         "playlist/{owner}/{kind}",

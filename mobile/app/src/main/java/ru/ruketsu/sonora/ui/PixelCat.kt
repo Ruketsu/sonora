@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,43 +17,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-// Тот же пиксельный котик, что на ПК (desktop/src/Cat.tsx): карта 20×18.
-private val MAP = listOf(
-    "..OO.......OO.......",
-    ".OKPO.....OPKO......",
-    ".OKKPOOOOOPKKO......",
-    "OPPPPPPPPPPPPPO.....",
-    "OPLLPPPPPPPLLPO.....",
-    "OPPPPPPPPPPPPPO.....",
-    "OPPPPPPPPPPPPPO.....",
-    "OPPPPPPPPPPPPPO.....",
-    "OKKPPPPNPPPPKKO.....",
-    "OPPPPPOPOPPPPPO.....",
-    ".OPPPPPOPPPPPO......",
-    "..OOPPPPPPPOO.......",
-    ".OPPWWWWWWWPPO....OO",
-    ".OPPWWWWWWWPPO...OPO",
-    ".OPPPWWWWWPPPO..OPO.",
-    ".OPPPPPPPPPPPOOOPO..",
-    ".OPDDPPPPPDDPPPPO...",
-    "..OOOOOOOOOOOOOO....",
-)
+private fun hex(s: String) = Color(android.graphics.Color.parseColor(s))
 
-private val COLORS = mapOf(
-    'O' to Color(0xFF4A3A8F),
-    'P' to Color(0xFF8B6CFF),
-    'L' to Color(0xFFB3A0FF),
-    'D' to Color(0xFF6C4FE6),
-    'K' to Color(0xFFF6A5C0),
-    'N' to Color(0xFFFF7AA2),
-    'W' to Color(0xFFEFE9FF),
-)
-
-private val EYE = Color(0xFF1A1430)
-
-/** Пиксельный фиолетовый котик; моргает раз в несколько секунд. */
+/**
+ * Пиксельный котик: стиль и цвет — из настроек (или переданные явно).
+ * Карты — общий с ПК файл shared/cats.json; глаза — отдельно, чтобы котик моргал.
+ */
 @Composable
-fun PixelCat(size: Dp = 96.dp, modifier: Modifier = Modifier) {
+fun PixelCat(size: Dp = 96.dp, modifier: Modifier = Modifier, style: String? = null, color: String? = null) {
+    val prefs by Prefs.cat.collectAsState()
+    val data = Prefs.cats
+    val s = data.styles.firstOrNull { it.id == (style ?: prefs.style) } ?: data.styles.first()
+    val pal = data.palettes.firstOrNull { it.id == (color ?: prefs.color) } ?: data.palettes.first()
+    val colors = remember(s.id, pal.id) {
+        buildMap {
+            data.fixed.forEach { (k, v) -> put(k[0], hex(v)) }
+            put('P', hex(pal.P)); put('L', hex(pal.L)); put('D', hex(pal.D)); put('O', hex(pal.O))
+        }
+    }
     var blink by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -62,20 +44,23 @@ fun PixelCat(size: Dp = 96.dp, modifier: Modifier = Modifier) {
             blink = false
         }
     }
-    Canvas(modifier.size(size, size * 18f / 20f)) {
-        val px = this.size.width / 20f
+    val w = s.map.first().length
+    val h = s.map.size
+    Canvas(modifier.size(size, size * h.toFloat() / w)) {
+        val px = this.size.width / w
         val cell = Size(px + 0.5f, px + 0.5f) // +0.5 — без щелей между пикселями
-        MAP.forEachIndexed { y, row ->
-            row.forEachIndexed { x, c ->
-                COLORS[c]?.let { drawRect(it, Offset(x * px, y * px), cell) }
-            }
+        s.map.forEachIndexed { y, row ->
+            row.forEachIndexed { x, c -> colors[c]?.let { drawRect(it, Offset(x * px, y * px), cell) } }
         }
-        fun dot(x: Int, y: Int, color: Color) = drawRect(color, Offset(x * px, y * px), cell)
+        if (s.eyes.isEmpty()) return@Canvas
         if (blink) {
-            listOf(3, 4, 10, 11).forEach { dot(it, 7, EYE) }
+            s.blink.forEach { (x, y) -> drawRect(colors.getValue('E'), Offset(x * px, y * px), cell) }
         } else {
-            dot(3, 6, Color.White); dot(4, 6, EYE); dot(3, 7, EYE); dot(4, 7, EYE)
-            dot(10, 6, Color.White); dot(11, 6, EYE); dot(10, 7, EYE); dot(11, 7, EYE)
+            s.eyes.forEach { e ->
+                val x = e[0].content.toInt()
+                val y = e[1].content.toInt()
+                colors[e[2].content[0]]?.let { drawRect(it, Offset(x * px, y * px), cell) }
+            }
         }
     }
 }

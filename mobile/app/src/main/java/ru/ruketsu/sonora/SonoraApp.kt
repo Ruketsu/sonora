@@ -13,6 +13,7 @@ class SonoraApp : Application() {
         Ym.init(this)
         Local.init(this)
         AutoDownload.init(this)
+        ru.ruketsu.sonora.ui.Prefs.init(this)
         Downloads.init(this)
         PlayerHub.init(this)
     }
