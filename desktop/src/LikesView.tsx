@@ -21,7 +21,6 @@ import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 import { useVk } from "./vk";
 
-type Tab = "all" | "forgotten" | "never" | "smart" | "stats";
 type Source = "all" | "yandex" | "vk";
 
 /** Ключ для склейки одного и того же трека из разных сервисов. */
@@ -45,7 +44,12 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
   const vk = useVk();
   const vkReady = !!vk.user;
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
-  const [tab, setTab] = useState<Tab>("all");
+  // «Треки» — чистый список, «Обзор» — волна, сводка, подборки. Запоминаем последнюю.
+  const [view, setViewState] = useState<"tracks" | "overview">(() => (localStorage.getItem("likes_view") === "overview" ? "overview" : "tracks"));
+  const setView = (v: "tracks" | "overview") => {
+    setViewState(v);
+    localStorage.setItem("likes_view", v);
+  };
   const [source, setSource] = useState<Source>("all");
 
   // Яндекс + VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
@@ -61,31 +65,36 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
 
   return (
     <div className="page">
-      <h1 className="page-title">Мне нравится</h1>
-      <div className="sources">
-        {(
-          [
-            ["all", "Все", ready, null],
-            ["yandex", `Яндекс Музыка${yandexReady && likes.data ? ` · ${merged.ya.length}` : ""}`, yandexReady, () => nav.go({ name: "home" })],
-            ["vk", `VK Музыка${vkReady && vk.mine ? ` · ${merged.vk.length}` : ""}`, vkReady, () => nav.go({ name: "vk" })],
-          ] as const
-        ).map(([id, label, on, login]) => (
-          <span
-            key={id}
-            className={"source" + (on ? " on" : "") + (source === id ? " picked" : "")}
-            onClick={() => on && setSource(id)}
-            role="button"
-          >
-            {id !== "all" && <Icon name={on ? "check" : "close"} size={14} />} {label}
-            {!on && login && (
-              <button className="link" onClick={login}>
-                войти
-              </button>
-            )}
-          </span>
-        ))}
-        {source === "all" && merged.glued > 0 && <span className="muted small">склеено дублей: {merged.glued}</span>}
+      <div className="likes-head">
+        <h1 className="page-title">Мне нравится</h1>
+        <div className="seg">
+          <button className={view === "tracks" ? "on" : ""} onClick={() => setView("tracks")}>
+            Треки
+          </button>
+          <button className={view === "overview" ? "on" : ""} onClick={() => setView("overview")}>
+            Обзор
+          </button>
+        </div>
+        <select className="select" value={source} onChange={(e) => setSource(e.target.value as Source)} title="Сервис">
+          <option value="all">Все сервисы · {merged.ya.length + merged.vkOnly.length}</option>
+          {yandexReady && <option value="yandex">Яндекс Музыка · {merged.ya.length}</option>}
+          {vkReady && <option value="vk">VK Музыка · {merged.vk.length}</option>}
+        </select>
       </div>
+      {!yandexReady && !vkReady ? null : (!yandexReady || !vkReady) && (
+        <p className="muted small">
+          {!yandexReady && (
+            <button className="link" onClick={() => nav.go({ name: "home" })}>
+              Подключить Яндекс Музыку
+            </button>
+          )}{" "}
+          {!vkReady && (
+            <button className="link" onClick={() => nav.go({ name: "vk" })}>
+              Подключить VK
+            </button>
+          )}
+        </p>
+      )}
 
       {!ready ? (
         <div className="empty">Подключите сервис, чтобы здесь появились ваши лайки.</div>
@@ -93,36 +102,57 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
         <Async state={likes}>{() => null}</Async>
       ) : loading && !all.length ? (
         <Loader />
+      ) : view === "tracks" ? (
+        <AllLikes all={all} reload={likes.reload} />
       ) : (
-        <>
-          {(
-            <>
-              <WaveHero all={all} />
-              <div className="tabs">
-                {(
-                  [
-                    ["all", `Все (${all.length})`],
-                    ["forgotten", "Давно не слушал"],
-                    ["never", "Ещё не слушал"],
-                    ["smart", "Умные плейлисты"],
-                    ["stats", "Статистика"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {tab === "all" && <AllLikes all={all} reload={likes.reload} />}
-              {tab === "forgotten" && <PresetList all={all} preset="forgotten" />}
-              {tab === "never" && <PresetList all={all} preset="never" />}
-              {tab === "smart" && <SmartPlaylists all={all} />}
-              {tab === "stats" && <Stats all={all} />}
-            </>
-          )}
-        </>
+        <Overview all={all} glued={source === "all" ? merged.glued : 0} />
       )}
     </div>
+  );
+}
+
+/** «Обзор»: волна со шкалой, сводка с переходами, умные плейлисты. */
+function Overview({ all, glued }: { all: Track[]; glued: number }) {
+  const [open, setOpen] = useState<null | "forgotten" | "never" | "stats">(null);
+  const counts = useAsync(async () => {
+    const presets = await api.smartPresets();
+    const items = itemsOf(all);
+    const [f, n, sum] = await Promise.all([api.smartApply(items, presets[0]), api.smartApply(items, presets[1]), api.listenStats(items)]);
+    return { forgotten: f.length, never: n.length, hours: sum.totalMs / 3_600_000, week: sum.playsWeek };
+  }, [all]);
+  if (open) {
+    return (
+      <>
+        <button className="link back-link" onClick={() => setOpen(null)}>
+          ← Обзор
+        </button>
+        {open === "stats" ? <Stats all={all} /> : <PresetList all={all} preset={open} />}
+      </>
+    );
+  }
+  const c = counts.data;
+  const hours = c ? (c.hours >= 10 ? Math.round(c.hours).toString() : c.hours.toFixed(1)) : "…";
+  return (
+    <>
+      <WaveHero all={all} />
+      <div className="ov-cards">
+        <button className="ov-card" onClick={() => setOpen("forgotten")}>
+          <b>{c?.forgotten ?? "…"}</b>
+          <span>давно не слушал →</span>
+        </button>
+        <button className="ov-card" onClick={() => setOpen("never")}>
+          <b>{c?.never ?? "…"}</b>
+          <span>ещё не слушал →</span>
+        </button>
+        <button className="ov-card" onClick={() => setOpen("stats")}>
+          <b>{hours} ч</b>
+          <span>музыки · статистика →</span>
+        </button>
+      </div>
+      {glued > 0 && <p className="muted small">Одинаковые треки из Яндекса и VK склеены: {glued}</p>}
+      <h2 className="ov-h">Умные плейлисты</h2>
+      <SmartPlaylists all={all} />
+    </>
   );
 }
 
@@ -175,6 +205,7 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
   const [sort, setSort] = useState<Sort>("added");
   const [auto, setAuto] = useState(false);
   const [importing, setImporting] = useState<Wanted[] | null>(null);
+  const [more, setMore] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -245,32 +276,40 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
   const totalMs = shown.reduce((s, t) => s + (t.durationMs ?? 0), 0);
   return (
     <>
-      <div className="toolbar">
-        <button className="btn" disabled={!shown.length} onClick={() => playTracks(shown, 0)}>
+      <div className="toolbar likes-bar">
+        <button className="btn primary" disabled={!shown.length} onClick={() => playTracks(shown, 0)}>
           <Icon name="play" size={18} /> Слушать
         </button>
-        <button className="btn" disabled={!shown.length} onClick={() => playTracks([...shown].sort(() => Math.random() - 0.5), 0)}>
-          <Icon name="shuffle" size={18} /> Вперемешку
+        <button className="btn" disabled={!shown.length} onClick={() => playTracks([...shown].sort(() => Math.random() - 0.5), 0)} title="Вперемешку">
+          <Icon name="shuffle" size={18} />
         </button>
-        <DownloadAll tracks={all} />
-        <label className={"switch" + (auto ? " on" : "")} title="Новые лайки сразу скачиваются для офлайна">
-          <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых
-        </label>
-      </div>
-      <div className="toolbar">
-        <input className="filter" placeholder="Фильтр" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <span className="muted small">
+          {shown.length} · {fmtTime(totalMs / 1000)}
+        </span>
+        <span className="grow" />
+        <input className="filter" placeholder="Поиск в лайках" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} title="Сортировка">
           <option value="added">Сначала новые</option>
           <option value="artist">По исполнителю</option>
           <option value="title">По названию</option>
           <option value="duration">По длительности</option>
         </select>
-        <button className="btn" onClick={() => doExport("csv")}>Экспорт CSV</button>
-        <button className="btn" onClick={() => doExport("m3u")}>Экспорт M3U</button>
-        <button className="btn" onClick={doImport}>Импорт…</button>
-        <span className="muted">
-          {shown.length} · {fmtTime(totalMs / 1000)}
-        </span>
+        <div className="more-wrap">
+          <button className="icon-btn" onClick={() => setMore(!more)} title="Ещё">
+            <Icon name="more" />
+          </button>
+          {more && (
+            <div className="more-pop" onMouseLeave={() => setMore(false)}>
+              <DownloadAll tracks={all} />
+              <label className={"switch" + (auto ? " on" : "")} title="Новые лайки сразу скачиваются для офлайна">
+                <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых
+              </label>
+              <button onClick={() => { setMore(false); void doExport("csv"); }}>Экспорт CSV</button>
+              <button onClick={() => { setMore(false); void doExport("m3u"); }}>Экспорт M3U</button>
+              <button onClick={() => { setMore(false); void doImport(); }}>Импорт…</button>
+            </div>
+          )}
+        </div>
       </div>
       {msg && (
         <div className="note" onClick={() => setMsg(null)}>
