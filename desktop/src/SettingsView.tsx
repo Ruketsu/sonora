@@ -14,6 +14,7 @@ type UpdState =
   | { kind: "none" }
   | { kind: "found"; update: Update }
   | { kind: "loading"; got: number; total: number }
+  | { kind: "installing" }
   | { kind: "error"; text: string };
 
 export function SettingsView() {
@@ -48,12 +49,22 @@ export function SettingsView() {
   const install = async (u: Update) => {
     let got = 0;
     let total = 0;
+    let shown = 0;
+    let last = 0;
+    setUpd({ kind: "loading", got: 0, total: 0 });
     try {
       await u.downloadAndInstall((ev) => {
         if (ev.event === "Started") total = ev.data.contentLength ?? 0;
         if (ev.event === "Progress") got += ev.data.chunkLength;
-        setUpd({ kind: "loading", got, total });
+        if (ev.event === "Finished") return setUpd({ kind: "installing" });
+        // Не чаще 10 раз в секунду и только вперёд — без мельтешения цифр.
+        const now = performance.now();
+        if (now - last < 100 && ev.event === "Progress") return;
+        last = now;
+        shown = Math.max(shown, got);
+        setUpd({ kind: "loading", got: shown, total });
       });
+      setUpd({ kind: "installing" });
       await relaunch();
     } catch (e) {
       setUpd({ kind: "error", text: errText(e) });
@@ -189,9 +200,27 @@ export function SettingsView() {
             </button>
           </div>
         ) : upd.kind === "loading" ? (
-          <p>
-            Скачиваю… {upd.total ? `${Math.round((upd.got / upd.total) * 100)}%` : `${(upd.got / 1048576).toFixed(1)} МБ`}
-          </p>
+          <div className="upd-progress">
+            <div className="upd-bar">
+              <div
+                className={"upd-fill" + (upd.total ? "" : " indeterminate")}
+                style={upd.total ? { width: `${Math.min(100, (upd.got / upd.total) * 100)}%` } : undefined}
+              />
+            </div>
+            <p className="muted small">
+              Скачиваю обновление…{" "}
+              {upd.total
+                ? `${Math.min(100, Math.floor((upd.got / upd.total) * 100))}% · ${(upd.got / 1048576).toFixed(1)} из ${(upd.total / 1048576).toFixed(1)} МБ`
+                : `${(upd.got / 1048576).toFixed(1)} МБ`}
+            </p>
+          </div>
+        ) : upd.kind === "installing" ? (
+          <div className="upd-progress">
+            <div className="upd-bar">
+              <div className="upd-fill indeterminate" />
+            </div>
+            <p className="muted small">Устанавливаю… Sonora перезапустится сама.</p>
+          </div>
         ) : (
           <div className="toolbar">
             <button className="btn" onClick={checkUpdate} disabled={upd.kind === "checking"}>
