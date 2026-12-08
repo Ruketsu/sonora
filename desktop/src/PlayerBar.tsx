@@ -23,9 +23,13 @@ import {
   usePlayer,
 } from "./player";
 
-export type Panel = "lyrics" | "queue" | "karaoke" | null;
+export type NpTab = "queue" | "lyrics" | "history";
 
-export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Panel) => void }) {
+/**
+ * Плеер-«таблетка» поверх контента. Нажатие на трек открывает «Сейчас играет» справа;
+ * пока панель открыта (compact), обложка и название показываются там, а здесь — только управление.
+ */
+export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; onTrack: () => void; onKaraoke: () => void }) {
   const p = usePlayer();
   const nav = useNav();
   const t = p.queue[p.index];
@@ -56,7 +60,7 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
   const toast = p.error ?? (dl.lastError ? `Загрузка: ${dl.lastError}` : null);
 
   return (
-    <footer className="player">
+    <footer className={"player pill-player" + (compact ? " compact" : "")}>
       {toast && (
         <div
           className="player-error"
@@ -68,11 +72,11 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
           {toast} — нажмите, чтобы скрыть
         </div>
       )}
-      <div className="player-track">
+      {!compact && <div className="player-track">
         {t ? (
           <>
-            <img src={coverOf(t, 100)} alt="" />
-            <div className="player-meta">
+            <img src={coverOf(t, 100)} alt="" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }} />
+            <div className="player-meta" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }}>
               <div className="player-title">{t.title}</div>
               <div className="player-artists">
                 {t.artists.map((a, k) => (
@@ -101,7 +105,7 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
         ) : (
           <span className="muted">Ничего не играет</span>
         )}
-      </div>
+      </div>}
 
       <div className="player-center">
         <div className="controls">
@@ -162,25 +166,10 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
 
       <div className="player-right">
         <SleepButton />
-        <button
-          className={"icon-btn" + (panel === "lyrics" ? " on" : "")}
-          onClick={() => setPanel(panel === "lyrics" ? null : "lyrics")}
-          title="Текст песни"
-        >
-          <Icon name="lyrics" />
-        </button>
-        <button
-          className={"icon-btn" + (panel === "karaoke" ? " on" : "")}
-          onClick={() => setPanel(panel === "karaoke" ? null : "karaoke")}
-          title="Текст на весь экран"
-        >
+        <button className="icon-btn" onClick={onKaraoke} title="Текст на весь экран">
           <Icon name="mic" />
         </button>
-        <button
-          className={"icon-btn" + (panel === "queue" ? " on" : "")}
-          onClick={() => setPanel(panel === "queue" ? null : "queue")}
-          title="Очередь"
-        >
+        <button className={"icon-btn" + (compact ? " on" : "")} onClick={onTrack} title="Сейчас играет">
           <Icon name="queue" />
         </button>
         <button className="icon-btn" onClick={toggleMute} title="Звук">
@@ -288,24 +277,60 @@ function SleepButton() {
 
 // ---------- правая панель: очередь ----------
 
-export function QueuePanel() {
+/** Панель «Сейчас играет»: обложка, трек, лайк и вкладки Очередь / Текст / История. */
+export function NowPlaying({ tab, setTab, onClose, onKaraoke }: { tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void; onKaraoke: () => void }) {
   const p = usePlayer();
+  const nav = useNav();
+  const t = p.queue[p.index];
   const ref = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<"queue" | "history">("queue");
   useEffect(() => {
     if (tab === "queue") ref.current?.querySelector(".q-item.active")?.scrollIntoView({ block: "center" });
   }, [p.index, tab]);
   return (
-    <div className="side-panel" ref={ref}>
+    <div className="np" ref={ref}>
+      <button className="icon-btn np-close" onClick={onClose} title="Свернуть">
+        <Icon name="close" size={18} />
+      </button>
+      {t ? (
+        <>
+          <img className="np-cover" src={coverOf(t, 400)} alt="" />
+          <div className="np-head">
+            <div className="grow">
+              <div className="np-title">{t.title}</div>
+              <div className="np-artist">
+                {t.artists.map((a, k) => (
+                  <span key={a.id + k}>
+                    {k > 0 && ", "}
+                    {a.id ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : a.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {!isLocal(t) && (
+              <button className={"icon-btn like" + (isLiked(t) ? " on" : "")} onClick={() => toggleLike(t)} title="Мне нравится">
+                <Icon name="heart" filled={isLiked(t)} />
+              </button>
+            )}
+          </div>
+          {(p.wave || p.own) && <div className="muted small">{p.wave?.title ?? p.own?.title}</div>}
+        </>
+      ) : (
+        <div className="empty">Ничего не играет</div>
+      )}
       <div className="tabs q-tabs">
-        <button className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>
-          Очередь
-        </button>
-        <button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>
-          История
-        </button>
+        {(
+          [
+            ["queue", "Очередь"],
+            ["lyrics", "Текст"],
+            ["history", "История"],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
       </div>
-      {tab === "history" ? <HistoryList /> : <QueueList />}
+      {tab === "queue" ? <QueueList /> : tab === "history" ? <HistoryList /> : <LyricsPanel onFull={onKaraoke} embedded />}
     </div>
   );
 }
@@ -416,7 +441,7 @@ function useLyrics(t: Track | undefined) {
   return { lyr, err, lrc };
 }
 
-export function LyricsPanel({ onFull }: { onFull?: () => void }) {
+export function LyricsPanel({ onFull, embedded }: { onFull?: () => void; embedded?: boolean }) {
   const p = usePlayer();
   const t = p.queue[p.index];
   const { lyr, err, lrc } = useLyrics(t);
@@ -428,7 +453,7 @@ export function LyricsPanel({ onFull }: { onFull?: () => void }) {
   }, [cur]);
 
   return (
-    <div className="side-panel lyrics" ref={box}>
+    <div className={embedded ? "lyrics embedded" : "side-panel lyrics"} ref={box}>
       <h3 className="lyrics-head">
         <span>{t ? t.title : "Текст песни"}</span>
         {onFull && lyr && (

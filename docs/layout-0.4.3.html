@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>Sonora 0.4.3 — новая компоновка</title>
+<style>
+  :root { --bg:#0f0e14; --bg2:#16141e; --bg3:#1f1c2a; --line:#2a2638; --text:#ecebf2; --muted:#8f8ba3; --accent:#8b6cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:28px; background:#09080d; color:var(--text); font:14px "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size:22px; margin:0 0 6px; } h2 { font-size:18px; margin:34px 0 6px; }
+  .note { color:var(--muted); margin:0 0 16px; max-width:1000px; line-height:1.5; }
+  .row { display:flex; gap:30px; flex-wrap:wrap; align-items:flex-start; }
+  .card { display:flex; flex-direction:column; gap:8px; } .card p { margin:0; color:var(--muted); max-width:620px; font-size:12.5px; line-height:1.45; }
+  .badge { align-self:flex-start; padding:2px 10px; border-radius:10px; background:var(--accent); color:#fff; font-size:12px; font-weight:700; }
+  .arrow { align-self:center; font-size:30px; color:var(--accent); text-align:center; }
+  .arrow small { display:block; font-size:11px; color:var(--muted); }
+  svg.pet { width:26px; height:24px; flex:none; }
+  /* телефон */
+  .phone { width:250px; height:500px; border-radius:30px; border:6px solid #26232f; background:var(--bg); position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  .ph-top { padding:16px 14px 6px; display:flex; align-items:center; gap:8px; } .ph-top h3 { margin:0; font-size:17px; flex:1; }
+  .content { flex:1; padding:6px 12px; display:flex; flex-direction:column; gap:8px; }
+  .blk { height:56px; border-radius:12px; background:var(--bg3); } .blk.wave { height:90px; background:linear-gradient(135deg,#5a45b8,#2a6f6c); }
+  .mini { margin:0 10px 80px; height:46px; border-radius:12px; background:var(--bg2); border:1px solid var(--line); display:flex; align-items:center; gap:8px; padding:0 8px; font-size:11px; }
+  .mini .cov { width:30px; height:30px; border-radius:6px; background:#7a5cff; }
+  .ico { width:20px; height:20px; border-radius:6px; background:currentColor; opacity:.9; display:inline-block; }
+  .pillnav { position:absolute; left:14px; right:14px; bottom:14px; height:54px; border-radius:27px; background:rgba(38,34,52,.92); border:1px solid var(--line); display:flex; align-items:center; justify-content:space-around; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+  .pillnav span { color:var(--muted); display:flex; flex-direction:column; align-items:center; font-size:9px; gap:2px; } .pillnav span.on { color:#fff; } .pillnav span.on .ico { background:var(--accent); }
+  .petbtn { width:40px; height:40px; border-radius:50%; background:var(--bg3); display:grid; place-items:center; border:2px solid var(--accent); }
+  /* ПК */
+  .pc { width:600px; height:370px; border-radius:12px; border:5px solid #26232f; background:var(--bg); position:relative; overflow:hidden; font-size:11px; display:flex; flex-direction:column; }
+  .top { height:46px; background:var(--bg2); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:6px; padding:0 12px; flex:none; }
+  .tab { padding:6px 12px; border-radius:14px; color:var(--muted); } .tab.on { background:var(--accent); color:#fff; }
+  .search { flex:1; max-width:190px; height:28px; border-radius:14px; background:var(--bg3); color:var(--muted); display:flex; align-items:center; padding:0 12px; margin-left:auto; }
+  .body { flex:1; display:flex; min-height:0; }
+  .main { flex:1; padding:14px; display:flex; flex-direction:column; gap:9px; min-width:0; position:relative; }
+  .under { display:flex; gap:16px; border-bottom:1px solid var(--line); } .under span { padding:4px 0 7px; color:var(--muted); } .under span.on { color:#fff; border-bottom:2px solid var(--accent); }
+  .hero { height:74px; border-radius:12px; background:linear-gradient(135deg,#5a45b8,#2a6f6c); flex:none; }
+  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; } .grid div { height:50px; border-radius:9px; background:var(--bg3); }
+  .np { width:170px; background:var(--bg2); border-left:1px solid var(--line); padding:12px; display:flex; flex-direction:column; gap:7px; flex:none; position:relative; }
+  .np .x { position:absolute; top:8px; right:10px; color:var(--muted); }
+  .np .big { width:146px; height:146px; border-radius:12px; background:linear-gradient(135deg,#7a5cff,#ff5fa2); }
+  .np .t { display:flex; gap:10px; border-bottom:1px solid var(--line); font-size:10px; } .np .t span { padding-bottom:5px; color:var(--muted); } .np .t span.on { color:#fff; border-bottom:2px solid var(--accent); }
+  .np i { height:15px; border-radius:4px; background:var(--bg3); }
+  .pill { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); height:50px; border-radius:25px; background:rgba(38,34,52,.96); border:1px solid var(--line); box-shadow:0 8px 26px rgba(0,0,0,.55); display:flex; align-items:center; gap:10px; padding:0 10px; white-space:nowrap; }
+  .pill .cov { width:32px; height:32px; border-radius:8px; background:#7a5cff; }
+  .pill .play { width:34px; height:34px; border-radius:50%; background:#fff; color:#000; display:grid; place-items:center; font-size:12px; }
+  .pill .bar { width:110px; height:4px; border-radius:2px; background:var(--bg3); position:relative; } .pill .bar::after { content:""; position:absolute; left:0; top:0; bottom:0; width:40%; background:var(--accent); border-radius:2px; }
+  .pill .click { outline:2px dashed var(--accent); outline-offset:3px; border-radius:8px; padding:2px; }
+  .ghost { color:var(--muted); }
+</style>
+</head>
+<body>
+<h1>Sonora 0.4.3 — новая компоновка</h1>
+<p class="note">Выбрано: телефон — вариант A (плавающая панель, питомец в центре). ПК — шапка с разделами и общим поиском, плавающий плеер-«таблетка», панель «Сейчас играет» справа открывается по нажатию на трек.</p>
+
+<h2>Телефон</h2>
+<div class="row">
+  <div class="card">
+    <span class="badge">A — плавающая панель + питомец</span>
+    <div class="phone">
+      <div class="ph-top"><h3>Яндекс Музыка</h3><i class="ico" style="color:var(--muted)"></i></div>
+      <div class="content"><div class="blk wave"></div><div class="blk"></div><div class="blk"></div></div>
+      <div class="mini"><div class="cov"></div>Трек — Исполнитель</div>
+      <div class="pillnav">
+        <span class="on"><i class="ico"></i>Нравится</span><span><i class="ico"></i>Яндекс</span>
+        <div class="petbtn"><svg class="pet" viewBox="0 0 20 18"><rect x="2" y="3" width="12" height="9" fill="#8b6cff"/><rect x="3" y="0" width="2" height="3" fill="#8b6cff"/><rect x="11" y="0" width="2" height="3" fill="#8b6cff"/><rect x="4" y="6" width="2" height="2" fill="#1a1430"/><rect x="10" y="6" width="2" height="2" fill="#1a1430"/><rect x="3" y="12" width="10" height="5" fill="#8b6cff"/></svg></div>
+        <span><i class="ico"></i>VK</span><span><i class="ico"></i>Локально</span>
+      </div>
+    </div>
+    <p>Панель «висит» над контентом. Питомец в центре: нажатие — выбор эмоции и шапки. Повторное нажатие на раздел возвращает в его начало (закрывает настройки, плейлист).</p>
+  </div>
+</div>
+
+<h2>ПК</h2>
+<div class="row">
+  <div class="card">
+    <span class="badge">Обычно</span>
+    <div class="pc">
+      <div class="top"><svg class="pet" viewBox="0 0 20 18"><rect x="2" y="3" width="12" height="9" fill="#8b6cff"/><rect x="3" y="0" width="2" height="3" fill="#8b6cff"/><rect x="11" y="0" width="2" height="3" fill="#8b6cff"/><rect x="4" y="6" width="2" height="2" fill="#1a1430"/><rect x="10" y="6" width="2" height="2" fill="#1a1430"/></svg><span class="tab on">Нравится</span><span class="tab">Яндекс</span><span class="tab">VK</span><span class="tab">Локально</span><span class="search">🔍 Поиск по всем сервисам</span><span>⚙</span></div>
+      <div class="body"><div class="main"><div class="under"><span class="on">Главная</span><span>Нравится</span><span>Коллекция</span><span>Плейлисты</span></div><div class="hero"></div><div class="grid"><div></div><div></div><div></div><div></div></div><div class="grid"><div></div><div></div><div></div><div></div></div>
+        <div class="pill"><span class="click" style="display:flex;align-items:center;gap:8px"><div class="cov"></div><span>Название трека<br><span class="ghost">Исполнитель</span></span></span>⏮<div class="play">▶</div>⏭<div class="bar"></div><span class="ghost">♡</span></div></div></div>
+    </div>
+    <p>Контент на всю ширину, «таблетка» полная — с обложкой и названием.</p>
+  </div>
+  <div class="arrow">→<small>нажать на трек</small></div>
+  <div class="card">
+    <span class="badge">По нажатию на трек</span>
+    <div class="pc">
+      <div class="top"><svg class="pet" viewBox="0 0 20 18"><rect x="2" y="3" width="12" height="9" fill="#8b6cff"/><rect x="3" y="0" width="2" height="3" fill="#8b6cff"/><rect x="11" y="0" width="2" height="3" fill="#8b6cff"/><rect x="4" y="6" width="2" height="2" fill="#1a1430"/><rect x="10" y="6" width="2" height="2" fill="#1a1430"/></svg><span class="tab on">Нравится</span><span class="tab">Яндекс</span><span class="tab">VK</span><span class="tab">Локально</span><span class="search">🔍 Поиск</span><span>⚙</span></div>
+      <div class="body">
+        <div class="main"><div class="under"><span class="on">Главная</span><span>Нравится</span><span>Коллекция</span></div><div class="hero"></div><div class="grid"><div></div><div></div><div></div><div></div></div>
+          <div class="pill"><span class="ghost">🔀</span>⏮<div class="play">▶</div>⏭<span class="ghost">🔁</span><div class="bar"></div><span class="ghost">🔊</span></div></div>
+        <div class="np"><span class="x">✕</span><div class="big"></div><b style="font-size:12px">Название трека</b><span class="ghost">Исполнитель · ♡</span><div class="t"><span class="on">Очередь</span><span>Текст</span><span>История</span></div><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    <p>Справа открывается «Сейчас играет» (обложка, лайк, Очередь / Текст / История), «таблетка» становится компактной. Закрыть — ✕ или снова нажать на трек.</p>
+  </div>
+</div>
+</body>
+</html>

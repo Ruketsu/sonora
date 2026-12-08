@@ -1,5 +1,12 @@
 package ru.ruketsu.sonora.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -162,22 +169,16 @@ private fun MainScaffold() {
                     }
                     UpdateToast()
                     if (current != null) MiniPlayer { showPlayer = true }
-                    NavigationBar(containerColor = Bg2) {
-                        val colors = NavigationBarItemDefaults.colors(indicatorColor = Bg3, selectedIconColor = Accent, selectedTextColor = Accent)
-                        SECTIONS.forEach { s ->
-                            NavigationBarItem(
-                                selected = section == s.route,
-                                onClick = {
-                                    nav.navigate(s.route) {
-                                        popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(s.icon, null) },
-                                label = { Text(s.label, maxLines = 1, softWrap = false, fontSize = 12.sp) },
-                                colors = colors,
-                            )
+                    PillBar(section) { route ->
+                        // Раздел уже в стеке (поверх открыты настройки, плейлист…) — просто возвращаемся к нему.
+                        val inStack = runCatching { nav.getBackStackEntry(route) }.isSuccess
+                        if (inStack) {
+                            nav.popBackStack(route, inclusive = false)
+                        } else {
+                            nav.navigate(route) {
+                                popUpTo(nav.graph.startDestinationId) { saveState = false }
+                                launchSingleTop = true
+                            }
                         }
                     }
                 }
@@ -235,5 +236,46 @@ private fun MainScaffold() {
         AnimatedVisibility(showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             PlayerScreen(onClose = { showPlayer = false })
         }
+    }
+}
+
+/**
+ * Плавающая нижняя панель: скруглённая «таблетка» над контентом,
+ * по два раздела по бокам и питомец в центре (нажатие — эмоция и шапка).
+ */
+@Composable
+private fun PillBar(section: String, go: (String) -> Unit) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxWidth().background(Bg).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .shadow(12.dp, androidx.compose.foundation.shape.RoundedCornerShape(31.dp))
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(31.dp))
+                .background(Bg3)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SECTIONS.take(2).forEach { s -> PillItem(s, section == s.route, Modifier.weight(1f)) { go(s.route) } }
+            androidx.compose.foundation.layout.Box(
+                Modifier.size(50.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Bg2)
+                    .border(2.dp, Accent, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { PixelCat(34.dp, pick = true) }
+            SECTIONS.drop(2).forEach { s -> PillItem(s, section == s.route, Modifier.weight(1f)) { go(s.route) } }
+        }
+    }
+}
+
+@Composable
+private fun PillItem(s: Section, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(s.icon, s.label, tint = if (on) Accent else Muted, modifier = Modifier.size(24.dp))
+        Text(s.label, fontSize = 11.sp, maxLines = 1, softWrap = false, color = if (on) Accent else Muted, fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
     }
 }

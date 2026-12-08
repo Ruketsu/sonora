@@ -7,12 +7,6 @@ import { isVkWave, playTracks, startOwnWave, startVkWave, toggle, usePlayer } fr
 import { useVk, vkCheck, vkLoadMine } from "./vk";
 
 type Tab = "mine" | "search" | "playlists" | "catalog";
-const TABS: [Tab, string][] = [
-  ["mine", "Мои треки"],
-  ["search", "Поиск"],
-  ["playlists", "Плейлисты"],
-  ["catalog", "Подборки"],
-];
 
 /** Вход в VK внутри раздела: QR, номер или пароль — только на странице VK ID. */
 function VkLogin() {
@@ -50,18 +44,11 @@ export function VkGate({ children }: { children: ReactNode }) {
 }
 
 export function VkView({ tab = "mine" }: { tab?: Tab }) {
-  const nav = useNav();
+  // Вкладки раздела — в подвкладках над контентом, поиск — в шапке.
   return (
     <div className="page">
       <h1 className="page-title">VK Музыка</h1>
       <VkWaveCard />
-      <div className="tabs">
-        {TABS.map(([k, label]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => nav.go({ name: "vk", tab: k })}>
-            {label}
-          </button>
-        ))}
-      </div>
       {tab === "mine" ? <Mine /> : tab === "search" ? <Search /> : tab === "playlists" ? <Playlists /> : <Catalog />}
     </div>
   );

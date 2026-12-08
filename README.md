@@ -4,7 +4,7 @@
 
 **Один плеер для Яндекс Музыки, VK Музыки и своих файлов — на ПК и Android**
 
-`0.4.2-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
+`0.4.3-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
 
 </div>
 
