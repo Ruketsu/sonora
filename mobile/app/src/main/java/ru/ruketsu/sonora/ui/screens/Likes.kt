@@ -116,28 +116,57 @@ fun LikesScreen() {
     val nav = LocalNav.current
     val account by YandexSession.account.collectAsState()
     var reloadTick by remember { mutableStateOf(0) }
+    val vkUser by ru.ruketsu.sonora.data.Vk.user.collectAsState()
+    val vkMine by ru.ruketsu.sonora.data.Vk.mine.collectAsState()
     val likes = rememberLoad(account?.account?.uid, reloadTick) { if (account == null) emptyList() else Ym.likedTracks() }
     var tab by rememberSaveable { mutableStateOf(LikesTab.All) }
+    var source by rememberSaveable { mutableStateOf(0) } // 0 — все, 1 — Яндекс, 2 — VK
+    val ready = account != null || vkUser != null
+
+    // Яндекс + «Мои аудиозаписи» VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
+    val ya = likes.data
+    val vk = vkMine.orEmpty()
+    val seen = ya.orEmpty().map { dupKey(it) }.toSet()
+    val vkOnly = vk.filter { dupKey(it) !in seen }
+    val merged: List<Track>? = when {
+        account != null && ya == null -> null
+        vkUser != null && vkMine == null && account == null -> null
+        source == 1 -> ya.orEmpty()
+        source == 2 -> vk
+        else -> ya.orEmpty() + vkOnly
+    }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SectionHeader("Мне нравится", "Лайки всех подключённых сервисов")
+            SectionHeader("Мне нравится", "Лайки всех подключённых сервисов" + if (source == 0 && vk.size > vkOnly.size) " · склеено дублей: ${vk.size - vkOnly.size}" else "")
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourceChip("Яндекс Музыка", account != null)
-                SourceChip("VK Музыка — скоро", false)
+                listOf(
+                    Triple("Все", ready, 0),
+                    Triple("Яндекс" + (ya?.takeIf { account != null }?.let { " · ${it.size}" } ?: ""), account != null, 1),
+                    Triple("VK" + (vkMine?.let { " · ${it.size}" } ?: ""), vkUser != null, 2),
+                ).forEach { (label, on, id) ->
+                    FilterChip(
+                        source == id,
+                        { if (on) source = id },
+                        { Text((if (on && id != 0) "✓ " else "") + label, fontSize = 13.sp) },
+                        enabled = on,
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
+                    )
+                }
             }
         }
-        if (account == null) {
+        if (!ready) {
             item {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PixelCat(120.dp)
                     Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                     Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
+                    OutlinedButton(onClick = { nav.navigate(Routes.VK) }, modifier = Modifier.padding(top = 8.dp)) { Text("Подключить VK Музыку") }
                 }
             }
             return@LazyColumn
         }
-        val all = likes.data
+        val all = merged
         if (all == null) {
             item { LoadBox(likes) {} }
             return@LazyColumn
@@ -231,7 +260,7 @@ private fun AllLikesHeader(all: List<Track>, reload: () -> Unit) {
             val items = shown.map { t ->
                 val d = Downloads.get(t.id)
                 val s = t.toSmartItem(d != null)
-                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: "https://music.yandex.ru/track/${t.id}")
+                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: if (t.id.startsWith("vk:")) "https://vk.com/audio${t.id.removePrefix("vk:")}" else "https://music.yandex.ru/track/${t.id}")
             }
             val text = Local.exportText(exportFormat, items)
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
@@ -571,4 +600,11 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Muted, fontSize = 13.sp)
     }
+}
+
+/** Ключ для склейки одного и того же трека из разных сервисов. */
+internal fun dupKey(t: Track): String {
+    fun n(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("""\(.*?\)|\[.*?]"""), "")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    return "${n(t.artists.firstOrNull()?.name.orEmpty())}|${n(t.title)}"
 }

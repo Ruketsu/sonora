@@ -6,6 +6,7 @@ import {
   emptyRules,
   errText,
   fmtTime,
+  isVk,
   Rules,
   SortBy,
   Summary,
@@ -18,43 +19,83 @@ import { Async, DownloadAll, Icon, Loader, TrackList, useAsync } from "./compone
 import { getDownloaded, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
+import { useVk } from "./vk";
 
 type Tab = "all" | "forgotten" | "never" | "smart" | "stats";
+type Source = "all" | "yandex" | "vk";
+
+/** Ключ для склейки одного и того же трека из разных сервисов. */
+function dupKey(t: Track) {
+  const n = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/\(.*?\)|\[.*?\]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return `${n(t.artists[0]?.name ?? "")}|${n(t.title)}`;
+}
 type Sort = "added" | "artist" | "title" | "duration";
 
 const SMART_KEY = "smart_playlists";
 const NOVELTY_KEY = "likes_novelty";
 
 /**
- * Общая вкладка «Мне нравится»: лайки подключённых сервисов (пока Яндекс),
+ * Общая вкладка «Мне нравится»: лайки всех подключённых сервисов (Яндекс + «Мои аудиозаписи» VK,
+ * одинаковые треки склеиваются),
  * своя волна с долей «нового», «давно не слушал», умные плейлисты,
  * статистика, экспорт/импорт и автоскачивание новых лайков.
  */
 export function LikesView({ yandexReady }: { yandexReady: boolean }) {
   const nav = useNav();
+  const vk = useVk();
+  const vkReady = !!vk.user;
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
   const [tab, setTab] = useState<Tab>("all");
+  const [source, setSource] = useState<Source>("all");
+
+  // Яндекс + VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
+  const merged = useMemo(() => {
+    const ya = likes.data ?? [];
+    const seen = new Set(ya.map(dupKey));
+    const vkOnly = (vk.mine ?? []).filter((t) => !seen.has(dupKey(t)));
+    return { ya, vk: vk.mine ?? [], vkOnly, glued: (vk.mine?.length ?? 0) - vkOnly.length };
+  }, [likes.data, vk.mine]);
+  const all = source === "yandex" ? merged.ya : source === "vk" ? merged.vk : [...merged.ya, ...merged.vkOnly];
+  const ready = yandexReady || vkReady;
+  const loading = (yandexReady && likes.data == null) || (vkReady && vk.mine == null);
 
   return (
     <div className="page">
       <h1 className="page-title">Мне нравится</h1>
       <div className="sources">
-        <span className={"source" + (yandexReady ? " on" : "")}>
-          <Icon name={yandexReady ? "check" : "close"} size={14} /> Яндекс Музыка
-          {!yandexReady && (
-            <button className="link" onClick={() => nav.go({ name: "home" })}>
-              войти
-            </button>
-          )}
-        </span>
-        <span className="source soon">VK Музыка — скоро</span>
+        {(
+          [
+            ["all", "Все", ready, null],
+            ["yandex", `Яндекс Музыка${yandexReady && likes.data ? ` · ${merged.ya.length}` : ""}`, yandexReady, () => nav.go({ name: "home" })],
+            ["vk", `VK Музыка${vkReady && vk.mine ? ` · ${merged.vk.length}` : ""}`, vkReady, () => nav.go({ name: "vk" })],
+          ] as const
+        ).map(([id, label, on, login]) => (
+          <span
+            key={id}
+            className={"source" + (on ? " on" : "") + (source === id ? " picked" : "")}
+            onClick={() => on && setSource(id)}
+            role="button"
+          >
+            {id !== "all" && <Icon name={on ? "check" : "close"} size={14} />} {label}
+            {!on && login && (
+              <button className="link" onClick={login}>
+                войти
+              </button>
+            )}
+          </span>
+        ))}
+        {source === "all" && merged.glued > 0 && <span className="muted small">склеено дублей: {merged.glued}</span>}
       </div>
 
-      {!yandexReady ? (
+      {!ready ? (
         <div className="empty">Подключите сервис, чтобы здесь появились ваши лайки.</div>
+      ) : likes.error && yandexReady && !likes.data ? (
+        <Async state={likes}>{() => null}</Async>
+      ) : loading && !all.length ? (
+        <Loader />
       ) : (
-        <Async state={likes}>
-          {(all) => (
+        <>
+          {(
             <>
               <WaveHero all={all} />
               <div className="tabs">
@@ -79,7 +120,7 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
               {tab === "stats" && <Stats all={all} />}
             </>
           )}
-        </Async>
+        </>
       )}
     </div>
   );
@@ -178,7 +219,9 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
         format,
         shown.map((t) => ({
           ...toSmartItem(t, !!getDownloaded(t.id)),
-          location: getDownloaded(t.id)?.file ?? `https://music.yandex.ru/track/${t.id}`,
+          location:
+            getDownloaded(t.id)?.file ??
+            (isVk(t) ? `https://vk.com/audio${t.id.slice(3)}` : `https://music.yandex.ru/track/${t.id}`),
         })),
       );
       setMsg(`Сохранено: ${shown.length} треков → ${path}`);

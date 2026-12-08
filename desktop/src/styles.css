@@ -1575,3 +1575,11 @@ input[type="range"]:hover::-webkit-slider-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* источники в «Мне нравится» — переключатели */
+.sources .source.on {
+  cursor: pointer;
+}
+.sources .source.picked {
+  outline: 2px solid var(--accent);
+}
