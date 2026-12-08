@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -15,17 +16,30 @@ android {
         applicationId = "ru.ruketsu.sonora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-alpha"
+        versionCode = 2
+        versionName = "0.2.0-alpha"
         // Rust-ядро собрано под эти ABI (mobile/build-rust.ps1).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // Постоянный ключ лежит вне репозитория: %USERPROFILE%\.sonora\keystore.properties.
+    // Без него release подписывается отладочным ключом.
+    val keyProps = File(System.getProperty("user.home"), ".sonora/keystore.properties")
+        .takeIf { it.exists() }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    signingConfigs {
+        if (keyProps != null) create("sonora") {
+            storeFile = file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            // Личная сборка: подписываем отладочным ключом, чтобы APK ставился без настройки keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("sonora") ?: signingConfigs.getByName("debug")
         }
     }
 
