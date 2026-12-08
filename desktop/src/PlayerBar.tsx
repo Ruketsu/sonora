@@ -30,6 +30,8 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
   const t = p.queue[p.index];
   const [drag, setDrag] = useState<number | null>(null);
   const pos = drag ?? p.position;
+  // Смена трека сбрасывает незавершённое перетаскивание полоски.
+  useEffect(() => setDrag(null), [p.index, p.queue[p.index]?.id]);
   const dur = p.duration || (t?.durationMs ?? 0) / 1000;
 
   // Пробел — пауза, стрелки — перемотка (если фокус не в поле ввода).

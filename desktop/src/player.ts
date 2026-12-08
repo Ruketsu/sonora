@@ -98,6 +98,8 @@ export function currentTrack(): Track | undefined {
 // ---------- события <audio> ----------
 
 audio.addEventListener("timeupdate", () => {
+  // Пока грузится следующий трек, старый не должен двигать полоску.
+  if (state.loading) return;
   set({ position: audio.currentTime });
   if (playing && audio.currentTime > playing.maxSec) playing.maxSec = audio.currentTime;
 });
@@ -135,6 +137,7 @@ async function loadIndex(i: number, autoplay = true) {
   if (!t) return;
   const my = ++loadToken;
   finishPlay();
+  audio.pause();
   set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null });
   updateMediaSession(t);
   try {
@@ -146,7 +149,7 @@ async function loadIndex(i: number, autoplay = true) {
         ? localSrc(await api.vkFile(t.vkId ?? t.id.slice(3)))
         : await api.trackUrl(t.id);
     if (my !== loadToken) return;
-    set({ offline: !!local });
+    set({ offline: !!local, position: 0 });
     audio.src = url;
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
     if (autoplay) await audio.play();
