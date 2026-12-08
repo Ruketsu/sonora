@@ -113,6 +113,12 @@ private fun AppearanceCard() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Prefs.THEMES.forEach { (id, name) -> Chip(name, ui.theme == id) { Prefs.setUi(ui.copy(theme = id)) } }
         }
+        if (Prefs.theme(ui.theme).snow) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Снегопад", modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = ui.snow, onCheckedChange = { Prefs.setUi(ui.copy(snow = it)) })
+            }
+        }
         Label("Акцент")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Prefs.ACCENTS.forEach { a -> Swatch(Color(a.color), ui.accent == a.id) { Prefs.setUi(ui.copy(accent = a.id)) } }

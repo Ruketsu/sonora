@@ -91,6 +91,11 @@ export function SettingsView() {
           })}
         </div>
         {themeDef(ui.theme).accent && <p className="muted small">В новогодней теме свои праздничные цвета — акцент не меняется.</p>}
+        {themeDef(ui.theme).snow && (
+          <label className={"switch" + (ui.snow !== false ? " on" : "")}>
+            <input type="checkbox" checked={ui.snow !== false} onChange={() => setUiPrefs({ snow: ui.snow === false })} /> Снегопад
+          </label>
+        )}
         <h3>Акцентный цвет</h3>
         <div className="swatches">
           {ACCENTS.map((a) => (

@@ -29,6 +29,8 @@ export interface UiPrefs {
   theme: ThemeId;
   accent: string;
   scale: number;
+  /** Снегопад в новогодней теме. */
+  snow: boolean;
 }
 
 export const THEMES: { id: ThemeId; name: string }[] = [
@@ -54,7 +56,7 @@ export const ACCENTS: { id: string; name: string; color: string }[] = [
 export const SCALES = [0.9, 1, 1.1, 1.25];
 
 const KEY = "ui_prefs";
-let prefs: UiPrefs = { theme: "dark", accent: "violet", scale: 1 };
+let prefs: UiPrefs = { theme: "dark", accent: "violet", scale: 1, snow: true };
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: light)");
 

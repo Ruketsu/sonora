@@ -94,7 +94,7 @@ fun SonoraTheme(content: @Composable () -> Unit) {
             Surface(color = p.bg, contentColor = p.text) {
                 androidx.compose.foundation.layout.Box {
                     content()
-                    if (def.snow) Snow()
+                    if (def.snow && ui.snow) Snow()
                 }
             }
         }

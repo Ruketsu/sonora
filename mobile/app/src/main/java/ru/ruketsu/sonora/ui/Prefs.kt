@@ -10,7 +10,7 @@ import ru.ruketsu.sonora.data.Ym
 
 /** Оформление: тема (dark|light|oled|system), акцент, масштаб. Те же ключи, что на ПК. */
 @Serializable
-data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f)
+data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f, val snow: Boolean = true)
 
 @Serializable
 data class CatPrefs(val style: String = "sit", val color: String = "violet")

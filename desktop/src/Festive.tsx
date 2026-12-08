@@ -4,7 +4,7 @@ import { themeDef, useUiPrefs } from "./theme";
 /** Снегопад поверх окна (не мешает кликам). Только в теме со снегом и без «уменьшения движения». */
 export function Snow() {
   const ui = useUiPrefs();
-  const on = !!themeDef(ui.theme).snow;
+  const on = !!themeDef(ui.theme).snow && ui.snow !== false;
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
