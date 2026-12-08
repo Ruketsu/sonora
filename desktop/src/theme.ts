@@ -21,7 +21,7 @@ export interface ThemeDef {
   /** Тема со своим акцентом (новогодняя) — выбор акцента в ней не действует. */
   accent?: string;
   /** Анимация темы: снег, лепестки, листья, светлячки. */
-  fx?: "snow" | "petals" | "leaves" | "fireflies";
+  fx?: "snow" | "petals" | "leaves" | "fireflies" | "rain";
 }
 export const THEME_DEFS = themes as ThemeDef[];
 

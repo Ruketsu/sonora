@@ -13,5 +13,6 @@
   {"id": "summer", "name": "Лето", "light": false, "bg": "#17120d", "bg2": "#211911", "bg3": "#2c2117", "line": "#3b2c1f", "text": "#fff3e6", "muted": "#c4a68c", "accent": "#ffb03a", "accent2": "#4fd1c5", "fx": "fireflies"},
   {"id": "autumn", "name": "Осень", "light": false, "bg": "#1a120c", "bg2": "#23180f", "bg3": "#2e2014", "line": "#3e2b1b", "text": "#f6eadf", "muted": "#b49a82", "accent": "#e0782f", "accent2": "#d9a441", "fx": "leaves"},
   {"id": "winter", "name": "Зима", "light": false, "bg": "#0d1622", "bg2": "#132034", "bg3": "#1a2b44", "line": "#253a59", "text": "#eaf3ff", "muted": "#8fa6c4", "accent": "#7cc4ff", "accent2": "#b9e3ff", "fx": "snow"},
+  {"id": "rain", "name": "Дождь", "light": false, "bg": "#0e1318", "bg2": "#141b22", "bg3": "#1c252e", "line": "#27323d", "text": "#e3eaf0", "muted": "#8796a5", "accent": "#5fa8d3", "accent2": "#9fc7dd", "fx": "rain"},
   {"id": "newyear", "name": "Новогодняя", "light": false, "bg": "#0c1a12", "bg2": "#11241a", "bg3": "#183223", "line": "#22432f", "text": "#f3f8f1", "muted": "#a3bba9", "accent": "#e23a45", "accent2": "#f2c14e", "fx": "snow"}
 ]

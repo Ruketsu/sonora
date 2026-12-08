@@ -99,7 +99,7 @@ export function SettingsView() {
                 >
                   <i style={{ background: d?.accent ?? "var(--accent)" }} />
                   <i style={{ background: d?.accent2 ?? "#3fd0c9" }} />
-                  {d?.fx && <b>{{ snow: "❄", petals: "🌸", leaves: "🍂", fireflies: "✨" }[d.fx]}</b>}
+                  {d?.fx && <b>{{ snow: "❄", petals: "🌸", leaves: "🍂", fireflies: "✨", rain: "🌧" }[d.fx]}</b>}
                 </span>
                 {t.name}
               </button>

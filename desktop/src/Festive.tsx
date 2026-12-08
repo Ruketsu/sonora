@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { themeDef, useUiPrefs } from "./theme";
 
-type Fx = "snow" | "petals" | "leaves" | "fireflies";
+type Fx = "snow" | "petals" | "leaves" | "fireflies" | "rain";
 
 const LEAF_COLORS = ["#e0782f", "#d9a441", "#c2452d", "#a8612a"];
 
@@ -35,12 +35,12 @@ export function Snow() {
     };
     resize();
     window.addEventListener("resize", resize);
-    const count = fx === "fireflies" ? 28 : fx === "snow" ? 90 : 40;
+    const count = fx === "fireflies" ? 28 : fx === "snow" ? 90 : fx === "rain" ? 110 : 40;
     const make = (fresh: boolean): P => ({
       x: Math.random() * w,
       y: fresh ? -10 : Math.random() * h,
       r: fx === "snow" ? 0.8 + Math.random() * 2.2 : fx === "fireflies" ? 1.2 + Math.random() * 1.6 : 4 + Math.random() * 4,
-      v: fx === "fireflies" ? 0.1 + Math.random() * 0.2 : fx === "snow" ? 0.3 + Math.random() * 0.9 : 0.4 + Math.random() * 0.7,
+      v: fx === "rain" ? 7 + Math.random() * 5 : fx === "fireflies" ? 0.1 + Math.random() * 0.2 : fx === "snow" ? 0.3 + Math.random() * 0.9 : 0.4 + Math.random() * 0.7,
       phase: Math.random() * Math.PI * 2,
       rot: Math.random() * Math.PI * 2,
       spin: (Math.random() - 0.5) * 0.04,
@@ -71,6 +71,20 @@ export function Snow() {
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
           ctx.shadowBlur = 0;
+          continue;
+        }
+        if (fx === "rain") {
+          // капли идут косо; длина штриха зависит от скорости
+          p.y += p.v * dt;
+          p.x -= p.v * 0.18 * dt;
+          if (p.y > h + 20) ps[i] = { ...make(true), x: Math.random() * (w + 200) };
+          ctx.globalAlpha = 0.22 + (p.v - 7) / 25;
+          ctx.strokeStyle = "#a9c7dd";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + p.v * 0.18 * 2.2, p.y - p.v * 2.2);
+          ctx.stroke();
           continue;
         }
         p.y += p.v * dt;

@@ -112,7 +112,7 @@ private fun SeasonFx(fx: String) {
     fun make(top: Boolean) = Pt(
         rnd(), if (top) -0.02f else rnd(),
         when (fx) { "snow" -> 1.5f + rnd() * 3.5f; "fireflies" -> 2f + rnd() * 2f; else -> 6f + rnd() * 6f },
-        when (fx) { "fireflies" -> 0.0002f + rnd() * 0.0003f; "snow" -> 0.0006f + rnd() * 0.0012f; else -> 0.0008f + rnd() * 0.001f },
+        when (fx) { "rain" -> 0.012f + rnd() * 0.008f; "fireflies" -> 0.0002f + rnd() * 0.0003f; "snow" -> 0.0006f + rnd() * 0.0012f; else -> 0.0008f + rnd() * 0.001f },
         rnd() * 6.28f, rnd() * 6.28f, (rnd() - 0.5f) * 0.05f,
         when (fx) {
             "leaves" -> leafColors[(rnd() * leafColors.size).toInt().coerceAtMost(leafColors.size - 1)]
@@ -121,7 +121,7 @@ private fun SeasonFx(fx: String) {
             else -> Color.White
         },
     )
-    val pts = androidx.compose.runtime.remember(fx) { MutableList(if (fx == "snow") 70 else if (fx == "fireflies") 24 else 34) { make(false) } }
+    val pts = androidx.compose.runtime.remember(fx) { MutableList(when (fx) { "snow" -> 70; "rain" -> 80; "fireflies" -> 24; else -> 34 }) { make(false) } }
     var tick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     androidx.compose.runtime.LaunchedEffect(fx) {
         var last = 0L
@@ -137,6 +137,10 @@ private fun SeasonFx(fx: String) {
                         p.y -= p.v * dt
                         p.x += kotlin.math.sin(p.phase * 1.3f) * 0.0008f * dt
                         if (p.y < -0.02f) pts[i] = make(false).also { it.y = 1.02f }
+                    } else if (fx == "rain") {
+                        p.y += p.v * dt
+                        p.x -= p.v * 0.18f * dt
+                        if (p.y > 1.05f) pts[i] = make(true).also { it.x = rnd() * 1.2f }
                     } else {
                         p.y += p.v * dt
                         p.x += kotlin.math.sin(p.phase) * (if (fx == "snow") 0.0006f else 0.0012f) * dt
@@ -153,6 +157,15 @@ private fun SeasonFx(fx: String) {
             val c = androidx.compose.ui.geometry.Offset(p.x * size.width, p.y * size.height)
             when (fx) {
                 "snow" -> drawCircle(Color.White.copy(alpha = 0.35f + p.r / 10f), p.r, c)
+                "rain" -> {
+                    val len = p.v * size.height * 2.2f
+                    drawLine(
+                        Color(0xFFA9C7DD).copy(alpha = 0.25f + (p.v - 0.012f) * 15f),
+                        c,
+                        androidx.compose.ui.geometry.Offset(c.x + len * 0.18f, c.y - len),
+                        strokeWidth = 2.5f,
+                    )
+                }
                 "fireflies" -> {
                     val glow = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(p.phase * 2f))
                     drawCircle(p.color.copy(alpha = glow * 0.25f), p.r * 4f, c)
