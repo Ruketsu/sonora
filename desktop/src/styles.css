@@ -1821,3 +1821,7 @@ input[type="range"]:hover::-webkit-slider-thumb {
 .ok-text {
   color: var(--accent2);
 }
+
+.station-search {
+  max-width: 260px;
+}

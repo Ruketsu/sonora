@@ -258,6 +258,8 @@ export interface StationInfo {
   name: string;
   iconUri?: string | null;
   color?: string | null;
+  /** genre, mood, activity, epoch, micro-genre, … */
+  kind?: string | null;
 }
 
 export interface AccountStatus {
@@ -317,6 +319,7 @@ export const api = {
   newPlaylists: () => invoke<Playlist[]>("new_playlists"),
 
   stations: () => invoke<StationInfo[]>("stations"),
+  stationsAll: () => invoke<StationInfo[]>("stations_all"),
   stationTracks: (station: string, queue: string | null) =>
     invoke<StationTracks>("station_tracks", { station, queue }),
   stationFeedback: (

@@ -260,6 +260,9 @@ impl YmClient {
     pub async fn stations(&self) -> R {
         js(self.inner.stations().await)
     }
+    pub async fn stations_all(&self) -> R {
+        js(self.inner.stations_all().await)
+    }
     pub async fn station_tracks(&self, station: String, queue: Option<String>) -> R {
         js(self.inner.station_tracks(&station, queue.as_deref()).await)
     }

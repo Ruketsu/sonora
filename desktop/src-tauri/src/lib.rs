@@ -305,6 +305,11 @@ async fn stations(st: State<'_, AppState>) -> R<Vec<StationInfo>> {
 }
 
 #[tauri::command]
+async fn stations_all(st: State<'_, AppState>) -> R<Vec<StationInfo>> {
+    st.client.stations_all().await
+}
+
+#[tauri::command]
 async fn station_tracks(st: State<'_, AppState>, station: String, queue: Option<String>) -> R<StationTracks> {
     st.client.station_tracks(&station, queue.as_deref()).await
 }
@@ -445,6 +450,7 @@ pub fn run() {
             new_releases,
             new_playlists,
             stations,
+            stations_all,
             station_tracks,
             station_feedback,
             track_url,

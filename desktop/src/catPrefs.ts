@@ -16,6 +16,8 @@ export const CATS = cats as unknown as {
     head?: [number, number];
     /** Пиксели эмоций поверх глаз. */
     faces?: Record<string, [number, number, string][]>;
+    /** Группа в выборе стиля: Котики, Другие звери, Секретные. */
+    group?: string;
     /** Открывается секретным кодом. */
     locked?: boolean;
     /** Свои цвета — выбор цвета на него не действует. */

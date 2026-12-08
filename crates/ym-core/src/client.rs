@@ -428,23 +428,16 @@ impl Client {
 
     // ---------- Моя волна / радио ----------
 
+    /// Персональная подборка станций (около десятка).
     pub async fn stations(&self) -> Result<Vec<StationInfo>> {
         let v: Value = self.get("/rotor/stations/dashboard", &[]).await?;
-        Ok(v.get("stations")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|s| {
-                let st = s.get("station")?;
-                let id = st.get("id")?;
-                Some(StationInfo {
-                    id: format!("{}:{}", id.get("type")?.as_str()?, id.get("tag")?.as_str()?),
-                    name: st.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    icon_uri: st.pointer("/icon/imageUrl").and_then(Value::as_str).map(str::to_owned),
-                    color: st.pointer("/icon/backgroundColor").and_then(Value::as_str).map(str::to_owned),
-                })
-            })
-            .collect())
+        Ok(parse_stations(v.get("stations")))
+    }
+
+    /// Все станции Яндекса: жанры, настроения, занятия, эпохи и т. д.
+    pub async fn stations_all(&self) -> Result<Vec<StationInfo>> {
+        let v: Value = self.get("/rotor/stations/list", &[("language", "ru".to_string())]).await?;
+        Ok(parse_stations(Some(&v)))
     }
 
     /// Следующая порция треков станции. `queue` — id последнего трека, чтобы не было повторов.
@@ -588,4 +581,23 @@ mod tests {
         assert_eq!(xml_tag(xml, "host"), Some("s1.storage.yandex.net"));
         assert_eq!(xml_tag(xml, "s"), Some("abcd"));
     }
+}
+
+fn parse_stations(list: Option<&Value>) -> Vec<StationInfo> {
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let st = s.get("station")?;
+            let id = st.get("id")?;
+            let kind = id.get("type")?.as_str()?;
+            Some(StationInfo {
+                id: format!("{}:{}", kind, id.get("tag")?.as_str()?),
+                name: st.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                icon_uri: st.pointer("/icon/imageUrl").and_then(Value::as_str).map(str::to_owned),
+                color: st.pointer("/icon/backgroundColor").and_then(Value::as_str).map(str::to_owned),
+                kind: Some(kind.to_owned()),
+            })
+        })
+        .collect()
 }

@@ -143,18 +143,22 @@ private fun CatCard() {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp, pick = true) }
         Text("Нажмите на питомца, чтобы выбрать эмоцию и шапку", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Label("Стиль")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            data.styles.filter { Prefs.styleAvailable(it.id, cat) }.forEach { s ->
-                val on = cat.style == s.id
-                Column(
-                    Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (on) Accent.copy(alpha = 0.22f) else Bg3)
-                        .clickable { Prefs.setCat(cat.copy(style = s.id)) }
-                        .padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    PixelCat(56.dp, style = s.id)
-                    Text(s.name, fontSize = 12.sp, color = if (on) Accent else Muted, maxLines = 1)
+        data.styles.filter { Prefs.styleAvailable(it.id, cat) }.groupBy { it.group }.forEach { (group, list) ->
+            if (group.isNotEmpty()) Text(group, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                list.forEach { s ->
+                    val on = cat.style == s.id
+                    Column(
+                        Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (on) Accent.copy(alpha = 0.22f) else Bg3)
+                            .clickable { Prefs.setCat(cat.copy(style = s.id)) }
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // В выборе стиля — без эмоций и шапок: они только у выбранного питомца.
+                        PixelCat(56.dp, style = s.id, emotion = "normal", hat = "none")
+                        Text(s.name, fontSize = 12.sp, color = if (on) Accent else Muted, maxLines = 1)
+                    }
                 }
             }
         }

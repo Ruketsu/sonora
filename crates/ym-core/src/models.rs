@@ -175,6 +175,9 @@ pub struct StationInfo {
     pub name: String,
     pub icon_uri: Option<String>,
     pub color: Option<String>,
+    /// Категория: genre, mood, activity, epoch, local, …
+    #[serde(default)]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

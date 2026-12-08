@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.data.StationInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -154,22 +155,7 @@ fun HomeScreen() {
                 }
             }
         }
-        stations.data?.filter { it.id != "user:onyourwave" }?.takeIf { it.isNotEmpty() }?.let { list ->
-            item {
-                SectionTitle("Станции")
-                LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list) { s ->
-                        FilterChip(
-                            selected = wave?.station == s.id,
-                            onClick = { PlayerHub.startWave(s.id, s.name) },
-                            label = { Text(s.name) },
-                            leadingIcon = { CoverImage(coverUrl(s.iconUri, 50), 24.dp, CircleShape) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
-                        )
-                    }
-                }
-            }
-        }
+        item { StationsBlock(stations.data.orEmpty()) }
         item {
             SectionTitle("Собрано для вас")
             LoadBox(personal) { CardRow(it) { p -> PlaylistCard(p) } }
@@ -337,3 +323,71 @@ private fun MyPlaylists() {
     }
 }
 
+
+/** Вкладки станций: какие типы Яндекса в них попадают. */
+private val STATION_TABS = listOf(
+    "Для вас" to listOf("personal"),
+    "Настроение" to listOf("mood", "mix-by-mood"),
+    "Занятия" to listOf("activity", "tempo", "mix-by-activity", "mix-by-tempo"),
+    "Жанры" to listOf("genre", "mix-by-genre"),
+    "Поджанры" to listOf("micro-genre", "mix-by-micro-genre"),
+    "Эпохи" to listOf("epoch"),
+    "Языки" to listOf("local-language"),
+    "Подборки" to listOf("editorial", "author"),
+)
+
+/** Все станции Яндекса (~700): вкладки по категориям и поиск. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun StationsBlock(forYou: List<StationInfo>) {
+    val wave by PlayerHub.wave.collectAsState()
+    val all = rememberLoad { Ym.stationsAll() }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var q by rememberSaveable { mutableStateOf("") }
+    val f = q.trim().lowercase()
+    val kinds = STATION_TABS[tab].second
+    val fromAll = all.data.orEmpty().filter { it.kind in kinds }
+    val list = when {
+        f.isNotEmpty() -> all.data.orEmpty().filter { it.name.lowercase().contains(f) }
+        tab == 0 -> forYou.filter { it.id != "user:onyourwave" } + fromAll
+        else -> fromAll
+    }.distinctBy { it.id }
+
+    SectionTitle("Станции")
+    OutlinedTextField(
+        value = q,
+        onValueChange = { q = it },
+        placeholder = { Text(if (all.data != null) "Поиск по ${all.data.size} станциям" else "Поиск станции") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    if (f.isEmpty()) {
+        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(STATION_TABS.size) { i ->
+                FilterChip(
+                    selected = tab == i,
+                    onClick = { tab = i },
+                    label = { Text(STATION_TABS[i].first) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
+                )
+            }
+        }
+    }
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Поджанров сотни — показываем первые 80, остальное через поиск.
+        list.take(80).forEach { s ->
+            FilterChip(
+                selected = wave?.station == s.id,
+                onClick = { PlayerHub.startWave(s.id, s.name) },
+                label = { Text(s.name) },
+                leadingIcon = s.iconUri?.let { { CoverImage(coverUrl(it, 50), 22.dp, CircleShape) } },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
+            )
+        }
+        if (list.isEmpty()) Text(if (all.loading) "Загружаю станции…" else "Ничего не нашлось", color = Muted)
+    }
+    if (list.size > 80) Text("и ещё ${list.size - 80} — найдите через поиск", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+}

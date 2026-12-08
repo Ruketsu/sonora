@@ -124,6 +124,7 @@ object Ym {
     // ---------- волна ----------
 
     suspend fun stations(): List<StationInfo> = call { stations() }
+    suspend fun stationsAll(): List<StationInfo> = call { stationsAll() }
     suspend fun stationTracks(station: String, queue: String?): StationTracks = call { stationTracks(station, queue) }
     suspend fun stationFeedback(station: String, batchId: String?, kind: String, trackId: String?, played: Double?) =
         withContext(Dispatchers.IO) { client.stationFeedback(station, batchId, kind, trackId, played) }

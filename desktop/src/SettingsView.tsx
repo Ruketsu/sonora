@@ -124,14 +124,22 @@ export function SettingsView() {
           <Cat size={140} pick />
         </div>
         <h3>Стиль</h3>
-        <div className="cat-grid">
-          {CATS.styles.filter((s) => styleAvailable(s.id, cat)).map((s) => (
-            <button key={s.id} className={"cat-option" + (cat.style === s.id ? " on" : "")} onClick={() => setCatPrefs({ style: s.id })}>
-              <Cat size={64} style={s.id} />
-              <span>{s.name}</span>
-            </button>
-          ))}
-        </div>
+        {[...new Set(CATS.styles.filter((s) => styleAvailable(s.id, cat)).map((s) => s.group ?? ""))].map((g) => (
+          <div key={g} className="swatch-group">
+            {g && <span className="swatch-title">{g}</span>}
+            <div className="cat-grid">
+              {CATS.styles
+                .filter((s) => styleAvailable(s.id, cat) && (s.group ?? "") === g)
+                .map((s) => (
+                  <button key={s.id} className={"cat-option" + (cat.style === s.id ? " on" : "")} onClick={() => setCatPrefs({ style: s.id })}>
+                    {/* В выборе стиля — без эмоций и шапок: они только у выбранного питомца. */}
+                    <Cat size={64} style={s.id} emotion="normal" hat="none" />
+                    <span>{s.name}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        ))}
         <h3>Цвет</h3>
         {CATS.styles.find((s) => s.id === cat.style)?.fixedColors && (
           <p className="muted small">У этого питомца свои цвета — выбор цвета на него не действует.</p>

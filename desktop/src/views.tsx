@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  StationInfo,
   Album,
   api,
   Artist,
@@ -154,26 +155,7 @@ export function HomeView() {
         </div>
       </div>
 
-      {stations.data && stations.data.length > 0 && (
-        <Section title="Станции">
-          <div className="chips">
-            {stations.data
-              .filter((s) => s.id !== "user:onyourwave")
-              .slice(0, 24)
-              .map((s) => (
-                <button
-                  key={s.id}
-                  className={"chip" + (p.wave?.station === s.id ? " on" : "")}
-                  style={s.color ? { borderColor: s.color } : undefined}
-                  onClick={() => startWave(s.id, s.name)}
-                >
-                  {s.iconUri && <img src={cover(s.iconUri, 50)} alt="" />}
-                  {s.name}
-                </button>
-              ))}
-          </div>
-        </Section>
-      )}
+      <StationsSection forYou={stations.data ?? []} />
 
       <Section title="Собрано для вас">
         <Async state={personal}>{(d) => <PlaylistGrid lists={d} />}</Async>
@@ -680,5 +662,74 @@ export function ArtistView({ id }: { id: string }) {
         )}
       </Async>
     </div>
+  );
+}
+
+// ---------- станции по категориям ----------
+
+/** Вкладки станций: какие типы Яндекса в них попадают. */
+const STATION_TABS: { id: string; name: string; kinds: string[] }[] = [
+  { id: "foryou", name: "Для вас", kinds: ["personal"] },
+  { id: "mood", name: "Настроение", kinds: ["mood", "mix-by-mood"] },
+  { id: "activity", name: "Занятия", kinds: ["activity", "tempo", "mix-by-activity", "mix-by-tempo"] },
+  { id: "genre", name: "Жанры", kinds: ["genre", "mix-by-genre"] },
+  { id: "micro", name: "Поджанры", kinds: ["micro-genre", "mix-by-micro-genre"] },
+  { id: "epoch", name: "Эпохи", kinds: ["epoch"] },
+  { id: "lang", name: "Языки", kinds: ["local-language"] },
+  { id: "more", name: "Подборки", kinds: ["editorial", "author"] },
+];
+
+function StationsSection({ forYou }: { forYou: StationInfo[] }) {
+  const p = usePlayer();
+  const all = useAsync(api.stationsAll, []);
+  const [tab, setTab] = useState("foryou");
+  const [q, setQ] = useState("");
+  const list = useMemo(() => {
+    const t = STATION_TABS.find((x) => x.id === tab)!;
+    const fromAll = (all.data ?? []).filter((s) => t.kinds.includes(s.kind ?? ""));
+    let res = tab === "foryou" ? [...forYou.filter((s) => s.id !== "user:onyourwave"), ...fromAll] : fromAll;
+    const f = q.trim().toLowerCase();
+    if (f) res = (all.data ?? []).filter((s) => s.name.toLowerCase().includes(f));
+    const seen = new Set<string>();
+    return res.filter((s) => !seen.has(s.id) && seen.add(s.id));
+  }, [all.data, forYou, tab, q]);
+  const total = all.data?.length ?? 0;
+
+  return (
+    <Section
+      title="Станции"
+      action={
+        <input
+          className="filter station-search"
+          placeholder={total ? `Поиск по ${total} станциям` : "Поиск станции"}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      }
+    >
+      {!q && (
+        <div className="tabs">
+          {STATION_TABS.map((t) => (
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="chips">
+        {list.map((s) => (
+          <button
+            key={s.id}
+            className={"chip" + (p.wave?.station === s.id ? " on" : "")}
+            style={s.color ? { borderColor: s.color } : undefined}
+            onClick={() => startWave(s.id, s.name)}
+          >
+            {s.iconUri && <img src={cover(s.iconUri, 50)} alt="" loading="lazy" />}
+            {s.name}
+          </button>
+        ))}
+        {!list.length && <div className="muted">{all.loading ? "Загружаю станции…" : "Ничего не нашлось"}</div>}
+      </div>
+    </Section>
   );
 }

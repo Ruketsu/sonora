@@ -220,6 +220,8 @@ data class StationInfo(
     val name: String = "",
     val iconUri: String? = null,
     val color: String? = null,
+    /** genre, mood, activity, epoch, micro-genre, … */
+    val kind: String? = null,
 )
 
 @Serializable
