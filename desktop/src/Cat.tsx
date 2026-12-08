@@ -30,6 +30,7 @@ export function Cat({
   const colors: Record<string, string> = { ...CATS.fixed, P: pal.P, L: pal.L, D: pal.D, O: pal.O };
   const emo = emotion ?? prefs.emotion ?? "normal";
   const face = emo !== "normal" ? s.faces?.[emo] : undefined;
+  const erased = new Set((face ?? []).filter(([, , c]) => c === "-").map(([x, y]) => `${x},${y}`));
   const hatDef = CATS.hats?.find((h) => h.id === (hat ?? prefs.hat ?? "none"));
   const hatMap = hatDef?.map ?? [];
 
@@ -44,7 +45,9 @@ export function Cat({
   const svg = (
     <svg className="pixel-cat" width={size} height={(size * h) / w} viewBox={`0 ${-off} ${w} ${h}`} shapeRendering="crispEdges" aria-hidden>
       {s.map.flatMap((row, y) =>
-        [...row].map((c, x) => (colors[c] ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={colors[c]} /> : null)),
+        [...row].map((c, x) =>
+          colors[c] && !erased.has(`${x},${y}`) ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={colors[c]} /> : null,
+        ),
       )}
       {s.eyes.length > 0 && (
         <>
@@ -53,13 +56,7 @@ export function Cat({
               <rect key={`o${x}-${y}`} x={x} y={y} width={1} height={1} fill={colors[c]} />
             ))}
           </g>
-          {face ? (
-            <g>
-              {face.map(([x, y, c], i) => (
-                <rect key={`f${i}`} x={x} y={y} width={1} height={1} fill={colors[c]} />
-              ))}
-            </g>
-          ) : (
+          {!face && (
             <g className="pixel-cat-blink">
               {s.blink.map(([x, y]) => (
                 <rect key={`c${x}-${y}`} x={x} y={y} width={1} height={1} fill={colors.E} />
@@ -67,6 +64,14 @@ export function Cat({
             </g>
           )}
         </>
+      )}
+      {/* Эмоция — и у питомцев без глаз (спящий котик). */}
+      {face && (
+        <g>
+          {face.filter(([, , c]) => colors[c]).map(([x, y, c], i) => (
+            <rect key={`f${i}`} x={x} y={y} width={1} height={1} fill={colors[c]} />
+          ))}
+        </g>
       )}
       {hatMap.flatMap((row, y) =>
         [...row].map((c, x) => (colors[c] ? <rect key={`h${x}-${y}`} x={hx + x} y={hy + y} width={1} height={1} fill={colors[c]} /> : null)),
@@ -91,7 +96,7 @@ function PetPicker({ onClose }: { onClose: () => void }) {
   const emo = prefs.emotion ?? "normal";
   const hat = prefs.hat ?? "none";
   const style = CATS.styles.find((x) => x.id === prefs.style) ?? CATS.styles[0];
-  const hasEyes = style.eyes.length > 0;
+  const moods = style.moods ?? CATS.emotions;
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal pet-picker" onClick={(e) => e.stopPropagation()}>
@@ -99,9 +104,9 @@ function PetPicker({ onClose }: { onClose: () => void }) {
           <Cat size={150} />
         </div>
         <h3>Эмоция</h3>
-        {hasEyes ? (
+        {moods.length > 1 ? (
           <div className="pet-grid">
-            {CATS.emotions.map((e) => (
+            {moods.map((e) => (
               <button key={e.id} className={"pet-opt" + (emo === e.id ? " on" : "")} onClick={() => setCatPrefs({ emotion: e.id })}>
                 <Cat size={56} emotion={e.id} hat="none" />
                 <span>{e.name}</span>
@@ -109,7 +114,7 @@ function PetPicker({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         ) : (
-          <p className="muted small">Этот питомец спит — эмоции появятся у других стилей.</p>
+          <p className="muted small">У этого питомца нет эмоций.</p>
         )}
         <h3>Шапка</h3>
         <div className="pet-grid">

@@ -38,6 +38,8 @@ data class CatStyle(
     val head: List<Int> = emptyList(),
     /** Пиксели эмоций поверх глаз: id эмоции → [[x, y, "цвет"]]. */
     val faces: Map<String, List<List<kotlinx.serialization.json.JsonPrimitive>>> = emptyMap(),
+    /** Свои эмоции питомца; "-" в пикселях эмоции стирает пиксель. */
+    val moods: List<CatOption> = emptyList(),
     /** Группа в выборе стиля: Котики, Другие звери, Секретные. */
     val group: String = "",
     /** Открывается секретным кодом. */

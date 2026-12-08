@@ -16,6 +16,8 @@ export const CATS = cats as unknown as {
     head?: [number, number];
     /** Пиксели эмоций поверх глаз. */
     faces?: Record<string, [number, number, string][]>;
+    /** Свои эмоции питомца (id и название); "-" в пикселях эмоции стирает пиксель. */
+    moods?: { id: string; name: string }[];
     /** Группа в выборе стиля: Котики, Другие звери, Секретные. */
     group?: string;
     /** Открывается секретным кодом. */

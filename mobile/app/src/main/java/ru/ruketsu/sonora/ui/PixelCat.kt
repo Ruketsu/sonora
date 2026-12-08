@@ -94,15 +94,17 @@ fun PixelCat(
         val px = this.size.width / w
         val cell = Size(px + 0.5f, px + 0.5f) // +0.5 — без щелей между пикселями
         fun dot(x: Int, y: Int, c: Char) { colors[c]?.let { drawRect(it, Offset(x * px, (y + off) * px), cell) } }
-        s.map.forEachIndexed { y, row -> row.forEachIndexed { x, c -> dot(x, y, c) } }
+        val erased = face.orEmpty().filter { it[2].content == "-" }.map { it[0].content.toInt() to it[1].content.toInt() }.toSet()
+        s.map.forEachIndexed { y, row -> row.forEachIndexed { x, c -> if ((x to y) !in erased) dot(x, y, c) } }
         if (s.eyes.isNotEmpty()) {
             if (blink && face == null) {
                 s.blink.forEach { (x, y) -> dot(x, y, 'E') }
             } else {
                 s.eyes.forEach { e -> dot(e[0].content.toInt(), e[1].content.toInt(), e[2].content[0]) }
-                face?.forEach { f -> dot(f[0].content.toInt(), f[1].content.toInt(), f[2].content[0]) }
             }
         }
+        // Эмоция — и у питомцев без глаз (спящий котик).
+        face?.forEach { f -> dot(f[0].content.toInt(), f[1].content.toInt(), f[2].content[0]) }
         hatMap.forEachIndexed { y, row -> row.forEachIndexed { x, c -> dot(hx + x, hy + y, c) } }
     }
     if (picking) PetPickerDialog { picking = false }
@@ -123,11 +125,12 @@ private fun PetPickerDialog(onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(110.dp) }
                 Text("Эмоция", fontWeight = FontWeight.SemiBold)
-                if (style.eyes.isEmpty()) {
-                    Text("Этот питомец спит — эмоции есть у других стилей.", color = Muted, fontSize = 13.sp)
+                val moods = style.moods.ifEmpty { data.emotions }
+                if (moods.size <= 1) {
+                    Text("У этого питомца нет эмоций.", color = Muted, fontSize = 13.sp)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        data.emotions.forEach { e ->
+                        moods.forEach { e ->
                             PetOption(e.name, prefs.emotion == e.id, { Prefs.setCat(prefs.copy(emotion = e.id)) }) {
                                 PixelCat(44.dp, emotion = e.id, hat = "none")
                             }
