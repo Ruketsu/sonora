@@ -31,6 +31,16 @@ pub struct Totals {
     pub month: u32,
 }
 
+/// Запись истории: трек (JSON клиента), время последнего прослушивания (unix, сек) и сколько раз подряд.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItem {
+    pub key: String,
+    pub track: String,
+    pub at: i64,
+    pub count: u32,
+}
+
 /// SQLite-хранилище Sonora. Потокобезопасно (одно соединение под мьютексом —
 /// нагрузка маленькая, а так проще и надёжнее на Android).
 pub struct Store {
@@ -65,6 +75,14 @@ CREATE TABLE IF NOT EXISTS local_files (
     mtime INTEGER NOT NULL,
     size INTEGER NOT NULL,
     json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL,
+    track TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -102,6 +120,40 @@ impl Store {
             "INSERT INTO plays(key, at, played_ms, duration_ms, completed, skipped) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![key, now(), played_ms as i64, duration_ms as i64, completed, skipped],
         )?;
+        Ok(())
+    }
+
+    /// История треков для показа. Повторы подряд (репит) — одна запись со счётчиком.
+    /// `track_json` — трек в формате клиента, чтобы показать его без сети.
+    pub fn history_add(&self, key: &str, track_json: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let last: Option<(i64, String)> =
+            conn.query_row("SELECT id, key FROM history ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        match last {
+            Some((id, k)) if k == key => {
+                conn.execute("UPDATE history SET count = count + 1, at = ?1, track = ?2 WHERE id = ?3", params![now(), track_json, id])?;
+            }
+            _ => {
+                conn.execute("INSERT INTO history(key, track, at) VALUES (?1, ?2, ?3)", params![key, track_json, now()])?;
+                // Храним последние 500 записей.
+                conn.execute("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 500", [])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Последние записи истории, новые сверху.
+    pub fn history(&self, limit: u32) -> Result<Vec<HistoryItem>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare("SELECT key, track, at, count FROM history ORDER BY id DESC LIMIT ?1")?;
+        let rows = st.query_map([limit], |r| {
+            Ok(HistoryItem { key: r.get(0)?, track: r.get(1)?, at: r.get(2)?, count: r.get::<_, i64>(3)? as u32 })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn history_clear(&self) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM history", [])?;
         Ok(())
     }
 
@@ -268,6 +320,17 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_collapses_repeats() {
+        let s = Store::memory().unwrap();
+        s.history_add("a", "{}").unwrap();
+        s.history_add("a", "{}").unwrap();
+        s.history_add("b", "{}").unwrap();
+        s.history_add("a", "{}").unwrap();
+        let h = s.history(10).unwrap();
+        assert_eq!(h.iter().map(|x| (x.key.as_str(), x.count)).collect::<Vec<_>>(), vec![("a", 1), ("b", 1), ("a", 2)]);
+    }
 
     #[test]
     fn plays_and_stats() {

@@ -155,6 +155,7 @@ async function loadIndex(i: number, autoplay = true) {
     set({ offline: !!local, position: 0 });
     audio.src = url;
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
+    api.historyAdd(t.id, t).catch(() => {});
     if (autoplay) await audio.play();
     sendWave("trackStarted", t, null);
   } catch (e) {

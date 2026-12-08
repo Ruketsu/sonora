@@ -218,6 +218,7 @@ object PlayerHub {
             _current.value?.let {
                 feedback("trackStarted", it, null)
                 lastStarted = it
+                Local.historyAdd(it)
             }
             val nearEnd = player.currentMediaItemIndex >= player.mediaItemCount - 2
             if (_wave.value != null && nearEnd) extendWave()

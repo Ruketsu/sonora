@@ -250,7 +250,7 @@ fun PlayerScreen(onClose: () -> Unit) {
             when {
                 track == null -> Text("Ничего не играет", color = Muted)
                 pane == Pane.Lyrics -> LyricsPane(track.id, pos)
-                pane == Pane.Queue -> QueuePane()
+                pane == Pane.Queue -> QueueOrHistory()
                 else -> SwipeCover(track)
             }
         }
@@ -610,4 +610,55 @@ private fun SwipeCover(track: Track) {
                 alpha = 1f - (kotlin.math.abs(x.value) / width).coerceIn(0f, 0.6f)
             },
     ) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
+}
+
+/** Очередь | История (повторы подряд — одна строка с «×N»). */
+@Composable
+private fun QueueOrHistory() {
+    var tab by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            listOf("Очередь", "История").forEachIndexed { i, t ->
+                androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
+            if (tab == 0) QueuePane() else HistoryPane()
+        }
+    }
+}
+
+@Composable
+private fun HistoryPane() {
+    val current by PlayerHub.current.collectAsState()
+    var items by remember { mutableStateOf<List<Triple<Track, Long, Int>>?>(null) }
+    LaunchedEffect(current?.id) { items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ru.ruketsu.sonora.data.Local.history() } }
+    val list = items ?: return CircularProgressIndicator(color = Accent)
+    if (list.isEmpty()) return Text("Здесь появятся треки, которые вы слушали", color = Muted)
+    val day = java.text.SimpleDateFormat("d MMM", java.util.Locale("ru"))
+    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale("ru"))
+    val today = day.format(java.util.Date())
+    LazyColumn(Modifier.fillMaxSize()) {
+        itemsIndexed(list) { _, (t, at, count) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { PlayerHub.playTracks(listOf(t)) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TrackCover(t, 40.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                    Text(t.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 13.sp)
+                }
+                val d = java.util.Date(at * 1000)
+                Text(
+                    (if (count > 1) "×$count  " else "") + if (day.format(d) == today) time.format(d) else day.format(d),
+                    color = if (count > 1) Accent else Muted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        item {
+            TextButton(onClick = { ru.ruketsu.sonora.data.Local.historyClear(); items = emptyList() }) { Text("Очистить историю") }
+        }
+    }
 }

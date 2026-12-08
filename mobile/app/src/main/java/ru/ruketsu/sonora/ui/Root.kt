@@ -160,6 +160,7 @@ private fun MainScaffold() {
                             TextButton(onClick = { PlayerHub.clearError(); Downloads.clearError() }) { Text("OK", color = Color.White) }
                         }
                     }
+                    UpdateToast()
                     if (current != null) MiniPlayer { showPlayer = true }
                     NavigationBar(containerColor = Bg2) {
                         val colors = NavigationBarItemDefaults.colors(indicatorColor = Bg3, selectedIconColor = Accent, selectedTextColor = Accent)

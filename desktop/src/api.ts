@@ -355,6 +355,9 @@ export const api = {
   deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
   deleteAllDownloads: () => invoke<void>("delete_all_downloads"),
 
+  historyAdd: (key: string, track: Track) => invoke<void>("history_add", { key, track: JSON.stringify(track) }),
+  history: (limit = 200) => invoke<{ key: string; track: string; at: number; count: number }[]>("history", { limit }),
+  historyClear: () => invoke<void>("history_clear"),
   recordPlay: (key: string, playedMs: number, durationMs: number) =>
     invoke<void>("record_play", { key, playedMs: Math.round(playedMs), durationMs: Math.round(durationMs) }),
   localFolders: () => invoke<string[]>("local_folders"),

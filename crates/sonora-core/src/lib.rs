@@ -13,7 +13,7 @@ mod store;
 pub mod wave;
 
 pub use library::LocalTrack;
-pub use store::{Stats, Store};
+pub use store::{HistoryItem, Stats, Store};
 pub use wave::Candidate;
 
 #[derive(Debug, thiserror::Error)]

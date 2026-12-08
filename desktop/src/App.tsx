@@ -6,6 +6,7 @@ import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
 import { Cat } from "./Cat";
 import { Garland, Snow } from "./Festive";
+import { UpdateToast } from "./UpdateToast";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
 import { LocalView } from "./LocalView";
@@ -399,6 +400,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
 
         <PlayerBar panel={panel} setPanel={setPanel} />
         <Snow />
+        <UpdateToast />
       </div>
     </NavContext.Provider>
   );

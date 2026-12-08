@@ -63,6 +63,17 @@ impl SonoraStore {
     pub fn record_play(&self, key: String, played_ms: u64, duration_ms: u64) -> Result<(), YmError> {
         Ok(self.inner.record_play(&key, played_ms, duration_ms)?)
     }
+    /// История треков: повторы подряд склеиваются в одну запись со счётчиком.
+    pub fn history_add(&self, key: String, track_json: String) -> Result<(), YmError> {
+        Ok(self.inner.history_add(&key, &track_json)?)
+    }
+    /// JSON-массив {key, track (JSON), at, count}, новые сверху.
+    pub fn history(&self, limit: u32) -> R {
+        serde_json::to_string(&self.inner.history(limit)?).map_err(|e| YmError::Other { msg: e.to_string() })
+    }
+    pub fn history_clear(&self) -> Result<(), YmError> {
+        Ok(self.inner.history_clear()?)
+    }
 
     /// `pool_json` — массив Candidate; возвращает JSON-массив ключей.
     pub fn wave_next(&self, pool_json: String, seed: Option<String>, session_json: String, count: u32) -> R {

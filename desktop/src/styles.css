@@ -1938,3 +1938,50 @@ input[type="range"]:hover::-webkit-slider-thumb {
   font-weight: 600;
   font-size: 12px;
 }
+
+/* очередь | история */
+.q-tabs {
+  margin-bottom: 8px;
+}
+.q-when {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.q-when b {
+  color: var(--accent);
+}
+
+/* ---------- уведомление об обновлении ---------- */
+.update-toast {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--player-h) + 16px);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  animation: toast-in 0.25s ease-out;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+.update-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  animation: toast-timer 15s linear forwards;
+}
+@keyframes toast-timer {
+  to { transform: scaleX(0); }
+}

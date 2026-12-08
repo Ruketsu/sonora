@@ -45,6 +45,21 @@ pub fn record_play(st: State<'_, LocalState>, key: String, played_ms: u64, durat
 }
 
 #[tauri::command]
+pub fn history_add(st: State<'_, LocalState>, key: String, track: String) -> R<()> {
+    st.store.history_add(&key, &track).map_err(e)
+}
+
+#[tauri::command]
+pub fn history(st: State<'_, LocalState>, limit: u32) -> R<Vec<sonora_core::HistoryItem>> {
+    st.store.history(limit).map_err(e)
+}
+
+#[tauri::command]
+pub fn history_clear(st: State<'_, LocalState>) -> R<()> {
+    st.store.history_clear().map_err(e)
+}
+
+#[tauri::command]
 pub fn local_folders(st: State<'_, LocalState>) -> Vec<String> {
     folders(&st.store)
 }

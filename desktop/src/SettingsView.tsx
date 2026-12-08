@@ -4,6 +4,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { api, errText } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
+import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
 import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
 import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
@@ -27,6 +28,10 @@ export function SettingsView() {
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
     isAutoDownload().then(setAuto);
+    // Пришли из уведомления «Обновить» — сразу ставим.
+    const u = takePendingInstall();
+    if (u) void install(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const toggleAuto = async () => {

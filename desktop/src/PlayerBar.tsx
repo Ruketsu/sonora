@@ -10,6 +10,7 @@ import {
   dislikeCurrent,
   next,
   playAt,
+  playTracks,
   prev,
   removeFromQueue,
   seek,
@@ -290,12 +291,70 @@ function SleepButton() {
 export function QueuePanel() {
   const p = usePlayer();
   const ref = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<"queue" | "history">("queue");
   useEffect(() => {
-    ref.current?.querySelector(".q-item.active")?.scrollIntoView({ block: "center" });
-  }, [p.index]);
+    if (tab === "queue") ref.current?.querySelector(".q-item.active")?.scrollIntoView({ block: "center" });
+  }, [p.index, tab]);
   return (
     <div className="side-panel" ref={ref}>
-      <h3>Очередь{p.wave ? ` · ${p.wave.title}` : ""}</h3>
+      <div className="tabs q-tabs">
+        <button className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>
+          Очередь
+        </button>
+        <button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>
+          История
+        </button>
+      </div>
+      {tab === "history" ? <HistoryList /> : <QueueList />}
+    </div>
+  );
+}
+
+/** История прослушиваний: повторы подряд — одна строка со счётчиком. */
+function HistoryList() {
+  const p = usePlayer();
+  const [items, setItems] = useState<{ t: Track; at: number; count: number }[] | null>(null);
+  const cur = p.queue[p.index]?.id;
+  useEffect(() => {
+    api
+      .history(200)
+      .then((list) => setItems(list.flatMap((h) => { try { return [{ t: JSON.parse(h.track) as Track, at: h.at, count: h.count }]; } catch { return []; } })))
+      .catch(() => setItems([]));
+  }, [cur]);
+  if (!items) return <Loader />;
+  if (!items.length) return <div className="empty">Здесь появятся треки, которые вы слушали</div>;
+  const when = (at: number) => {
+    const d = new Date(at * 1000);
+    const today = new Date().toDateString() === d.toDateString();
+    return today ? d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("ru", { day: "numeric", month: "short" });
+  };
+  return (
+    <>
+      {items.map(({ t, at, count }, i) => (
+        <div key={t.id + ":" + i} className="q-item" onDoubleClick={() => playTracks([t], 0)}>
+          <img src={coverOf(t, 50)} alt="" />
+          <div className="q-meta" onClick={() => playTracks([t], 0)}>
+            <div className="q-title">{t.title}</div>
+            <div className="q-artist">{artistNames(t.artists)}</div>
+          </div>
+          <span className="q-when">
+            {count > 1 && <b>×{count} </b>}
+            {when(at)}
+          </span>
+        </div>
+      ))}
+      <button className="link small" onClick={() => api.historyClear().then(() => setItems([]))}>
+        Очистить историю
+      </button>
+    </>
+  );
+}
+
+function QueueList() {
+  const p = usePlayer();
+  return (
+    <>
+      {p.wave && <div className="muted small">{p.wave.title}</div>}
       {!p.queue.length && <div className="empty">Очередь пуста</div>}
       {p.queue.map((t, i) => (
         <div
@@ -315,7 +374,7 @@ export function QueuePanel() {
           )}
         </div>
       ))}
-    </div>
+    </>
   );
 }
 

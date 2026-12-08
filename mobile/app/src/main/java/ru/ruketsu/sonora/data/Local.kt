@@ -65,6 +65,24 @@ object Local {
 
     // ---------- история и волна ----------
 
+    @kotlinx.serialization.Serializable
+    data class HistoryRow(val key: String = "", val track: String = "", val at: Long = 0, val count: Int = 1)
+
+    fun historyAdd(t: Track) {
+        scope.launch { runCatching { store.historyAdd(t.id, Ym.json.encodeToString(Track.serializer(), t)) } }
+    }
+
+    /** История: (трек, время в сек, сколько раз подряд), новые сверху. */
+    fun history(limit: Int = 200): List<Triple<Track, Long, Int>> = runCatching {
+        Ym.json.decodeFromString<List<HistoryRow>>(store.history(limit.toUInt())).mapNotNull { h ->
+            runCatching { Triple(Ym.json.decodeFromString(Track.serializer(), h.track), h.at, h.count) }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    fun historyClear() {
+        runCatching { store.historyClear() }
+    }
+
     fun recordPlay(key: String, playedMs: Long, durationMs: Long) {
         scope.launch { runCatching { store.recordPlay(key, playedMs.toULong(), durationMs.toULong()) } }
     }
