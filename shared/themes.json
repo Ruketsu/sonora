@@ -1,13 +1,13 @@
 [
-  { "id": "dark", "name": "Тёмная", "light": false, "bg": "#0f0e14", "bg2": "#16141e", "bg3": "#1f1c2a", "line": "#2a2638", "text": "#ecebf2", "muted": "#8f8ba3", "accent2": "#3fd0c9" },
-  { "id": "light", "name": "Светлая", "light": true, "bg": "#f6f5fa", "bg2": "#ffffff", "bg3": "#eceaf3", "line": "#dcd9e8", "text": "#1b1924", "muted": "#6b6780", "accent2": "#149e97" },
-  { "id": "oled", "name": "Чёрная (OLED)", "light": false, "bg": "#000000", "bg2": "#09090c", "bg3": "#141319", "line": "#222029", "text": "#ecebf2", "muted": "#8f8ba3", "accent2": "#3fd0c9" },
-  { "id": "midnight", "name": "Полночь", "light": false, "bg": "#0b1020", "bg2": "#111831", "bg3": "#18223f", "line": "#24304f", "text": "#e6ecff", "muted": "#8a96bd", "accent2": "#5cc8ff" },
-  { "id": "ocean", "name": "Океан", "light": false, "bg": "#071518", "bg2": "#0c1e22", "bg3": "#12292f", "line": "#1c3a42", "text": "#e2f5f7", "muted": "#82a9b0", "accent2": "#4fe0d0" },
-  { "id": "forest", "name": "Лес", "light": false, "bg": "#0c1410", "bg2": "#111c16", "bg3": "#18261e", "line": "#22352a", "text": "#e5f2ea", "muted": "#86a594", "accent2": "#7fd88f" },
-  { "id": "wine", "name": "Вино", "light": false, "bg": "#140b10", "bg2": "#1d1017", "bg3": "#281620", "line": "#3a2030", "text": "#f5e9ef", "muted": "#a88a99", "accent2": "#ff9ec4" },
-  { "id": "coffee", "name": "Кофе", "light": false, "bg": "#14100c", "bg2": "#1c1611", "bg3": "#261e17", "line": "#352a20", "text": "#f3ebe2", "muted": "#a5947f", "accent2": "#e0b070" },
-  { "id": "sand", "name": "Песок", "light": true, "bg": "#f7f1e6", "bg2": "#fffaf1", "bg3": "#efe5d4", "line": "#e2d5bf", "text": "#2b241a", "muted": "#7d6f5c", "accent2": "#c07a2c" },
-  { "id": "lavender", "name": "Лаванда", "light": true, "bg": "#f4f1fb", "bg2": "#ffffff", "bg3": "#e9e3f7", "line": "#d8cff0", "text": "#221b33", "muted": "#6e6589", "accent2": "#7c5cd6" },
-  { "id": "newyear", "name": "Новогодняя", "light": false, "bg": "#0a1424", "bg2": "#0f1c30", "bg3": "#15263f", "line": "#213656", "text": "#eef4ff", "muted": "#8fa3c4", "accent": "#e63946", "accent2": "#f2c14e", "snow": true }
+  {"id": "dark", "name": "Тёмная", "light": false, "bg": "#0f0e14", "bg2": "#16141e", "bg3": "#1f1c2a", "line": "#2a2638", "text": "#ecebf2", "muted": "#8f8ba3", "accent2": "#3fd0c9"},
+  {"id": "light", "name": "Светлая", "light": true, "bg": "#f6f5fa", "bg2": "#ffffff", "bg3": "#eceaf3", "line": "#dcd9e8", "text": "#1b1924", "muted": "#6b6780", "accent2": "#149e97"},
+  {"id": "oled", "name": "Чёрная (OLED)", "light": false, "bg": "#000000", "bg2": "#09090c", "bg3": "#141319", "line": "#222029", "text": "#ecebf2", "muted": "#8f8ba3", "accent2": "#3fd0c9"},
+  {"id": "midnight", "name": "Полночь", "light": false, "bg": "#0b1020", "bg2": "#111831", "bg3": "#18223f", "line": "#24304f", "text": "#e6ecff", "muted": "#8a96bd", "accent2": "#5cc8ff"},
+  {"id": "ocean", "name": "Океан", "light": false, "bg": "#071518", "bg2": "#0c1e22", "bg3": "#12292f", "line": "#1c3a42", "text": "#e2f5f7", "muted": "#82a9b0", "accent2": "#4fe0d0"},
+  {"id": "forest", "name": "Лес", "light": false, "bg": "#0c1410", "bg2": "#111c16", "bg3": "#18261e", "line": "#22352a", "text": "#e5f2ea", "muted": "#86a594", "accent2": "#7fd88f"},
+  {"id": "wine", "name": "Вино", "light": false, "bg": "#140b10", "bg2": "#1d1017", "bg3": "#281620", "line": "#3a2030", "text": "#f5e9ef", "muted": "#a88a99", "accent2": "#ff9ec4"},
+  {"id": "coffee", "name": "Кофе", "light": false, "bg": "#14100c", "bg2": "#1c1611", "bg3": "#261e17", "line": "#352a20", "text": "#f3ebe2", "muted": "#a5947f", "accent2": "#e0b070"},
+  {"id": "sand", "name": "Песок", "light": true, "bg": "#f7f1e6", "bg2": "#fffaf1", "bg3": "#efe5d4", "line": "#e2d5bf", "text": "#2b241a", "muted": "#7d6f5c", "accent2": "#c07a2c"},
+  {"id": "lavender", "name": "Лаванда", "light": true, "bg": "#f4f1fb", "bg2": "#ffffff", "bg3": "#e9e3f7", "line": "#d8cff0", "text": "#221b33", "muted": "#6e6589", "accent2": "#7c5cd6"},
+  {"id": "newyear", "name": "Новогодняя", "light": false, "bg": "#0c1a12", "bg2": "#11241a", "bg3": "#183223", "line": "#22432f", "text": "#f3f8f1", "muted": "#a3bba9", "accent": "#e23a45", "accent2": "#f2c14e", "snow": true}
 ]

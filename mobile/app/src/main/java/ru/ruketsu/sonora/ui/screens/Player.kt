@@ -1,5 +1,17 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
+
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.TextStyle
@@ -104,7 +116,29 @@ fun MiniPlayer(onOpen: () -> Unit) {
     val pos by PlayerHub.position.collectAsState()
     val dur by PlayerHub.duration.collectAsState()
     val track = t ?: return
-    Column(Modifier.background(Bg2).clickable(onClick = onOpen)) {
+    val scope = rememberCoroutineScope()
+    val shift = remember { Animatable(0f) }
+    val lift = remember { Animatable(0f) }
+    val hDrag = rememberDraggableState { d -> scope.launch { shift.snapTo(shift.value + d) } }
+    val vDrag = rememberDraggableState { d -> scope.launch { lift.snapTo((lift.value + d).coerceIn(-200f, 0f)) } }
+    Column(
+        Modifier
+            .background(Bg2)
+            .draggable(vDrag, Orientation.Vertical, onDragStopped = { v ->
+                if (lift.value < -60f || v < -1200f) onOpen()
+                lift.animateTo(0f, spring())
+            })
+            .draggable(hDrag, Orientation.Horizontal, onDragStopped = { v ->
+                val w = 300f
+                when {
+                    shift.value < -w / 2 || v < -1500f -> { shift.animateTo(-900f, tween(140)); PlayerHub.next(); shift.snapTo(900f); shift.animateTo(0f, tween(180)) }
+                    shift.value > w / 2 || v > 1500f -> { shift.animateTo(900f, tween(140)); PlayerHub.prev(); shift.snapTo(-900f); shift.animateTo(0f, tween(180)) }
+                    else -> shift.animateTo(0f, spring())
+                }
+            })
+            .graphicsLayer { translationY = lift.value / 3 }
+            .clickable(onClick = onOpen),
+    ) {
         LinearProgressIndicator(
             progress = { if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -112,7 +146,13 @@ fun MiniPlayer(onOpen: () -> Unit) {
             trackColor = Color.Transparent,
             drawStopIndicator = {},
         )
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).graphicsLayer {
+                translationX = shift.value
+                alpha = 1f - (kotlin.math.abs(shift.value) / 900f).coerceIn(0f, 0.8f)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TrackCover(track, 44.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -153,13 +193,44 @@ fun PlayerScreen(onClose: () -> Unit) {
     var karaoke by remember { mutableStateOf(false) }
 
     val track = t
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    // Смахивание вниз: плеер едет за пальцем; дальше порога или резко — закрыть, иначе пружинит назад.
+    val pull = remember { Animatable(0f) }
+    val closeAt = with(density) { 160.dp.toPx() }
+    val pullDrag = rememberDraggableState { d -> scope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } }
     if (karaoke && track != null) {
         androidx.activity.compose.BackHandler { karaoke = false }
         KaraokeScreen(track, pos, dur, playing) { karaoke = false }
         return
     }
     Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = pull.value
+                val k = (pull.value / (size.height.coerceAtLeast(1f))).coerceIn(0f, 1f)
+                scaleX = 1f - k * 0.08f
+                scaleY = 1f - k * 0.08f
+                shape = RoundedCornerShape((k * 120).dp)
+                clip = pull.value > 0f
+            }
+            .draggable(
+                pullDrag,
+                Orientation.Vertical,
+                onDragStopped = { v ->
+                    if (pull.value > closeAt || v > 2500f) {
+                        pull.animateTo(pull.value + 2000f, tween(180))
+                        onClose()
+                    } else {
+                        pull.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
+                    }
+                },
+            )
+            .background(Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Свернуть") }
@@ -180,7 +251,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                 track == null -> Text("Ничего не играет", color = Muted)
                 pane == Pane.Lyrics -> LyricsPane(track.id, pos)
                 pane == Pane.Queue -> QueuePane()
-                else -> Box(Modifier.fillMaxWidth().aspectRatio(1f)) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
+                else -> SwipeCover(track)
             }
         }
 
@@ -512,4 +583,31 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long, dur: Long) {
             }
         }
     }
+}
+
+/** Обложка, которую можно смахнуть: влево — следующий трек, вправо — предыдущий. */
+@Composable
+private fun SwipeCover(track: Track) {
+    val scope = rememberCoroutineScope()
+    val x = remember { Animatable(0f) }
+    var width by remember { mutableFloatStateOf(1f) }
+    val drag = rememberDraggableState { d -> scope.launch { x.snapTo(x.value + d) } }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            .draggable(drag, Orientation.Horizontal, onDragStopped = { v ->
+                when {
+                    x.value < -width / 4 || v < -1800f -> { x.animateTo(-width * 1.2f, tween(160)); PlayerHub.next(); x.snapTo(width * 1.2f); x.animateTo(0f, tween(220)) }
+                    x.value > width / 4 || v > 1800f -> { x.animateTo(width * 1.2f, tween(160)); PlayerHub.prev(); x.snapTo(-width * 1.2f); x.animateTo(0f, tween(220)) }
+                    else -> x.animateTo(0f, spring(dampingRatio = 0.6f))
+                }
+            })
+            .graphicsLayer {
+                translationX = x.value
+                rotationZ = x.value / width * 8f
+                alpha = 1f - (kotlin.math.abs(x.value) / width).coerceIn(0f, 0.6f)
+            },
+    ) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
 }
