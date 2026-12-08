@@ -1,5 +1,8 @@
 package ru.ruketsu.sonora.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.setValue
+
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -31,13 +34,15 @@ data class Palette(
     val light: Boolean,
 )
 
-private fun palette(theme: String, accent: Color): Palette = when (theme) {
-    "light" -> Palette(Color(0xFFF6F5FA), Color(0xFFFFFFFF), Color(0xFFECEAF3), Color(0xFF1B1924), Color(0xFF6B6780), accent, Color(0xFF149E97), true)
-    "oled" -> Palette(Color(0xFF000000), Color(0xFF09090C), Color(0xFF141319), Color(0xFFECEBF2), Color(0xFF8F8BA3), accent, Color(0xFF3FD0C9), false)
-    else -> Palette(Color(0xFF0F0E14), Color(0xFF16141E), Color(0xFF1F1C2A), Color(0xFFECEBF2), Color(0xFF8F8BA3), accent, Color(0xFF3FD0C9), false)
-}
+private fun hex(s: String) = Color(android.graphics.Color.parseColor(s))
 
-val LocalPalette = staticCompositionLocalOf { palette("dark", Color(0xFF8B6CFF)) }
+/** Палитра из shared/themes.json; у новогодней темы свой акцент. */
+private fun palette(t: ThemeDef, accent: Color): Palette =
+    Palette(hex(t.bg), hex(t.bg2), hex(t.bg3), hex(t.text), hex(t.muted), t.accent?.let(::hex) ?: accent, hex(t.accent2), t.light)
+
+val LocalPalette = staticCompositionLocalOf {
+    Palette(Color(0xFF0F0E14), Color(0xFF16141E), Color(0xFF1F1C2A), Color(0xFFECEBF2), Color(0xFF8F8BA3), Color(0xFF8B6CFF), Color(0xFF3FD0C9), false)
+}
 
 val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
 val Accent2: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent2
@@ -53,7 +58,8 @@ fun SonoraTheme(content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
     val theme = if (ui.theme == "system") (if (systemDark) "dark" else "light") else ui.theme
     val accent = Color(Prefs.ACCENTS.firstOrNull { it.id == ui.accent }?.color ?: 0xFF8B6CFF)
-    val p = palette(theme, accent)
+    val def = Prefs.theme(theme)
+    val p = palette(def, accent)
 
     val scheme = if (p.light) {
         lightColorScheme(
@@ -85,7 +91,44 @@ fun SonoraTheme(content: @Composable () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalPalette provides p, LocalDensity provides Density(d.density * ui.scale, d.fontScale)) {
         MaterialTheme(colorScheme = scheme) {
-            Surface(color = p.bg, contentColor = p.text, content = content)
+            Surface(color = p.bg, contentColor = p.text) {
+                androidx.compose.foundation.layout.Box {
+                    content()
+                    if (def.snow) Snow()
+                }
+            }
+        }
+    }
+}
+
+/** Снегопад поверх приложения (новогодняя тема); касания проходят насквозь. */
+@Composable
+private fun Snow() {
+    data class Flake(var x: Float, var y: Float, val r: Float, val v: Float, var phase: Float)
+    val flakes = androidx.compose.runtime.remember {
+        List(70) { Flake(Math.random().toFloat(), Math.random().toFloat(), 1.5f + Math.random().toFloat() * 3.5f, 0.0006f + Math.random().toFloat() * 0.0012f, Math.random().toFloat() * 6.28f) }
+    }
+    var tick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { now ->
+                val dt = if (last == 0L) 1f else ((now - last) / 16_000_000f).coerceAtMost(3f)
+                last = now
+                for (f in flakes) {
+                    f.y += f.v * dt
+                    f.phase += 0.01f * dt
+                    f.x += kotlin.math.sin(f.phase) * 0.0006f * dt
+                    if (f.y > 1.02f) { f.y = -0.02f; f.x = Math.random().toFloat() }
+                }
+                tick = now
+            }
+        }
+    }
+    androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+        tick // перерисовка на каждом кадре
+        for (f in flakes) {
+            drawCircle(Color.White.copy(alpha = 0.35f + f.r / 10f), radius = f.r, center = androidx.compose.ui.geometry.Offset(f.x * size.width, f.y * size.height))
         }
     }
 }

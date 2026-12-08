@@ -6,7 +6,7 @@ import { api, errText } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { Cat } from "./Cat";
 import { CATS, setCatPrefs, useCatPrefs } from "./catPrefs";
-import { ACCENTS, SCALES, setUiPrefs, THEMES, useUiPrefs } from "./theme";
+import { ACCENTS, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
   | { kind: "idle" }
@@ -67,13 +67,30 @@ export function SettingsView() {
       <section className="set-card">
         <h2>Оформление</h2>
         <h3>Тема</h3>
-        <div className="seg">
-          {THEMES.map((t) => (
-            <button key={t.id} className={ui.theme === t.id ? "on" : ""} onClick={() => setUiPrefs({ theme: t.id })}>
-              {t.name}
-            </button>
-          ))}
+        <div className="theme-grid">
+          {THEMES.map((t) => {
+            const d = t.id === "system" ? null : THEME_DEFS.find((x) => x.id === t.id)!;
+            const half = (x: string) => themeDef(x);
+            return (
+              <button key={t.id} className={"theme-tile" + (ui.theme === t.id ? " on" : "")} onClick={() => setUiPrefs({ theme: t.id })}>
+                <span
+                  className="theme-prev"
+                  style={
+                    d
+                      ? { background: `linear-gradient(135deg, ${d.bg} 50%, ${d.bg3} 50%)` }
+                      : { background: `linear-gradient(135deg, ${half("dark").bg} 50%, ${half("light").bg} 50%)` }
+                  }
+                >
+                  <i style={{ background: d?.accent ?? "var(--accent)" }} />
+                  <i style={{ background: d?.accent2 ?? "#3fd0c9" }} />
+                  {d?.snow && <b>❄</b>}
+                </span>
+                {t.name}
+              </button>
+            );
+          })}
         </div>
+        {themeDef(ui.theme).accent && <p className="muted small">В новогодней теме свои праздничные цвета — акцент не меняется.</p>}
         <h3>Акцентный цвет</h3>
         <div className="swatches">
           {ACCENTS.map((a) => (

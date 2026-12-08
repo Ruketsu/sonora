@@ -1,9 +1,29 @@
 import { useSyncExternalStore } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api";
+import themes from "../../shared/themes.json";
 
 /** Оформление: тема, акцентный цвет, масштаб интерфейса. Хранится в базе приложения. */
-export type ThemeId = "dark" | "light" | "oled" | "system";
+export type ThemeId = string;
+
+/** Палитры тем — общие с Android (shared/themes.json). */
+export interface ThemeDef {
+  id: string;
+  name: string;
+  light: boolean;
+  bg: string;
+  bg2: string;
+  bg3: string;
+  line: string;
+  text: string;
+  muted: string;
+  accent2: string;
+  /** Тема со своим акцентом (новогодняя) — выбор акцента в ней не действует. */
+  accent?: string;
+  /** Снегопад и гирлянда. */
+  snow?: boolean;
+}
+export const THEME_DEFS = themes as ThemeDef[];
 
 export interface UiPrefs {
   theme: ThemeId;
@@ -12,11 +32,14 @@ export interface UiPrefs {
 }
 
 export const THEMES: { id: ThemeId; name: string }[] = [
-  { id: "dark", name: "Тёмная" },
-  { id: "light", name: "Светлая" },
-  { id: "oled", name: "Чёрная (OLED)" },
+  ...THEME_DEFS.map((t) => ({ id: t.id, name: t.name })),
   { id: "system", name: "Как в системе" },
 ];
+
+export function themeDef(id: string): ThemeDef {
+  const real = id === "system" ? (media.matches ? "light" : "dark") : id;
+  return THEME_DEFS.find((t) => t.id === real) ?? THEME_DEFS[0];
+}
 
 export const ACCENTS: { id: string; name: string; color: string }[] = [
   { id: "violet", name: "Фиолетовый", color: "#8b6cff" },
@@ -38,10 +61,12 @@ const media = window.matchMedia("(prefers-color-scheme: light)");
 /** Применяет оформление к странице через data-атрибуты и CSS-переменные. */
 function apply() {
   const root = document.documentElement;
-  const theme = prefs.theme === "system" ? (media.matches ? "light" : "dark") : prefs.theme;
-  root.dataset.theme = theme;
+  const t = themeDef(prefs.theme);
+  root.dataset.theme = t.id;
+  for (const k of ["bg", "bg2", "bg3", "line", "text", "muted", "accent2"] as const) root.style.setProperty(`--${k}`, t[k]);
+  root.style.colorScheme = t.light ? "light" : "dark";
   const accent = ACCENTS.find((a) => a.id === prefs.accent) ?? ACCENTS[0];
-  root.style.setProperty("--accent", accent.color);
+  root.style.setProperty("--accent", t.accent ?? accent.color);
   // Зум WebView пересчитывает раскладку целиком; вне Tauri (в браузере) — CSS zoom.
   const cssZoom = () => root.style.setProperty("zoom", String(prefs.scale));
   try {

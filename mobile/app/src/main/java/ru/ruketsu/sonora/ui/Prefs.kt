@@ -34,8 +34,28 @@ data class CatsData(val fixed: Map<String, String>, val palettes: List<CatPalett
 
 data class AccentOption(val id: String, val name: String, val color: Long)
 
+/** Палитра темы — общая с ПК (shared/themes.json). */
+@Serializable
+data class ThemeDef(
+    val id: String,
+    val name: String,
+    val light: Boolean = false,
+    val bg: String,
+    val bg2: String,
+    val bg3: String,
+    val line: String,
+    val text: String,
+    val muted: String,
+    val accent2: String,
+    val accent: String? = null,
+    val snow: Boolean = false,
+)
+
 object Prefs {
-    val THEMES = listOf("dark" to "Тёмная", "light" to "Светлая", "oled" to "Чёрная (OLED)", "system" to "Как в системе")
+    lateinit var themes: List<ThemeDef>
+        private set
+    val THEMES get() = themes.map { it.id to it.name } + ("system" to "Как в системе")
+    fun theme(id: String) = themes.firstOrNull { it.id == id } ?: themes.first()
     val ACCENTS = listOf(
         AccentOption("violet", "Фиолетовый", 0xFF8B6CFF),
         AccentOption("blue", "Синий", 0xFF4F8CFF),
@@ -57,6 +77,7 @@ object Prefs {
 
     fun init(context: Context) {
         cats = Ym.json.decodeFromString(context.assets.open("cats.json").bufferedReader().use { it.readText() })
+        themes = Ym.json.decodeFromString(context.assets.open("themes.json").bufferedReader().use { it.readText() })
         Local.setting("ui_prefs")?.let { s -> runCatching { _ui.value = Ym.json.decodeFromString(s) } }
         Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = Ym.json.decodeFromString(s) } }
     }

@@ -5,6 +5,7 @@ import { Icon, Loader } from "./components";
 import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
 import { Cat } from "./Cat";
+import { Garland, Snow } from "./Festive";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
 import { LocalView } from "./LocalView";
@@ -224,6 +225,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     <NavContext.Provider value={nav}>
       <div className={"shell" + (panel && panel !== "karaoke" ? " with-panel" : "")}>
         <aside className="sidebar">
+          <Garland />
           <div className="brand">
             <Icon name="wave" size={26} /> Sonora
           </div>
@@ -378,6 +380,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
         )}
 
         <PlayerBar panel={panel} setPanel={setPanel} />
+        <Snow />
       </div>
     </NavContext.Provider>
   );

@@ -1687,3 +1687,74 @@ input[type="range"]:hover::-webkit-slider-thumb {
   text-align: center;
   padding: 40px 0;
 }
+
+/* ---------- выбор темы плитками ---------- */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  padding: 8px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}
+.theme-tile.on {
+  border-color: var(--accent);
+}
+.theme-prev {
+  position: relative;
+  height: 52px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 6px;
+}
+.theme-prev i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.theme-prev b {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: #fff;
+  font-size: 14px;
+}
+
+/* ---------- новогодняя тема ---------- */
+.snow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+}
+.garland {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6px;
+  margin: -8px 0 6px;
+  height: 14px;
+  background: radial-gradient(ellipse at 50% -40%, transparent 60%, rgba(255, 255, 255, 0.25) 62%, transparent 64%) 0 0 / 22px 14px repeat-x;
+}
+.garland span {
+  width: 8px;
+  height: 11px;
+  border-radius: 50% 50% 45% 45%;
+  box-shadow: 0 0 8px currentColor;
+  animation: bulb 1.8s ease-in-out infinite;
+}
+@keyframes bulb {
+  50% { opacity: 0.35; filter: brightness(0.7); }
+}
