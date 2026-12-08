@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>Sonora — «Нравится» без перегруза</title>
+<style>
+  :root { --bg:#0f0e14; --bg2:#16141e; --bg3:#1f1c2a; --line:#2a2638; --text:#ecebf2; --muted:#8f8ba3; --accent:#8b6cff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px; background:#09080d; color:var(--text); font:14px "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size:22px; margin:0 0 6px; } h2 { font-size:18px; margin:34px 0 6px; }
+  .note { color:var(--muted); margin:0 0 16px; max-width:1000px; line-height:1.5; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+  .card { display:flex; flex-direction:column; gap:8px; } .card p { margin:0; color:var(--muted); max-width:560px; font-size:12.5px; line-height:1.45; }
+  .badge { align-self:flex-start; padding:2px 10px; border-radius:10px; background:var(--accent); color:#fff; font-size:12px; font-weight:700; }
+  .pc { width:560px; height:360px; border-radius:12px; border:5px solid #26232f; background:var(--bg); overflow:hidden; font-size:11px; display:flex; flex-direction:column; }
+  .phone { width:250px; height:500px; border-radius:30px; border:6px solid #26232f; background:var(--bg); overflow:hidden; font-size:11px; display:flex; flex-direction:column; }
+  .pad { padding:14px; display:flex; flex-direction:column; gap:10px; flex:1; min-height:0; }
+  .title { display:flex; align-items:center; gap:8px; } .title b { font-size:20px; flex:1; }
+  .drop { padding:4px 10px; border-radius:12px; background:var(--bg3); color:var(--muted); }
+  .wave { border-radius:14px; padding:12px; background:linear-gradient(135deg,#5a45b8,#2a6f6c); display:flex; align-items:center; gap:10px; }
+  .wave .t { flex:1; } .wave .t b { display:block; font-size:13px; }
+  .play { width:34px; height:34px; border-radius:50%; background:#fff; color:#000; display:grid; place-items:center; flex:none; }
+  .gear { opacity:.8; }
+  .nov { display:flex; align-items:center; gap:6px; font-size:10px; color:rgba(255,255,255,.8); margin-top:4px; } .nov i { flex:1; height:4px; border-radius:2px; background:rgba(255,255,255,.25); position:relative; } .nov em { position:absolute; left:0; top:0; bottom:0; width:30%; background:#fff; border-radius:2px; } .nov b { color:#fff; }
+  @page { size: A4 landscape; margin: 0; } @media print { html, body { background:#09080d; -webkit-print-color-adjust: exact; print-color-adjust: exact; } body { padding:10mm 12mm; } .pg { break-inside: avoid; } .pg + .pg { break-before: page; } .row { flex-wrap: nowrap; } }
+  .bar { display:flex; align-items:center; gap:8px; }
+  .btn { padding:6px 12px; border-radius:14px; background:var(--bg3); } .btn.pri { background:var(--accent); color:#fff; }
+  .ib { width:26px; height:26px; border-radius:50%; background:var(--bg3); display:grid; place-items:center; color:var(--muted); }
+  .cards { display:flex; gap:8px; overflow:hidden; } .cards div { flex:none; width:118px; height:54px; border-radius:12px; background:var(--bg3); padding:8px; display:flex; flex-direction:column; justify-content:space-between; }
+  .cards small { color:var(--muted); }
+  .list { display:flex; flex-direction:column; gap:6px; } .list div { height:26px; border-radius:6px; background:var(--bg2); display:flex; align-items:center; gap:8px; padding:0 6px; } .list i { width:18px; height:18px; border-radius:4px; background:#7a5cff; }
+  .menu { position:relative; } .pop { position:absolute; right:0; top:30px; width:170px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:6px; display:flex; flex-direction:column; gap:2px; box-shadow:0 8px 20px rgba(0,0,0,.5); z-index:2; } .pop span { padding:5px 8px; border-radius:6px; } .pop span:hover { background:var(--bg3); }
+  .side { width:170px; background:var(--bg2); border-left:1px solid var(--line); padding:12px; display:flex; flex-direction:column; gap:8px; flex:none; }
+  .side .stat { border-radius:10px; background:var(--bg3); padding:8px; } .side .stat b { display:block; font-size:16px; }
+</style>
+</head>
+<body>
+<section class="pg"><h1>«Нравится» — как разгрузить</h1>
+<p class="note">Сейчас на одном экране: переключатели сервисов, волна с ползунком, 5 вкладок и ~10 кнопок (слушать, вперемешку, скачать, автоскачивание, фильтр, сортировка, 2 экспорта, импорт). Идея обоих вариантов — оставить на виду волну со шкалой «Знакомое ↔ Новое», «Слушать» и список, остальное спрятать.</p>
+
+<h2>A — «Подборки карточками»</h2>
+<div class="row">
+  <div class="card">
+    <div class="pc"><div class="pad">
+      <div class="title"><b>Мне нравится</b><span class="drop">Все сервисы ▾</span></div>
+      <div class="wave"><div class="t"><b>Моя волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+      <div class="cards"><div><b>Давно не слушал</b><small>42 трека</small></div><div><b>Ещё не слушал</b><small>17 треков</small></div><div><b>Умные плейлисты</b><small>3</small></div><div><b>Статистика</b><small>за месяц</small></div></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span class="btn">🔀</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⇅</span><span class="menu"><span class="ib">⋯</span><span class="pop"><span>⬇ Скачать все</span><span>⚡ Автоскачивание</span><span>📤 Экспорт…</span><span>📥 Импорт…</span></span></span></div>
+      <div class="list"><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div></div>
+    </div></div>
+    <p><b>ПК.</b> Сервисы — одним выпадающим списком. Шкала «Знакомое ↔ Новое» остаётся прямо на карточке волны. Вкладки превращаются в ряд карточек-подборок (каждая открывается отдельной страницей). Под ними одна строка: «Слушать», «Вперемешку», а поиск, сортировка и всё редкое (скачать, автоскачивание, экспорт, импорт) — за значками 🔍 ⇅ ⋯.</p>
+  </div>
+  <div class="card">
+    <div class="phone"><div class="pad">
+      <div class="title"><b>Нравится</b><span class="drop">Все ▾</span></div>
+      <div class="wave"><div class="t"><b>Волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+      <div class="cards"><div><b>Давно не слушал</b><small>42</small></div><div><b>Умные</b><small>3</small></div></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span class="btn">🔀</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⋯</span></div>
+      <div class="list"><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div></div>
+    </div></div>
+    <p><b>Телефон.</b> То же: подборки листаются вбок, всё редкое — в ⋯.</p>
+  </div>
+</div>
+
+</section>
+<section class="pg">
+<h2>B — «Список + боковая сводка» (ПК), «Список + шторка» (телефон)</h2>
+<div class="row">
+  <div class="card">
+    <div class="pc"><div style="display:flex;flex:1;min-height:0">
+      <div class="pad">
+        <div class="title"><b>Мне нравится</b><span class="drop">Все сервисы ▾</span></div>
+        <div class="wave"><div class="t"><b>Моя волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+        <div class="bar"><span class="btn pri">▶ Слушать</span><span class="btn">🔀</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⋯</span></div>
+        <div class="list"><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div></div>
+      </div>
+      <div class="side"><b>Сводка</b><div class="stat"><b>1 234</b>лайков · 3 сервиса</div><div class="stat"><b>42</b>давно не слушал →</div><div class="stat"><b>3</b>умных плейлиста →</div><div class="stat"><b>18 ч</b>прослушано за месяц →</div></div>
+    </div></div>
+    <p><b>ПК.</b> Главное — сам список, сверху одна строка кнопок. Подборки и статистика — в узкой колонке справа цифрами; нажатие открывает подробности.</p>
+  </div>
+  <div class="card">
+    <div class="phone"><div class="pad">
+      <div class="title"><b>Нравится</b><span class="drop">Все ▾</span></div>
+      <div class="wave"><div class="t"><b>Волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">☰</span></div>
+      <div class="list"><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div></div>
+    </div></div>
+    <p><b>Телефон.</b> Только список; кнопка ☰ открывает шторку снизу со сводкой, подборками и редкими действиями.</p>
+  </div>
+</div>
+</section>
+</body>
+</html>

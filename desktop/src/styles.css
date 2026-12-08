@@ -2216,3 +2216,19 @@ input[type="range"]:hover::-webkit-slider-thumb {
 .update-toast {
   bottom: 104px;
 }
+/* крестик «Сейчас играет» виден на любой обложке */
+.np-close {
+  top: 26px;
+  right: 24px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.np-close:hover {
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+}
