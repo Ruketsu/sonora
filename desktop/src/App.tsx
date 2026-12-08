@@ -11,7 +11,7 @@ import { LocalView } from "./LocalView";
 import { VkGate, VkPlaylistView, VkView } from "./VkView";
 import { useVk, vkCheck, vkLogout } from "./vk";
 import { loadLikes, stop } from "./player";
-import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
+import { Karaoke, LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
 import { AlbumView, ArtistView, ChartView, CollectionView, HomeView, PlaylistView, SearchView } from "./views";
 
 void loadDownloads();
@@ -222,7 +222,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
 
   return (
     <NavContext.Provider value={nav}>
-      <div className={"shell" + (panel ? " with-panel" : "")}>
+      <div className={"shell" + (panel && panel !== "karaoke" ? " with-panel" : "")}>
         <aside className="sidebar">
           <div className="brand">
             <Icon name="wave" size={26} /> Sonora
@@ -371,7 +371,11 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
           )}
         </main>
 
-        {panel && <aside className="right">{panel === "lyrics" ? <LyricsPanel /> : <QueuePanel />}</aside>}
+        {panel === "karaoke" ? (
+          <Karaoke onClose={() => setPanel(null)} />
+        ) : (
+          panel && <aside className="right">{panel === "lyrics" ? <LyricsPanel onFull={() => setPanel("karaoke")} /> : <QueuePanel />}</aside>
+        )}
 
         <PlayerBar panel={panel} setPanel={setPanel} />
       </div>

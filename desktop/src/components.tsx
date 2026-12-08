@@ -27,6 +27,8 @@ const PATHS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   wave: "M2 13c3 0 3-6 6-6s3 10 6 10 3-12 6-12 2 8 2 8",
   close: "M6 6l12 12M18 6 6 18",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
   check: "M5 12l5 5L20 7",

@@ -1,5 +1,14 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.Mic
+import ru.ruketsu.sonora.data.Track
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -141,8 +150,14 @@ fun PlayerScreen(onClose: () -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragPos by remember { mutableFloatStateOf(0f) }
     var sleepDialog by remember { mutableStateOf(false) }
+    var karaoke by remember { mutableStateOf(false) }
 
     val track = t
+    if (karaoke && track != null) {
+        androidx.activity.compose.BackHandler { karaoke = false }
+        KaraokeScreen(track, pos, dur, playing) { karaoke = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
     ) {
@@ -230,6 +245,7 @@ fun PlayerScreen(onClose: () -> Unit) {
 
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             PaneButton(Icons.Default.Lyrics, "Текст", pane == Pane.Lyrics) { pane = if (pane == Pane.Lyrics) Pane.Cover else Pane.Lyrics }
+            PaneButton(Icons.Default.Mic, "Караоке", false) { karaoke = true }
             PaneButton(Icons.AutoMirrored.Filled.QueueMusic, "Очередь", pane == Pane.Queue) { pane = if (pane == Pane.Queue) Pane.Cover else Pane.Queue }
         }
     }
@@ -324,18 +340,7 @@ private fun parseLrc(text: String): List<LrcLine> {
 
 @Composable
 private fun LyricsPane(trackId: String, pos: Long) {
-    var lyrics by remember(trackId) { mutableStateOf<Lyrics?>(null) }
-    var state by remember(trackId) { mutableStateOf("loading") }
-    LaunchedEffect(trackId) {
-        val local = Downloads.get(trackId)?.lyrics
-        state = try {
-            // У своих файлов («local:…») текста из сервиса нет.
-            lyrics = local ?: if (trackId.startsWith("local:")) null else Ym.lyrics(trackId)
-            if (lyrics == null) "none" else "ok"
-        } catch (e: Exception) {
-            e.text()
-        }
-    }
+    val (lyrics, state) = rememberLyrics(trackId)
     when (state) {
         "loading" -> CircularProgressIndicator(color = Accent)
         "none" -> Text("Текста нет", color = Muted)
@@ -395,5 +400,116 @@ private fun QueuePane() {
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+/** Текст трека: состояние "loading" | "none" | "ok" | текст ошибки. */
+@Composable
+private fun rememberLyrics(trackId: String): Pair<Lyrics?, String> {
+    var lyrics by remember(trackId) { mutableStateOf<Lyrics?>(null) }
+    var state by remember(trackId) { mutableStateOf("loading") }
+    LaunchedEffect(trackId) {
+        val local = Downloads.get(trackId)?.lyrics
+        state = try {
+            // У своих файлов («local:…») и треков VK текста из сервиса нет.
+            lyrics = local ?: if (trackId.startsWith("local:") || trackId.startsWith("vk:")) null else Ym.lyrics(trackId)
+            if (lyrics == null) "none" else "ok"
+        } catch (e: Exception) {
+            e.text()
+        }
+    }
+    return lyrics to state
+}
+
+// ---------- текст на весь экран (караоке) ----------
+
+/**
+ * Караоке: размытая обложка на фоне, крупные строки, текущая «заливается»
+ * по мере пения; тап по строке — перемотка, «назад» — выход.
+ */
+@Composable
+private fun KaraokeScreen(track: Track, pos: Long, dur: Long, playing: Boolean, onClose: () -> Unit) {
+    val (lyrics, state) = rememberLyrics(track.id)
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0912))) {
+        // Фон: обложка, сильно размытая (blur работает с Android 12; ниже — просто затемнена).
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f }
+                .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(60.dp) else Modifier),
+        ) { TrackCover(track, 800.dp, RoundedCornerShape(0.dp)) }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x8C08060E), Color(0xD908060E)))))
+
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                TrackCover(track, 48.dp, RoundedCornerShape(8.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(track.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artistNames, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
+                }
+                IconButton(onClick = { PlayerHub.toggle() }) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Пауза", tint = Color.White)
+                }
+                IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Закрыть", tint = Color.White) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when (state) {
+                    "loading" -> CircularProgressIndicator(color = Accent)
+                    "none" -> Text("У этого трека нет текста", color = Color.White.copy(alpha = 0.7f))
+                    "ok" -> {
+                        val l = lyrics!!
+                        if (l.synced) KaraokeLines(parseLrc(l.text), pos, dur)
+                        else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                            item { Text(l.text, color = Color.White, fontSize = 20.sp, lineHeight = 30.sp) }
+                        }
+                    }
+                    else -> Text(state, color = Danger)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KaraokeLines(lines: List<LrcLine>, pos: Long, dur: Long) {
+    val cur = lines.indexOfLast { it.ms <= pos + 300 }
+    val list = rememberLazyListState()
+    // Текущая строка держится примерно в трети экрана сверху.
+    LaunchedEffect(cur) { if (cur >= 0) list.animateScrollToItem(cur, -250) }
+    val fill = if (cur >= 0) {
+        val start = lines[cur].ms
+        val end = lines.getOrNull(cur + 1)?.ms ?: (if (dur > start) dur else start + 5000)
+        ((pos + 300 - start).toFloat() / (end - start).coerceAtLeast(500)).coerceIn(0f, 1f)
+    } else 0f
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 250.dp, bottom = 400.dp)) {
+        itemsIndexed(lines) { i, line ->
+            val text = line.text.ifBlank { "♪" }
+            val base = Modifier.fillMaxWidth().clickable { PlayerHub.seekTo(line.ms) }.padding(vertical = 8.dp)
+            if (i == cur) {
+                val dim = Color.White.copy(alpha = 0.35f)
+                Text(
+                    text,
+                    style = TextStyle(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.White,
+                            fill to Color.White,
+                            (fill + 0.001f).coerceAtMost(1f) to dim,
+                            1f to dim,
+                        ),
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 40.sp,
+                    ),
+                    modifier = base.wrapContentWidth(Alignment.Start),
+                )
+            } else {
+                Text(
+                    text,
+                    color = Color.White.copy(alpha = if (i < cur) 0.4f else 0.25f),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 36.sp,
+                    modifier = base,
+                )
+            }
+        }
     }
 }

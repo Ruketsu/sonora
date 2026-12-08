@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, artistNames, errText, fmtTime, isLocal, isVk, Lyrics } from "./api";
+import { api, artistNames, errText, fmtTime, isLocal, isVk, Lyrics, Track } from "./api";
 import { Icon, Loader } from "./components";
 import { clearDlError, coverOf, useDownloads } from "./downloads";
 import { useNav } from "./nav";
@@ -22,7 +22,7 @@ import {
   usePlayer,
 } from "./player";
 
-export type Panel = "lyrics" | "queue" | null;
+export type Panel = "lyrics" | "queue" | "karaoke" | null;
 
 export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Panel) => void }) {
   const p = usePlayer();
@@ -167,6 +167,13 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
           title="Текст песни"
         >
           <Icon name="lyrics" />
+        </button>
+        <button
+          className={"icon-btn" + (panel === "karaoke" ? " on" : "")}
+          onClick={() => setPanel(panel === "karaoke" ? null : "karaoke")}
+          title="Текст на весь экран"
+        >
+          <Icon name="mic" />
         </button>
         <button
           className={"icon-btn" + (panel === "queue" ? " on" : "")}
@@ -325,13 +332,10 @@ function parseLrc(text: string) {
   return lines.sort((a, b) => a.t - b.t);
 }
 
-export function LyricsPanel() {
-  const p = usePlayer();
-  const t = p.queue[p.index];
+/** Текст текущего трека: undefined — грузится, null — текста нет. */
+function useLyrics(t: Track | undefined) {
   const [lyr, setLyr] = useState<Lyrics | null | undefined>(undefined);
   const [err, setErr] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     setLyr(undefined);
     setErr(null);
@@ -349,8 +353,15 @@ export function LyricsPanel() {
       alive = false;
     };
   }, [t?.id]);
-
   const lrc = useMemo(() => (lyr?.synced ? parseLrc(lyr.text) : null), [lyr]);
+  return { lyr, err, lrc };
+}
+
+export function LyricsPanel({ onFull }: { onFull?: () => void }) {
+  const p = usePlayer();
+  const t = p.queue[p.index];
+  const { lyr, err, lrc } = useLyrics(t);
+  const box = useRef<HTMLDivElement>(null);
   const cur = lrc ? lrc.findLastIndex((l) => l.t <= p.position + 0.3) : -1;
 
   useEffect(() => {
@@ -359,7 +370,14 @@ export function LyricsPanel() {
 
   return (
     <div className="side-panel lyrics" ref={box}>
-      <h3>{t ? t.title : "Текст песни"}</h3>
+      <h3 className="lyrics-head">
+        <span>{t ? t.title : "Текст песни"}</span>
+        {onFull && lyr && (
+          <button className="icon-btn" onClick={onFull} title="Текст на весь экран">
+            <Icon name="expand" size={18} />
+          </button>
+        )}
+      </h3>
       {!t ? (
         <div className="empty">Ничего не играет</div>
       ) : err ? (
@@ -377,6 +395,80 @@ export function LyricsPanel() {
       ) : (
         <pre className="plain-lyrics">{lyr.text}</pre>
       )}
+    </div>
+  );
+}
+
+/**
+ * Текст на весь экран, как караоке: размытая обложка на фоне, крупные строки,
+ * текущая строка «заливается» по мере пения, клик по строке — перемотка, Esc — закрыть.
+ */
+export function Karaoke({ onClose }: { onClose: () => void }) {
+  const p = usePlayer();
+  const t = p.queue[p.index];
+  const { lyr, err, lrc } = useLyrics(t);
+  const box = useRef<HTMLDivElement>(null);
+  const cur = lrc ? lrc.findLastIndex((l) => l.t <= p.position + 0.3) : -1;
+  const img = t ? coverOf(t, 800) : undefined;
+
+  // Доля спетого в текущей строке — до начала следующей (или до конца трека).
+  let fill = 0;
+  if (lrc && cur >= 0) {
+    const start = lrc[cur].t;
+    const end = lrc[cur + 1]?.t ?? (p.duration || start + 5);
+    fill = Math.min(1, Math.max(0, (p.position + 0.3 - start) / Math.max(0.5, end - start)));
+  }
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+
+  useEffect(() => {
+    box.current?.querySelector(".k-line.on")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [cur]);
+
+  return (
+    <div className="karaoke">
+      {img && <div className="k-bg" style={{ backgroundImage: `url("${img}")` }} />}
+      <div className="k-shade" />
+      <div className="k-top">
+        {img && <img src={img} alt="" />}
+        <div className="grow">
+          <div className="k-title">{t?.title ?? "Ничего не играет"}</div>
+          <div className="k-artist">{t ? artistNames(t.artists) : ""}</div>
+        </div>
+        <button className="icon-btn" onClick={onClose} title="Закрыть (Esc)">
+          <Icon name="close" size={22} />
+        </button>
+      </div>
+      <div className="k-lines" ref={box}>
+        {!t ? null : err ? (
+          <div className="k-empty">{err}</div>
+        ) : lyr === undefined ? (
+          <Loader />
+        ) : lyr === null ? (
+          <div className="k-empty">У этого трека нет текста</div>
+        ) : lrc ? (
+          <>
+            <div className="k-pad" />
+            {lrc.map((l, i) => (
+              <div
+                key={i}
+                className={"k-line" + (i === cur ? " on" : i < cur ? " past" : "")}
+                onClick={() => seek(l.t)}
+                style={i === cur ? { ["--fill" as string]: `${fill * 100}%` } : undefined}
+              >
+                {l.s || "♪"}
+              </div>
+            ))}
+            <div className="k-pad" />
+          </>
+        ) : (
+          <pre className="k-plain">{lyr.text}</pre>
+        )}
+      </div>
     </div>
   );
 }
