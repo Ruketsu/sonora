@@ -16,7 +16,7 @@ import {
 } from "./api";
 import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
-import { playTracks, startOwnWave, startWave, toggle, usePlayer } from "./player";
+import { clearWaveFilters, isMyWave, playTracks, startOwnWave, startWave, toggle, toggleWaveFilter, usePlayer } from "./player";
 
 // ---------- общие сетки ----------
 
@@ -135,7 +135,7 @@ export function HomeView() {
   const personal = useAsync(api.personalPlaylists, []);
   const releases = useAsync(api.newReleases, []);
   const newLists = useAsync(api.newPlaylists, []);
-  const waveOn = p.wave?.station === "user:onyourwave";
+  const waveOn = isMyWave(p.wave?.station);
 
   return (
     <div className="page">
@@ -148,6 +148,18 @@ export function HomeView() {
         <div>
           <h1>Моя волна</h1>
           <p className="muted">Бесконечный поток под ваш вкус. Лайки и пропуски её настраивают.</p>
+          {p.waveFilters.length > 0 && (
+            <div className="wave-filters">
+              {p.waveFilters.map((f) => (
+                <button key={f.id} className="wave-filter" onClick={() => toggleWaveFilter(f)} title="Убрать фильтр">
+                  {f.name} <Icon name="close" size={14} />
+                </button>
+              ))}
+              <button className="link small" onClick={clearWaveFilters}>
+                Сбросить
+              </button>
+            </div>
+          )}
           <button className="btn primary big" onClick={() => (waveOn ? toggle() : startWave())}>
             <Icon name={waveOn && p.playing ? "pause" : "play"} size={20} />
             {waveOn ? "Волна играет" : "Запустить"}
@@ -700,7 +712,7 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
     const r = [s.id, ...recent.filter((x) => x !== s.id)].slice(0, 8);
     setRecent(r);
     localStorage.setItem("recent_stations", JSON.stringify(r));
-    void startWave(s.id, s.name);
+    toggleWaveFilter(s);
   };
   const byId = new Map([...forYou, ...(all.data ?? [])].map((s) => [s.id, s]));
   const recentList = recent.map((id) => byId.get(id)).filter((s): s is StationInfo => !!s);
@@ -731,14 +743,14 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
           <div className="muted small station-sub">Недавние</div>
           <div className="station-row">
             {recentList.map((s) => (
-              <StationTile key={s.id} s={s} on={p.wave?.station === s.id} onClick={() => play(s)} />
+              <StationTile key={s.id} s={s} on={p.waveFilters.some((f) => f.id === s.id)} onClick={() => play(s)} />
             ))}
           </div>
         </>
       )}
       <div className="station-grid">
         {list.map((s) => (
-          <StationTile key={s.id} s={s} on={p.wave?.station === s.id} onClick={() => play(s)} />
+          <StationTile key={s.id} s={s} on={p.waveFilters.some((f) => f.id === s.id)} onClick={() => play(s)} />
         ))}
       </div>
       {!list.length && <div className="muted">{all.loading ? "Загружаю станции…" : "Ничего не нашлось"}</div>}
@@ -748,17 +760,16 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
 
 /** Плитка станции: цвет станции фоном, иконка и название. */
 function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick: () => void }) {
-  const p = usePlayer();
   return (
     <button
       className={"station-tile" + (on ? " on" : "")}
       style={{ ["--st" as string]: s.color || "var(--accent)" }}
-      onClick={() => (on ? toggle() : onClick())}
-      title={s.name}
+      onClick={onClick}
+      title={on ? `Убрать «${s.name}» из Моей волны` : `Добавить «${s.name}» в Мою волну`}
     >
       {s.iconUri ? <img src={cover(s.iconUri, 100)} alt="" loading="lazy" /> : <Icon name="wave" size={28} />}
       <span>{s.name}</span>
-      {on && <Icon name={p.playing ? "pause" : "play"} size={18} />}
+      {on && <Icon name="check" size={18} />}
     </button>
   );
 }

@@ -1,5 +1,7 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.width
 import ru.ruketsu.sonora.data.StationInfo
 import androidx.compose.foundation.background
@@ -129,7 +131,8 @@ fun HomeScreen() {
     val personal = rememberLoad { Ym.personalPlaylists() }
     val chart = rememberLoad { Ym.chart() }
     val releases = rememberLoad { Ym.newReleases() }
-    val waveOn = wave?.station == "user:onyourwave"
+    val waveOn = PlayerHub.isMyWave(wave?.station)
+    val filters by PlayerHub.waveFilters.collectAsState()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -139,12 +142,32 @@ fun HomeScreen() {
                     .padding(16.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.45f), Accent2.copy(alpha = 0.25f), Bg3)))
-                    .clickable { if (waveOn) PlayerHub.toggle() else PlayerHub.startWave() }
+                    .clickable { if (waveOn) PlayerHub.toggle() else PlayerHub.startMyWave() }
                     .padding(24.dp),
             ) {
                 Column {
                     Text("Моя волна", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text("Бесконечный поток под ваш вкус", color = Color.White.copy(alpha = 0.7f))
+                    if (filters.isNotEmpty()) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            Modifier.padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            filters.forEach { (id, name) ->
+                                Row(
+                                    Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+                                        .clickable { PlayerHub.toggleWaveFilter(id, name) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Default.Close, "Убрать фильтр", tint = Color.White, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                                }
+                            }
+                            Text("Сбросить", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.clickable { PlayerHub.clearWaveFilters() }.padding(5.dp))
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(
                         Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -342,7 +365,7 @@ private val STATION_TABS = listOf(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun StationsBlock(forYou: List<StationInfo>) {
-    val wave by PlayerHub.wave.collectAsState()
+    val filters by PlayerHub.waveFilters.collectAsState()
     val all = rememberLoad { Ym.stationsAll() }
     var tab by rememberSaveable { mutableStateOf(0) }
     var q by rememberSaveable { mutableStateOf("") }
@@ -359,7 +382,7 @@ private fun StationsBlock(forYou: List<StationInfo>) {
     fun play(s: StationInfo) {
         recent = (listOf(s.id) + recent.filter { it != s.id }).take(8)
         ru.ruketsu.sonora.data.Local.setSetting("recent_stations", recent.joinToString(","))
-        if (wave?.station == s.id) PlayerHub.toggle() else PlayerHub.startWave(s.id, s.name)
+        PlayerHub.toggleWaveFilter(s.id, s.name)
     }
     val byId = (forYou + all.data.orEmpty()).associateBy { it.id }
     val recentList = recent.mapNotNull { byId[it] }
@@ -387,14 +410,14 @@ private fun StationsBlock(forYou: List<StationInfo>) {
     if (f.isEmpty() && recentList.isNotEmpty()) {
         Text("Недавние", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recentList.size) { i -> StationTile(recentList[i], wave?.station == recentList[i].id, Modifier.width(140.dp)) { play(recentList[i]) } }
+            items(recentList.size) { i -> StationTile(recentList[i], filters.any { it.first == recentList[i].id }, Modifier.width(140.dp)) { play(recentList[i]) } }
         }
     }
     // Поджанров сотни — показываем первые 80, остальное через поиск.
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         list.take(80).chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { s -> StationTile(s, wave?.station == s.id, Modifier.weight(1f)) { play(s) } }
+                row.forEach { s -> StationTile(s, filters.any { it.first == s.id }, Modifier.weight(1f)) { play(s) } }
                 if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
@@ -406,7 +429,6 @@ private fun StationsBlock(forYou: List<StationInfo>) {
 /** Плитка станции: цвет станции фоном, иконка и название. */
 @Composable
 private fun StationTile(s: StationInfo, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val playing by PlayerHub.playing.collectAsState()
     val base = runCatching { Color(android.graphics.Color.parseColor(s.color)) }.getOrDefault(Accent)
     Box(
         modifier
@@ -418,7 +440,7 @@ private fun StationTile(s: StationInfo, on: Boolean, modifier: Modifier, onClick
             .padding(10.dp),
     ) {
         s.iconUri?.let { CoverImage(coverUrl(it, 100), 28.dp, RoundedCornerShape(4.dp)) }
-        if (on) Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
+        if (on) Icon(Icons.Default.Check, "В Моей волне", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
         Text(s.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, lineHeight = 15.sp, modifier = Modifier.align(Alignment.BottomStart))
     }
 }

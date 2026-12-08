@@ -1918,3 +1918,23 @@ input[type="range"]:hover::-webkit-slider-thumb {
   top: 10px;
   right: 10px;
 }
+
+/* фильтры Моей волны */
+.wave-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.wave-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}

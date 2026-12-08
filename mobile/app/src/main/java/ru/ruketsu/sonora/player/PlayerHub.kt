@@ -329,6 +329,33 @@ object PlayerHub {
         }
     }
 
+    // ---------- Моя волна с фильтрами ----------
+
+    /** Станции, прикреплённые к Моей волне как фильтры: пары (id, название). */
+    private val _waveFilters = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val waveFilters: StateFlow<List<Pair<String, String>>> = _waveFilters
+
+    /** Прикрепить станцию к Моей волне или открепить (до 3); волна сразу перестраивается. */
+    fun toggleWaveFilter(id: String, name: String) {
+        val cur = _waveFilters.value
+        _waveFilters.value = if (cur.any { it.first == id }) cur.filter { it.first != id } else (cur + (id to name)).takeLast(3)
+        startMyWave()
+    }
+
+    fun clearWaveFilters() {
+        _waveFilters.value = emptyList()
+        startMyWave()
+    }
+
+    fun isMyWave(station: String?) = station != null && (station == "user:onyourwave" || station.startsWith("wave:"))
+
+    /** Моя волна с текущими фильтрами (без них — обычная). */
+    fun startMyWave() {
+        val f = _waveFilters.value
+        if (f.isEmpty()) startWave()
+        else startWave("wave:" + f.joinToString("+") { it.first }, "Моя волна · " + f.joinToString(", ") { it.second })
+    }
+
     fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {
         vkWave = false
         scope.launch {

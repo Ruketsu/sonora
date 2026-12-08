@@ -33,6 +33,8 @@ export interface PlayerState {
   sleep: Sleep;
   /** Источник текущего трека: файл на диске или сеть. */
   offline: boolean;
+  /** Станции, прикреплённые к Моей волне как фильтры (как в Яндексе). */
+  waveFilters: { id: string; name: string }[];
 }
 
 function loadNum(key: string, def: number) {
@@ -72,6 +74,7 @@ let state: PlayerState = {
   error: null,
   sleep: null,
   offline: false,
+  waveFilters: [],
 };
 audio.volume = state.volume;
 
@@ -274,6 +277,34 @@ function sendWave(kind: "trackStarted" | "trackFinished" | "skip", t: Track, pla
   api.stationFeedback(w.station, w.batchId, kind, trackKey(t), played).catch(() => {});
 }
 
+// ---------- Моя волна с фильтрами ----------
+
+/**
+ * Прикрепить станцию к Моей волне или открепить её (до 3 фильтров).
+ * Волна сразу перестраивается; без фильтров — обычная Моя волна.
+ */
+export function toggleWaveFilter(s: { id: string; name: string }) {
+  const has = state.waveFilters.some((f) => f.id === s.id);
+  const filters = has ? state.waveFilters.filter((f) => f.id !== s.id) : [...state.waveFilters, { id: s.id, name: s.name }].slice(-3);
+  set({ waveFilters: filters });
+  void startWave();
+}
+
+export function clearWaveFilters() {
+  set({ waveFilters: [] });
+  void startWave();
+}
+
+function myWaveId() {
+  const f = state.waveFilters;
+  return f.length ? "wave:" + f.map((x) => x.id).join("+") : "user:onyourwave";
+}
+
+/** Моя волна (с фильтрами, если есть) — для проверки «играет ли волна». */
+export function isMyWave(station?: string | null) {
+  return !!station && (station === "user:onyourwave" || station.startsWith("wave:"));
+}
+
 // ---------- Волна VK (VK Микс) ----------
 
 /** Играет ли сейчас волна VK: бесконечный поток рекомендаций VK, подгружается порциями. */
@@ -322,7 +353,12 @@ export function isVkWave() {
   return vkWave && !!state.own;
 }
 
-export async function startWave(station = "user:onyourwave", title = "Моя волна") {
+export async function startWave(station?: string, title?: string) {
+  if (!station) {
+    station = myWaveId();
+    title = state.waveFilters.length ? "Моя волна · " + state.waveFilters.map((f) => f.name).join(", ") : "Моя волна";
+  }
+  title ??= "Моя волна";
   vkWave = false;
   try {
     set({ loading: true, error: null });

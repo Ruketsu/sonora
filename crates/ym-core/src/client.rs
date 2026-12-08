@@ -46,6 +46,8 @@ struct Session {
 pub struct Client {
     http: reqwest::Client,
     session: Arc<RwLock<Session>>,
+    /// Сессии «Моей волны» с фильтрами: id станции «wave:…» → radioSessionId.
+    waves: Arc<RwLock<std::collections::HashMap<String, String>>>,
 }
 
 impl Default for Client {
@@ -65,7 +67,7 @@ impl Client {
             .gzip(true)
             .build()
             .expect("http client");
-        Self { http, session: Default::default() }
+        Self { http, session: Default::default(), waves: Default::default() }
     }
 
     pub fn set_token(&self, token: Option<String>) {
@@ -442,11 +444,41 @@ impl Client {
 
     /// Следующая порция треков станции. `queue` — id последнего трека, чтобы не было повторов.
     pub async fn station_tracks(&self, station: &str, queue: Option<&str>) -> Result<StationTracks> {
+        if let Some(seeds) = station.strip_prefix("wave:") {
+            return self.wave_tracks(station, seeds, queue).await;
+        }
         let mut q = vec![("settings2", "true".to_string())];
         if let Some(id) = queue {
             q.push(("queue", id.to_owned()));
         }
         self.get(&format!("/rotor/station/{station}/tracks"), &q).await
+    }
+
+    /// «Моя волна» с фильтрами-станциями, как в приложении Яндекса.
+    /// `station` — «wave:genre:rock+mood:sad»; без `queue` начинается новая сессия.
+    async fn wave_tracks(&self, station: &str, seeds: &str, queue: Option<&str>) -> Result<StationTracks> {
+        let existing = self.waves.read().unwrap().get(station).cloned();
+        let v: Value = match (existing, queue) {
+            (Some(sid), Some(q)) => {
+                let body = json!({ "queue": [q], "allowExplicit": true });
+                self.send(self.http.post(format!("{BASE}/rotor/session/{sid}/tracks")).json(&body)).await?
+            }
+            _ => {
+                let mut list = vec!["user:onyourwave".to_owned()];
+                list.extend(seeds.split('+').filter(|s| !s.is_empty() && *s != "user:onyourwave").map(str::to_owned));
+                let body = json!({ "seeds": list, "includeTracksInResponse": true, "includeWaveModel": false });
+                let v: Value = self.send(self.http.post(format!("{BASE}/rotor/session/new")).json(&body)).await?;
+                if let Some(sid) = v.get("radioSessionId").and_then(Value::as_str) {
+                    self.waves.write().unwrap().insert(station.to_owned(), sid.to_owned());
+                }
+                v
+            }
+        };
+        Ok(StationTracks {
+            batch_id: v.get("batchId").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            sequence: serde_json::from_value(v.get("sequence").cloned().unwrap_or(Value::Array(vec![])))
+                .map_err(|e| Error::Parse(format!("волна: {e}")))?,
+        })
     }
 
     /// Обратная связь станции: radioStarted | trackStarted | trackFinished | skip.
@@ -469,6 +501,16 @@ impl Client {
         }
         if let Some(p) = played_seconds {
             body["totalPlayedSeconds"] = p.into();
+        }
+        if station.starts_with("wave:") {
+            // Моя волна с фильтрами: обратная связь в её сессию.
+            let Some(sid) = self.waves.read().unwrap().get(station).cloned() else { return Ok(()) };
+            let mut b = json!({ "event": body });
+            if let Some(bid) = batch_id {
+                b["batchId"] = bid.into();
+            }
+            let _: Value = self.send(self.http.post(format!("{BASE}/rotor/session/{sid}/feedback")).json(&b)).await?;
+            return Ok(());
         }
         let mut rb = self.http.post(format!("{BASE}/rotor/station/{station}/feedback")).json(&body);
         if let Some(b) = batch_id {
