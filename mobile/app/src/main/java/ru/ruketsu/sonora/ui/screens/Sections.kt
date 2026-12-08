@@ -215,13 +215,14 @@ fun YandexScreen() {
                 IconButton(onClick = { askLogout = true }) { Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = Muted) }
             }
             PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                listOf("Главная", "Поиск", "Коллекция").forEachIndexed { i, t ->
+                listOf("Главная", "Поиск", "Нравится", "Коллекция").forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                 }
             }
             when (tab) {
                 0 -> HomeScreen()
                 1 -> SearchScreen()
+                2 -> LikedTracks()
                 else -> CollectionScreen()
             }
         }

@@ -262,10 +262,16 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
               <NavItem icon="home" label="Главная" active={route.name === "home"} onClick={() => nav.go({ name: "home" })} />
               <NavItem icon="search" label="Поиск" active={route.name === "search"} onClick={() => nav.go({ name: "search" })} />
               <NavItem
+                icon="heart"
+                label="Мне нравится"
+                active={route.name === "collection" && (route.tab ?? "tracks") === "tracks"}
+                onClick={() => nav.go({ name: "collection", tab: "tracks" })}
+              />
+              <NavItem
                 icon="library"
                 label="Коллекция"
-                active={route.name === "collection"}
-                onClick={() => nav.go({ name: "collection", tab: "tracks" })}
+                active={route.name === "collection" && route.tab !== undefined && route.tab !== "tracks"}
+                onClick={() => nav.go({ name: "collection", tab: "playlists" })}
               />
               {lists.map((p) => (
                 <button

@@ -266,13 +266,14 @@ private fun <T> GridList(items: List<T>, card: @Composable (T) -> Unit) {
 }
 
 @Composable
-private fun LikedTracks() {
+internal fun LikedTracks() {
     val s = rememberLoad { Ym.likedTracks() }
     var filter by rememberSaveable { mutableStateOf("") }
     LoadBox(s) { tracks ->
         val f = filter.lowercase()
         val shown = if (f.isBlank()) tracks else tracks.filter { (it.title + " " + it.artistNames).lowercase().contains(f) }
         LazyColumn(Modifier.fillMaxSize()) {
+            item { OwnWaveCard("Волна по лайкам Яндекса", "Только ваши лайки в Яндекс Музыке", tracks) }
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlayButtons(shown)

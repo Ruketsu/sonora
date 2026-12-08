@@ -16,7 +16,7 @@ import {
 } from "./api";
 import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
-import { playTracks, startWave, toggle, usePlayer } from "./player";
+import { playTracks, startOwnWave, startWave, toggle, usePlayer } from "./player";
 
 // ---------- общие сетки ----------
 
@@ -358,6 +358,7 @@ function LikedTracks() {
           : tracks;
         return (
           <>
+            <YandexLikesWave tracks={tracks} />
             <div className="toolbar">
               <PlayAll tracks={shown} />
               <DownloadAll tracks={tracks} />
@@ -759,5 +760,23 @@ function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick:
       <span>{s.name}</span>
       {on && <Icon name={p.playing ? "pause" : "play"} size={18} />}
     </button>
+  );
+}
+
+/** Своя волна по лайкам Яндекса — отдельно от общей «Мне нравится». */
+const YA_LIKES_WAVE = "Волна по лайкам Яндекса";
+function YandexLikesWave({ tracks }: { tracks: Track[] }) {
+  const p = usePlayer();
+  const on = p.own?.title === YA_LIKES_WAVE;
+  return (
+    <div className="wave-hero small">
+      <div>
+        <h2>Моя волна по лайкам</h2>
+        <p className="muted">Только ваши лайки в Яндекс Музыке — по истории прослушиваний и похожести.</p>
+      </div>
+      <button className="btn primary big" disabled={!tracks.length} onClick={() => (on ? toggle() : void startOwnWave(YA_LIKES_WAVE, tracks))}>
+        <Icon name={on && p.playing ? "pause" : "wave"} size={20} /> {on ? (p.playing ? "Пауза" : "Продолжить") : "Запустить"}
+      </button>
+    </div>
   );
 }
