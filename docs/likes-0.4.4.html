@@ -22,6 +22,14 @@
   .play { width:34px; height:34px; border-radius:50%; background:#fff; color:#000; display:grid; place-items:center; flex:none; }
   .gear { opacity:.8; }
   .nov { display:flex; align-items:center; gap:6px; font-size:10px; color:rgba(255,255,255,.8); margin-top:4px; } .nov i { flex:1; height:4px; border-radius:2px; background:rgba(255,255,255,.25); position:relative; } .nov em { position:absolute; left:0; top:0; bottom:0; width:30%; background:#fff; border-radius:2px; } .nov b { color:#fff; }
+
+  .chips { display:flex; gap:6px; overflow:hidden; } .chips span { flex:none; padding:5px 11px; border-radius:14px; background:var(--bg3); color:var(--muted); } .chips span.on { background:var(--accent); color:#fff; }
+  .thin { border-radius:10px; padding:6px 10px; background:linear-gradient(135deg,#5a45b8,#2a6f6c); display:flex; align-items:center; gap:8px; font-size:10px; } .thin .nov { flex:1; margin:0; } .thin .play { width:24px; height:24px; font-size:9px; }
+  .sel { display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:10px; background:color-mix(in srgb,var(--accent) 30%,var(--bg2)); }
+  .list div.ch { outline:1px solid var(--accent); }
+  .seg2 { display:flex; gap:0; background:var(--bg3); border-radius:12px; padding:3px; align-self:flex-start; } .seg2 span { padding:5px 14px; border-radius:9px; color:var(--muted); } .seg2 span.on { background:var(--bg2); color:#fff; }
+  .bigwave { border-radius:16px; padding:16px; background:linear-gradient(135deg,#5a45b8,#2a6f6c); display:flex; flex-direction:column; gap:8px; } .bigwave b { font-size:16px; } .bigwave .play { width:42px; height:42px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .stats div { border-radius:10px; background:var(--bg3); padding:8px; } .stats b { display:block; font-size:15px; }
   @page { size: A4 landscape; margin: 0; } @media print { html, body { background:#09080d; -webkit-print-color-adjust: exact; print-color-adjust: exact; } body { padding:10mm 12mm; } .pg { break-inside: avoid; } .pg + .pg { break-before: page; } .row { flex-wrap: nowrap; } }
   .bar { display:flex; align-items:center; gap:8px; }
   .btn { padding:6px 12px; border-radius:14px; background:var(--bg3); } .btn.pri { background:var(--accent); color:#fff; }
@@ -35,8 +43,8 @@
 </style>
 </head>
 <body>
-<section class="pg"><h1>«Нравится» — как разгрузить</h1>
-<p class="note">Сейчас на одном экране: переключатели сервисов, волна с ползунком, 5 вкладок и ~10 кнопок (слушать, вперемешку, скачать, автоскачивание, фильтр, сортировка, 2 экспорта, импорт). Идея обоих вариантов — оставить на виду волну со шкалой «Знакомое ↔ Новое», «Слушать» и список, остальное спрятать.</p>
+<section class="pg"><h1>«Нравится» — как разгрузить (варианты A–E)</h1>
+<p class="note">Сейчас на одном экране: переключатели сервисов, волна с ползунком, 5 вкладок и ~10 кнопок (слушать, вперемешку, скачать, автоскачивание, фильтр, сортировка, 2 экспорта, импорт). Общее во всех вариантах — оставить на виду волну со шкалой «Знакомое ↔ Новое», «Слушать» и список, остальное спрятать.</p>
 
 <h2>A — «Подборки карточками»</h2>
 <div class="row">
@@ -88,6 +96,77 @@
     <p><b>Телефон.</b> Только список; кнопка ☰ открывает шторку снизу со сводкой, подборками и редкими действиями.</p>
   </div>
 </div>
+</section>
+<section class="pg">
+<h2>C — «Фильтры-чипсы вместо вкладок»</h2>
+<div class="row">
+  <div class="card">
+    <div class="pc"><div class="pad">
+      <div class="title"><b>Мне нравится</b><span class="drop">Все сервисы ▾</span></div>
+      <div class="wave"><div class="t"><b>Моя волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+      <div class="chips"><span class="on">Все · 1234</span><span>Давно не слушал</span><span>Ещё не слушал</span><span>Умные ▾</span><span>📊</span></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span class="btn">🔀</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⋯</span></div>
+      <div class="list"><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div><div><i></i>Трек — Исполнитель</div></div>
+    </div></div>
+    <p><b>ПК.</b> Одна строка чипсов сразу под волной — они не открывают новые страницы, а фильтруют этот же список («Давно не слушал» → список и волна только по таким трекам). Умные плейлисты — выпадающим чипсом, статистика — значком 📊. Меньше всего переходов.</p>
+  </div>
+  <div class="card">
+    <div class="phone"><div class="pad">
+      <div class="title"><b>Нравится</b><span class="drop">Все ▾</span></div>
+      <div class="wave"><div class="t"><b>Волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div></div><div class="play">▶</div></div>
+      <div class="chips"><span class="on">Все</span><span>Давно не слушал</span><span>Ещё</span></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⋯</span></div>
+      <div class="list"><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div></div>
+    </div></div>
+    <p><b>Телефон.</b> Чипсы листаются вбок, всё остальное как на ПК.</p>
+  </div>
+</div>
+</section>
+<section class="pg">
+<h2>D — «Волна сворачивается при прокрутке + выделение треков»</h2>
+<div class="row">
+  <div class="card">
+    <div class="pc"><div class="pad">
+      <div class="title"><b>Мне нравится</b><span class="drop">Все сервисы ▾</span></div>
+      <div class="thin"><b>Волна по лайкам</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div><div class="play">▶</div></div>
+      <div class="sel"><b>3 выбрано</b><span style="flex:1"></span><span class="btn">⬇ Скачать</span><span class="btn">➕ В плейлист</span><span class="btn">📤 Экспорт</span><span>✕</span></div>
+      <div class="list"><div class="ch"><i></i>Трек — Исполнитель ☑</div><div class="ch"><i></i>Трек — Исполнитель ☑</div><div><i></i>Трек — Исполнитель</div><div class="ch"><i></i>Трек — Исполнитель ☑</div><div><i></i>Трек — Исполнитель</div></div>
+    </div></div>
+    <p><b>ПК.</b> Пока список вверху — видна большая карточка волны; при прокрутке она сжимается в тонкую полоску со шкалой (шкалу можно двигать и там). Кнопок над списком нет вообще: скачать / в плейлист / экспорт появляются, когда выделяешь треки (Ctrl+клик или галочки). Подборки и статистика — в меню «Все сервисы ▾».</p>
+  </div>
+  <div class="card">
+    <div class="phone"><div class="pad">
+      <div class="title"><b>Нравится</b><span class="drop">Все ▾</span></div>
+      <div class="thin"><b>Волна</b><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div><div class="play">▶</div></div>
+      <div class="sel"><b>2</b><span style="flex:1"></span><span>⬇</span><span>➕</span><span>✕</span></div>
+      <div class="list"><div class="ch"><i></i>Трек ☑</div><div><i></i>Трек</div><div class="ch"><i></i>Трек ☑</div><div><i></i>Трек</div><div><i></i>Трек</div></div>
+    </div></div>
+    <p><b>Телефон.</b> Долгое нажатие на трек — режим выделения с панелью действий.</p>
+  </div>
+</div>
+</section>
+<section class="pg">
+<h2>E — «Две вкладки: Треки и Обзор»</h2>
+<div class="row">
+  <div class="card">
+    <div class="pc"><div class="pad">
+      <div class="title"><b>Мне нравится</b><span class="seg2"><span>Треки</span><span class="on">Обзор</span></span><span class="drop">Все сервисы ▾</span></div>
+      <div class="bigwave"><b>Моя волна по лайкам</b><span style="color:rgba(255,255,255,.75)">По истории и похожести</span><div class="nov"><span>Знакомое</span><i><em></em></i><span>Новое</span><b>30%</b></div><div style="display:flex;justify-content:flex-end"><div class="play">▶</div></div></div>
+      <div class="stats"><div><b>42</b>давно не слушал →</div><div><b>17</b>ещё не слушал →</div><div><b>18 ч</b>за месяц →</div></div>
+      <div class="chips"><span>Умный: Энергичное</span><span>Умный: 2010-е</span><span>＋ Новый</span></div>
+    </div></div>
+    <p><b>ПК.</b> «Треки» — только чистый список с поиском и сортировкой. «Обзор» — всё остальное: большая волна со шкалой, сводка с переходами, умные плейлисты. Открывается на той вкладке, где были в прошлый раз.</p>
+  </div>
+  <div class="card">
+    <div class="phone"><div class="pad">
+      <div class="title"><b>Нравится</b><span class="seg2"><span class="on">Треки</span><span>Обзор</span></span></div>
+      <div class="bar"><span class="btn pri">▶ Слушать</span><span style="flex:1"></span><span class="ib">🔍</span><span class="ib">⇅</span></div>
+      <div class="list"><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div><div><i></i>Трек</div></div>
+    </div></div>
+    <p><b>Телефон.</b> Вкладка «Треки»: только список. Волна со шкалой и статистика — на «Обзоре».</p>
+  </div>
+</div>
+
 </section>
 </body>
 </html>
