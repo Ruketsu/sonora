@@ -4,7 +4,7 @@
 
 **Один плеер для Яндекс Музыки, VK Музыки и своих файлов — на ПК и Android**
 
-`0.3.0-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
+`0.3.1-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
 
 </div>
 
@@ -29,8 +29,13 @@
 
 ## Установка
 
-Готовые сборки — в публичном репозитории **[Ruketsu/sonora-releases](https://github.com/Ruketsu/sonora-releases/releases/latest)**:
-`Sonora_x.y.z_x64-setup.exe` для Windows и `Sonora_x.y.z.apk` для Android.
+**[⬇ Скачать последнюю версию](https://github.com/Ruketsu/sonora/releases/latest)**
+
+| Платформа | Файл | Как поставить |
+|---|---|---|
+| **Windows 10/11** | `Sonora_…_x64-setup.exe` | Запустите установщик. Если SmartScreen предупредит — «Подробнее» → «Выполнить в любом случае» |
+| **Android 8+** | `Sonora_….apk` | Откройте файл на телефоне и разрешите установку из этого источника |
+
 Дальше приложение обновляется само: **Настройки → Обновления**.
 
 ## Как устроено

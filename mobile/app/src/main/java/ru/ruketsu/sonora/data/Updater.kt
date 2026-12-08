@@ -11,11 +11,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Обновления через публичный репозиторий Ruketsu/sonora-releases:
+ * Обновления через релизы Ruketsu/sonora:
  * смотрим последний релиз, скачиваем APK и открываем системный установщик.
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/Ruketsu/sonora-releases/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/Ruketsu/sonora/releases/latest"
 
     @Serializable
     data class Asset(val name: String, val browser_download_url: String, val size: Long = 0)
