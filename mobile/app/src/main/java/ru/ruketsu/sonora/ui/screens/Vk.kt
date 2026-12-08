@@ -350,14 +350,9 @@ private fun VkPlaylists() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
         LoadBox(res) { list ->
             if (list.isEmpty()) Empty("Плейлистов пока нет")
-            list.chunked(2).forEach { row ->
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    row.forEach { p ->
-                        Box(Modifier.weight(1f)) {
-                            MediaCard(p.cover, p.title, "${p.count} треков") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title)) }
-                        }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                ru.ruketsu.sonora.ui.CardGrid(list) { p ->
+                    MediaCard(p.cover, p.title, "${p.count} треков") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title)) }
                 }
             }
         }

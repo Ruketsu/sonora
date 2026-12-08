@@ -79,6 +79,29 @@ import java.io.File
 
 val LocalNav = staticCompositionLocalOf<NavController> { error("нет навигации") }
 
+/** Ширина карточки: 140 dp в горизонтальных лентах, в сетках — по ширине экрана. */
+val LocalCardWidth = androidx.compose.runtime.compositionLocalOf { 140.dp }
+
+/**
+ * Сетка карточек на всю ширину: колонок столько, сколько влезает карточек от 140 dp,
+ * а сами карточки растягиваются, чтобы не оставалось пустоты справа.
+ */
+@Composable
+fun <T> CardGrid(items: List<T>, card: @Composable (T) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 16.dp
+        val cols = maxOf(2, ((maxWidth + gap) / (140.dp + gap)).toInt())
+        val w = (maxWidth - gap * (cols - 1)) / cols
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            items.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides w) { row.forEach { card(it) } }
+                }
+            }
+        }
+    }
+}
+
 object Routes {
     // Разделы в порядке нижней панели.
     const val LIKES = "likes"
@@ -176,8 +199,9 @@ fun TrackCover(t: Track, size: Dp, shape: Shape = RoundedCornerShape(8.dp)) {
 
 @Composable
 fun MediaCard(image: String?, title: String, subtitle: String? = null, round: Boolean = false, onClick: () -> Unit) {
-    Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
-        CoverImage(image, 140.dp, if (round) CircleShape else RoundedCornerShape(12.dp))
+    val w = LocalCardWidth.current
+    Column(Modifier.width(w).clickable(onClick = onClick)) {
+        CoverImage(image, w, if (round) CircleShape else RoundedCornerShape(12.dp))
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
     }

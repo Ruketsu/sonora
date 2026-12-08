@@ -273,10 +273,8 @@ fun CollectionScreen() {
 @Composable
 private fun <T> GridList(items: List<T>, card: @Composable (T) -> Unit) {
     if (items.isEmpty()) return Empty("Здесь пока пусто")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(items.chunked(2)) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { row.forEach { card(it) } }
-        }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        item { ru.ruketsu.sonora.ui.CardGrid(items, card) }
     }
 }
 
