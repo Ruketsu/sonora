@@ -1,148 +1,684 @@
 {
-  "fixed": {
-    "K": "#f6a5c0",
-    "N": "#ff7aa2",
-    "W": "#efe9ff",
-    "E": "#1a1430",
-    "H": "#ffffff",
-    "R": "#ff5c7a",
-    "Z": "#b3a0ff",
-    "A": "#2b2d42",
-    "B": "#3fd0c9"
+ "fixed": {
+  "K": "#f6a5c0",
+  "N": "#ff7aa2",
+  "W": "#efe9ff",
+  "E": "#1a1430",
+  "H": "#ffffff",
+  "R": "#ff5c7a",
+  "Z": "#b3a0ff",
+  "A": "#2b2d42",
+  "B": "#3fd0c9",
+  "Y": "#ffc94a",
+  "G": "#e09a2a",
+  "T": "#f3cfa0"
+ },
+ "palettes": [
+  {
+   "id": "violet",
+   "name": "Фиолетовый",
+   "P": "#8b6cff",
+   "L": "#b3a0ff",
+   "D": "#6c4fe6",
+   "O": "#4a3a8f"
   },
-  "palettes": [
-    { "id": "violet", "name": "Фиолетовый", "P": "#8b6cff", "L": "#b3a0ff", "D": "#6c4fe6", "O": "#4a3a8f" },
-    { "id": "ginger", "name": "Рыжий", "P": "#f2a65a", "L": "#f8c98f", "D": "#d9873d", "O": "#8a4e1c" },
-    { "id": "gray", "name": "Серый", "P": "#9aa0ab", "L": "#c3c8d0", "D": "#747a85", "O": "#4b505a" },
-    { "id": "black", "name": "Чёрный", "P": "#3a3746", "L": "#55516a", "D": "#2a2834", "O": "#7a7690" },
-    { "id": "white", "name": "Белый", "P": "#eeeaf6", "L": "#ffffff", "D": "#cfc8df", "O": "#8d86a3" },
-    { "id": "mint", "name": "Мятный", "P": "#59d6c0", "L": "#93ead9", "D": "#33b39d", "O": "#1f6f62" },
-    { "id": "pink", "name": "Розовый", "P": "#ff9ac1", "L": "#ffc3da", "D": "#f06fa3", "O": "#9a3d66" }
-  ],
-  "styles": [
-    {
-      "id": "sit",
-      "name": "Сидит",
-      "map": [
-        "..OO.......OO.......",
-        ".OKPO.....OPKO......",
-        ".OKKPOOOOOPKKO......",
-        "OPPPPPPPPPPPPPO.....",
-        "OPLLPPPPPPPLLPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OKKPPPPNPPPPKKO.....",
-        "OPPPPPOPOPPPPPO.....",
-        ".OPPPPPOPPPPPO......",
-        "..OOPPPPPPPOO.......",
-        ".OPPWWWWWWWPPO....OO",
-        ".OPPWWWWWWWPPO...OPO",
-        ".OPPPWWWWWPPPO..OPO.",
-        ".OPPPPPPPPPPPOOOPO..",
-        ".OPDDPPPPPDDPPPPO...",
-        "..OOOOOOOOOOOOOO...."
-      ],
-      "eyes": [[3, 6, "H"], [4, 6, "E"], [3, 7, "E"], [4, 7, "E"], [10, 6, "H"], [11, 6, "E"], [10, 7, "E"], [11, 7, "E"]],
-      "blink": [[3, 7], [4, 7], [10, 7], [11, 7]]
-    },
-    {
-      "id": "headphones",
-      "name": "В наушниках",
-      "map": [
-        "..OO.......OO.......",
-        ".OKPOAAAAAOPKO......",
-        ".OKKPOOOOOPKKO......",
-        "APPPPPPPPPPPPPA.....",
-        "APLLPPPPPPPLLPA.....",
-        "BBPPPPPPPPPPPBB.....",
-        "BBPPPPPPPPPPPBB.....",
-        "BBPPPPPPPPPPPBB.....",
-        "BBKPPPPNPPPPKBB.....",
-        "OPPPPPOPOPPPPPO.....",
-        ".OPPPPPOPPPPPO......",
-        "..OOPPPPPPPOO.......",
-        ".OPPWWWWWWWPPO....OO",
-        ".OPPWWWWWWWPPO...OPO",
-        ".OPPPWWWWWPPPO..OPO.",
-        ".OPPPPPPPPPPPOOOPO..",
-        ".OPDDPPPPPDDPPPPO...",
-        "..OOOOOOOOOOOOOO...."
-      ],
-      "eyes": [[3, 6, "H"], [4, 6, "E"], [3, 7, "E"], [4, 7, "E"], [10, 6, "H"], [11, 6, "E"], [10, 7, "E"], [11, 7, "E"]],
-      "blink": [[3, 7], [4, 7], [10, 7], [11, 7]]
-    },
-    {
-      "id": "sleep",
-      "name": "Спит",
-      "map": [
-        "....................",
-        "................ZZZ.",
-        ".................Z..",
-        "...OO.......OO..ZZZ.",
-        "..OKPO.....OPKO.....",
-        "..OKKPOOOOOPKKO.....",
-        ".OPPPPPPPPPPPPPO....",
-        ".OPLLPPPPPPPLLPO....",
-        ".OPPPPPPPPPPPPPO....",
-        ".OPEEPPPPPPPEEPO....",
-        ".OKKPPPPNPPPPKKO....",
-        ".OPPPPPOPOPPPPPOOOO.",
-        "OPPPPPPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPPLLLPO",
-        "ODDPPPPPPPPPPPPPPDDO",
-        ".OOOOOOOOOOOOOOOOOO.",
-        "...................."
-      ],
-      "eyes": [],
-      "blink": []
-    },
-    {
-      "id": "face",
-      "name": "Мордочка",
-      "map": [
-        "..OO.......OO..",
-        ".OKPO.....OPKO.",
-        ".OKKPOOOOOPKKO.",
-        "OPPPPPPPPPPPPPO",
-        "OPLLPPPPPPPLLPO",
-        "OPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPO",
-        "OKKPPPPNPPPPKKO",
-        "OPPPPPOPOPPPPPO",
-        ".OPPPPPOPPPPPO.",
-        "..OOOOOOOOOOO.."
-      ],
-      "eyes": [[3, 6, "H"], [4, 6, "E"], [3, 7, "E"], [4, 7, "E"], [10, 6, "H"], [11, 6, "E"], [10, 7, "E"], [11, 7, "E"]],
-      "blink": [[3, 7], [4, 7], [10, 7], [11, 7]]
-    },
-    {
-      "id": "heart",
-      "name": "С сердечком",
-      "map": [
-        "..OO.......OO..RR.RR",
-        ".OKPO.....OPKO.RRRRR",
-        ".OKKPOOOOOPKKO..RRR.",
-        "OPPPPPPPPPPPPPO..R..",
-        "OPLLPPPPPPPLLPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OPPPPPPPPPPPPPO.....",
-        "OKKPPPPNPPPPKKO.....",
-        "OPPPPPOPOPPPPPO.....",
-        ".OPPPPPOPPPPPO......",
-        "..OOPPPPPPPOO.......",
-        ".OPPWWWWWWWPPO....OO",
-        ".OPPWWWWWWWPPO...OPO",
-        ".OPPPWWWWWPPPO..OPO.",
-        ".OPPPPPPPPPPPOOOPO..",
-        ".OPDDPPPPPDDPPPPO...",
-        "..OOOOOOOOOOOOOO...."
-      ],
-      "eyes": [[3, 6, "H"], [4, 6, "E"], [3, 7, "E"], [4, 7, "E"], [10, 6, "H"], [11, 6, "E"], [10, 7, "E"], [11, 7, "E"]],
-      "blink": [[3, 7], [4, 7], [10, 7], [11, 7]]
-    }
-  ]
+  {
+   "id": "ginger",
+   "name": "Рыжий",
+   "P": "#f2a65a",
+   "L": "#f8c98f",
+   "D": "#d9873d",
+   "O": "#8a4e1c"
+  },
+  {
+   "id": "gray",
+   "name": "Серый",
+   "P": "#9aa0ab",
+   "L": "#c3c8d0",
+   "D": "#747a85",
+   "O": "#4b505a"
+  },
+  {
+   "id": "black",
+   "name": "Чёрный",
+   "P": "#3a3746",
+   "L": "#55516a",
+   "D": "#2a2834",
+   "O": "#7a7690"
+  },
+  {
+   "id": "white",
+   "name": "Белый",
+   "P": "#eeeaf6",
+   "L": "#ffffff",
+   "D": "#cfc8df",
+   "O": "#8d86a3"
+  },
+  {
+   "id": "mint",
+   "name": "Мятный",
+   "P": "#59d6c0",
+   "L": "#93ead9",
+   "D": "#33b39d",
+   "O": "#1f6f62"
+  },
+  {
+   "id": "pink",
+   "name": "Розовый",
+   "P": "#ff9ac1",
+   "L": "#ffc3da",
+   "D": "#f06fa3",
+   "O": "#9a3d66"
+  }
+ ],
+ "styles": [
+  {
+   "id": "sit",
+   "name": "Сидит",
+   "map": [
+    "..OO.......OO.......",
+    ".OKPO.....OPKO......",
+    ".OKKPOOOOOPKKO......",
+    "OPPPPPPPPPPPPPO.....",
+    "OPLLPPPPPPPLLPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OKKPPPPNPPPPKKO.....",
+    "OPPPPPOPOPPPPPO.....",
+    ".OPPPPPOPPPPPO......",
+    "..OOPPPPPPPOO.......",
+    ".OPPWWWWWWWPPO....OO",
+    ".OPPWWWWWWWPPO...OPO",
+    ".OPPPWWWWWPPPO..OPO.",
+    ".OPPPPPPPPPPPOOOPO..",
+    ".OPDDPPPPPDDPPPPO...",
+    "..OOOOOOOOOOOOOO...."
+   ],
+   "eyes": [
+    [
+     3,
+     6,
+     "H"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     3,
+     7,
+     "E"
+    ],
+    [
+     4,
+     7,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "H"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ],
+    [
+     10,
+     7,
+     "E"
+    ],
+    [
+     11,
+     7,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     10,
+     7
+    ],
+    [
+     11,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "headphones",
+   "name": "В наушниках",
+   "map": [
+    "..OO.......OO.......",
+    ".OKPOAAAAAOPKO......",
+    ".OKKPOOOOOPKKO......",
+    "APPPPPPPPPPPPPA.....",
+    "APLLPPPPPPPLLPA.....",
+    "BBPPPPPPPPPPPBB.....",
+    "BBPPPPPPPPPPPBB.....",
+    "BBPPPPPPPPPPPBB.....",
+    "BBKPPPPNPPPPKBB.....",
+    "OPPPPPOPOPPPPPO.....",
+    ".OPPPPPOPPPPPO......",
+    "..OOPPPPPPPOO.......",
+    ".OPPWWWWWWWPPO....OO",
+    ".OPPWWWWWWWPPO...OPO",
+    ".OPPPWWWWWPPPO..OPO.",
+    ".OPPPPPPPPPPPOOOPO..",
+    ".OPDDPPPPPDDPPPPO...",
+    "..OOOOOOOOOOOOOO...."
+   ],
+   "eyes": [
+    [
+     3,
+     6,
+     "H"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     3,
+     7,
+     "E"
+    ],
+    [
+     4,
+     7,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "H"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ],
+    [
+     10,
+     7,
+     "E"
+    ],
+    [
+     11,
+     7,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     10,
+     7
+    ],
+    [
+     11,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "sleep",
+   "name": "Спит",
+   "map": [
+    "....................",
+    "................ZZZ.",
+    ".................Z..",
+    "...OO.......OO..ZZZ.",
+    "..OKPO.....OPKO.....",
+    "..OKKPOOOOOPKKO.....",
+    ".OPPPPPPPPPPPPPO....",
+    ".OPLLPPPPPPPLLPO....",
+    ".OPPPPPPPPPPPPPO....",
+    ".OPEEPPPPPPPEEPO....",
+    ".OKKPPPPNPPPPKKO....",
+    ".OPPPPPOPOPPPPPOOOO.",
+    "OPPPPPPPPPPPPPPPPPPO",
+    "OPPPPPPPPPPPPPPPPPPO",
+    "OPPPPPPPPPPPPPPLLLPO",
+    "ODDPPPPPPPPPPPPPPDDO",
+    ".OOOOOOOOOOOOOOOOOO.",
+    "...................."
+   ],
+   "eyes": [],
+   "blink": []
+  },
+  {
+   "id": "face",
+   "name": "Мордочка",
+   "map": [
+    "..OO.......OO..",
+    ".OKPO.....OPKO.",
+    ".OKKPOOOOOPKKO.",
+    "OPPPPPPPPPPPPPO",
+    "OPLLPPPPPPPLLPO",
+    "OPPPPPPPPPPPPPO",
+    "OPPPPPPPPPPPPPO",
+    "OPPPPPPPPPPPPPO",
+    "OKKPPPPNPPPPKKO",
+    "OPPPPPOPOPPPPPO",
+    ".OPPPPPOPPPPPO.",
+    "..OOOOOOOOOOO.."
+   ],
+   "eyes": [
+    [
+     3,
+     6,
+     "H"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     3,
+     7,
+     "E"
+    ],
+    [
+     4,
+     7,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "H"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ],
+    [
+     10,
+     7,
+     "E"
+    ],
+    [
+     11,
+     7,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     10,
+     7
+    ],
+    [
+     11,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "heart",
+   "name": "С сердечком",
+   "map": [
+    "..OO.......OO..RR.RR",
+    ".OKPO.....OPKO.RRRRR",
+    ".OKKPOOOOOPKKO..RRR.",
+    "OPPPPPPPPPPPPPO..R..",
+    "OPLLPPPPPPPLLPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OPPPPPPPPPPPPPO.....",
+    "OKKPPPPNPPPPKKO.....",
+    "OPPPPPOPOPPPPPO.....",
+    ".OPPPPPOPPPPPO......",
+    "..OOPPPPPPPOO.......",
+    ".OPPWWWWWWWPPO....OO",
+    ".OPPWWWWWWWPPO...OPO",
+    ".OPPPWWWWWPPPO..OPO.",
+    ".OPPPPPPPPPPPOOOPO..",
+    ".OPDDPPPPPDDPPPPO...",
+    "..OOOOOOOOOOOOOO...."
+   ],
+   "eyes": [
+    [
+     3,
+     6,
+     "H"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     3,
+     7,
+     "E"
+    ],
+    [
+     4,
+     7,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "H"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ],
+    [
+     10,
+     7,
+     "E"
+    ],
+    [
+     11,
+     7,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     10,
+     7
+    ],
+    [
+     11,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "dragon",
+   "name": "Дракон",
+   "map": [
+    "..LO.......OL.......",
+    "..OLO.....OLO.......",
+    "...OPOOOOOPO........",
+    "..OPPPPPPPPPO.......",
+    ".OPPLPPPPPLPPO......",
+    ".OPPPPPPPPPPPO......",
+    ".OPHEPPPPPHEPO......",
+    ".OPEEPPPPPEEPO......",
+    ".OPPPLLLLLPPPO......",
+    ".OPPLELLLELPPO......",
+    "..OPLLLLLLLPO.......",
+    "OO.OOPPPPPOO..OO....",
+    "ODOOPWWWWWPOODDO....",
+    "ODDOPWWWWWPODDO...OO",
+    ".ODOPWWWWWPODO...ORO",
+    "..OOPPWWWPPOO...OPO.",
+    "...OPDPPPDPOOOOOPO..",
+    "...OOOOOOOOPPPPOO..."
+   ],
+   "eyes": [
+    [
+     3,
+     6,
+     "H"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     3,
+     7,
+     "E"
+    ],
+    [
+     4,
+     7,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "H"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ],
+    [
+     10,
+     7,
+     "E"
+    ],
+    [
+     11,
+     7,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     10,
+     7
+    ],
+    [
+     11,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "monkey",
+   "name": "Обезьянка",
+   "map": [
+    "....OOOOOOO.........",
+    "...OPPPPPPPO........",
+    "..OPPPPPPPPPO.......",
+    "OOOPPTTPTTPPOOO.....",
+    "OTOPTTTTTTTPOTO.....",
+    "OTOPTHETHETPOTO.....",
+    ".OOPTEETEETPOO......",
+    "..OPTTTTTTTPO.......",
+    "..OTTTTTTTTTO.......",
+    "..OTTETTTETTO.......",
+    "...OTTEEETTO........",
+    "....OOPPPOO.....OO..",
+    "..OPPPTTTPPPO..O..O.",
+    ".OPPPTTTTTPPPO.O..O.",
+    ".OPPPTTTTTPPPO..OPO.",
+    ".OPPPPTTTPPPPO.OPO..",
+    ".OPDDPPPPPDDPOOPO...",
+    "..OOOOOOOOOOOOOO...."
+   ],
+   "eyes": [
+    [
+     5,
+     5,
+     "H"
+    ],
+    [
+     6,
+     5,
+     "E"
+    ],
+    [
+     5,
+     6,
+     "E"
+    ],
+    [
+     6,
+     6,
+     "E"
+    ],
+    [
+     8,
+     5,
+     "H"
+    ],
+    [
+     9,
+     5,
+     "E"
+    ],
+    [
+     8,
+     6,
+     "E"
+    ],
+    [
+     9,
+     6,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     5,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     8,
+     6
+    ],
+    [
+     9,
+     6
+    ]
+   ]
+  },
+  {
+   "id": "griffin",
+   "name": "Грифончик",
+   "map": [
+    "...O.......O........",
+    "..OWO.....OWO.......",
+    "..OWWOOOOOWWO.......",
+    ".OWWWWWWWWWWWO......",
+    ".OWWWWWWWWWWWO......",
+    ".OWHEWWWWWHEWO......",
+    ".OWEEWWWWWEEWO......",
+    ".OWWWWOYOWWWWO......",
+    ".OWWWOYYYOWWWO......",
+    "..OWWOGYGOWWO.......",
+    "...OOOOGOOOO........",
+    "OO..OPPPPPO..OO.....",
+    "ODOOPPLLLPPOODO.....",
+    "ODDOPLLLLLPODDO..OO.",
+    "ODDDOPLLLPODDDO.ODDO",
+    ".ODDOPPPPPODDO..OPO.",
+    "..OOPDPPPDPOO..OPO..",
+    "...OOOOOOOOOOOOOO..."
+   ],
+   "eyes": [
+    [
+     3,
+     5,
+     "H"
+    ],
+    [
+     4,
+     5,
+     "E"
+    ],
+    [
+     3,
+     6,
+     "E"
+    ],
+    [
+     4,
+     6,
+     "E"
+    ],
+    [
+     10,
+     5,
+     "H"
+    ],
+    [
+     11,
+     5,
+     "E"
+    ],
+    [
+     10,
+     6,
+     "E"
+    ],
+    [
+     11,
+     6,
+     "E"
+    ]
+   ],
+   "blink": [
+    [
+     3,
+     6
+    ],
+    [
+     4,
+     6
+    ],
+    [
+     10,
+     6
+    ],
+    [
+     11,
+     6
+    ]
+   ]
+  }
+ ]
 }

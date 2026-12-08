@@ -34,7 +34,9 @@ export interface Track {
   contentWarning?: string | null;
   lyricsInfo?: { hasAvailableSyncLyrics: boolean; hasAvailableTextLyrics: boolean } | null;
   /** Откуда трек. Нет поля — Яндекс Музыка. */
-  source?: "yandex" | "local";
+  source?: "yandex" | "local" | "vk";
+  /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
+  vkId?: string;
   /** Путь к файлу для своих локальных треков. */
   file?: string;
   /** Обложка из тегов локального файла. */
@@ -74,6 +76,74 @@ export function localToTrack(l: LocalTrack): Track {
 }
 
 export const isLocal = (t: Track) => t.source === "local";
+export const isVk = (t: Track) => t.source === "vk" || t.id.startsWith("vk:");
+
+// ---------- VK Музыка (vk-core) ----------
+
+export interface VkThumb {
+  photo_300?: string | null;
+  photo_600?: string | null;
+  photo_1200?: string | null;
+}
+export interface VkAudio {
+  id: number;
+  owner_id: number;
+  artist: string;
+  title: string;
+  duration: number;
+  url: string;
+  access_key?: string | null;
+  album?: { id: number; owner_id: number; title: string; access_key?: string | null; thumb?: VkThumb | null } | null;
+}
+export interface VkPlaylist {
+  id: number;
+  owner_id: number;
+  title: string;
+  description: string;
+  count: number;
+  access_key?: string | null;
+  photo?: VkThumb | null;
+  thumbs: VkThumb[];
+}
+export interface VkUser {
+  id: number;
+  first_name: string;
+  last_name: string;
+  photo_100?: string | null;
+}
+export interface VkItems<T> {
+  count: number;
+  items: T[];
+}
+export interface VkCatalogBlock {
+  title: string;
+  audios: VkAudio[];
+  playlists: VkPlaylist[];
+}
+
+export function vkFullId(a: { owner_id: number; id: number; access_key?: string | null }) {
+  return a.access_key ? `${a.owner_id}_${a.id}_${a.access_key}` : `${a.owner_id}_${a.id}`;
+}
+
+export function vkToTrack(a: VkAudio): Track {
+  const th = a.album?.thumb;
+  const img = th?.photo_600 ?? th?.photo_300 ?? th?.photo_1200 ?? null;
+  return {
+    id: `vk:${a.owner_id}_${a.id}`,
+    title: a.title,
+    durationMs: a.duration * 1000,
+    artists: a.artist ? [{ id: "", name: a.artist, genres: [] }] : [],
+    albums: a.album?.title ? [{ id: "", title: a.album.title, artists: [], coverUri: img }] : [],
+    coverUri: img,
+    source: "vk",
+    vkId: vkFullId(a),
+  };
+}
+
+export function vkPlaylistCover(p: VkPlaylist) {
+  const t = p.photo ?? p.thumbs[0];
+  return t?.photo_300 ?? t?.photo_600 ?? undefined;
+}
 
 // ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
 
@@ -261,7 +331,24 @@ export const api = {
   lyrics: (id: string) => invoke<Lyrics | null>("lyrics", { id }),
 
   downloadsList: () => invoke<Downloaded[]>("downloads_list"),
-  downloadTrack: (track: Track) => invoke<Downloaded>("download_track", { track }),
+  downloadTrack: (track: Track) =>
+    isVk(track)
+      ? invoke<Downloaded>("vk_download", { track, fullId: track.vkId, cover: track.coverUri ?? null })
+      : invoke<Downloaded>("download_track", { track }),
+  vkAccount: () => invoke<VkUser | null>("vk_account"),
+  vkOpenLogin: () => invoke<void>("vk_open_login"),
+  vkLogout: () => invoke<void>("vk_logout"),
+  vkMy: () => invoke<VkAudio[]>("vk_my"),
+  vkSearch: (q: string, offset = 0) => invoke<VkItems<VkAudio>>("vk_search", { q, offset }),
+  vkPlaylists: () => invoke<VkItems<VkPlaylist>>("vk_playlists"),
+  vkPlaylist: (ownerId: number, playlistId: number, accessKey?: string | null) =>
+    invoke<VkItems<VkAudio>>("vk_playlist", { ownerId, playlistId, accessKey: accessKey ?? null }),
+  vkCatalog: () => invoke<VkCatalogBlock[]>("vk_catalog"),
+  vkMix: () => invoke<VkAudio[]>("vk_mix"),
+  vkAdd: (ownerId: number, id: number, accessKey?: string | null) =>
+    invoke<number>("vk_add", { ownerId, id, accessKey: accessKey ?? null }),
+  vkDelete: (ownerId: number, id: number) => invoke<number>("vk_delete", { ownerId, id }),
+  vkFile: (fullId: string) => invoke<string>("vk_file", { fullId }),
   deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
   deleteAllDownloads: () => invoke<void>("delete_all_downloads"),
 
@@ -296,6 +383,7 @@ export function fmtSize(bytes: number) {
 /** Адреса обложек приходят как `avatars.yandex.net/.../%%` — подставляем размер. */
 export function cover(uri: string | null | undefined, size = 200): string | undefined {
   if (!uri) return undefined;
+  if (uri.startsWith("http")) return uri; // VK отдаёт полные адреса
   return "https://" + uri.replace("%%", `${size}x${size}`);
 }
 

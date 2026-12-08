@@ -8,11 +8,14 @@ import { Cat } from "./Cat";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
 import { LocalView } from "./LocalView";
+import { VkGate, VkPlaylistView, VkView } from "./VkView";
+import { useVk, vkCheck, vkLogout } from "./vk";
 import { loadLikes, stop } from "./player";
 import { LyricsPanel, Panel, PlayerBar, QueuePanel } from "./PlayerBar";
 import { AlbumView, ArtistView, ChartView, CollectionView, HomeView, PlaylistView, SearchView } from "./views";
 
 void loadDownloads();
+void vkCheck();
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -268,13 +271,28 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <SectionHead
               icon="music"
               label="VK Музыка"
-              active={false}
+              active={section === "vk"}
               expandable
               open={open === "vk"}
-              onClick={() => setOpen(open === "vk" ? null : "vk")}
+              onClick={() => toggle("vk", { name: "vk", tab: "mine" })}
             />
             <Sub open={open === "vk"}>
-              <div className="soon-note">Скоро: вход в VK, своя волна, поиск и коллекция.</div>
+              {(
+                [
+                  ["mine", "Мои треки", "library"],
+                  ["search", "Поиск", "search"],
+                  ["playlists", "Плейлисты", "music"],
+                  ["catalog", "Подборки", "home"],
+                ] as const
+              ).map(([tab, label, icon]) => (
+                <NavItem
+                  key={tab}
+                  icon={icon}
+                  label={label}
+                  active={route.name === "vk" && (route.tab ?? "mine") === tab}
+                  onClick={() => nav.go({ name: "vk", tab })}
+                />
+              ))}
             </Sub>
 
             <SectionHead
@@ -307,27 +325,13 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
           <button className={"nav-item settings-link" + (route.name === "settings" ? " on" : "")} onClick={() => nav.go({ name: "settings" })}>
             <Icon name="settings" /> Настройки
           </button>
-          <div className="account">
-            {account ? (
-              <>
-                <div>
-                  <div className="acc-name">{name}</div>
-                  <div className={"acc-plus" + (hasPlus ? " on" : "")}>
-                    Яндекс · {hasPlus ? "Плюс активен" : "без Плюса — 30 сек"}
-                  </div>
-                </div>
-                <button className="link" onClick={yandex.onLogout}>
-                  Выйти
-                </button>
-              </>
-            ) : account === null ? (
-              <button className="cat-login" onClick={() => nav.go({ name: "home" })} title="Подключить музыку">
-                <Cat />
-              </button>
-            ) : (
-              <span className="muted small">Проверяю вход…</span>
-            )}
-          </div>
+          <Accounts
+            yandexName={name}
+            hasPlus={!!hasPlus}
+            yandexChecking={account === undefined}
+            onYandexLogout={yandex.onLogout}
+            onConnect={() => nav.go({ name: account ? "vk" : "home" })}
+          />
         </aside>
 
         <main className="content">
@@ -352,6 +356,14 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <LikesView yandexReady={!!account} />
           ) : route.name === "settings" ? (
             <SettingsView />
+          ) : route.name === "vk" ? (
+            <VkGate>
+              <VkView tab={route.tab} />
+            </VkGate>
+          ) : route.name === "vkPlaylist" ? (
+            <VkGate>
+              <VkPlaylistView key={route.ownerId + "_" + route.id} {...route} />
+            </VkGate>
           ) : (
             <YandexGate auth={yandex}>
               <YandexRoute route={route} uid={account?.account.uid ?? ""} />
@@ -373,6 +385,7 @@ function sectionOf(r: Route): SectionId | null {
   if (r.name === "settings") return null;
   if (r.name === "likes") return "likes";
   if (r.name === "downloads") return "local";
+  if (r.name === "vk" || r.name === "vkPlaylist") return "vk";
   return "yandex";
 }
 
@@ -435,4 +448,56 @@ function YandexRoute({ route, uid }: { route: Route; uid: string }) {
     default:
       return null;
   }
+}
+
+/** Блок внизу меню: котик и все подключённые сервисы, у каждого — свой «Выйти». */
+function Accounts({
+  yandexName,
+  hasPlus,
+  yandexChecking,
+  onYandexLogout,
+  onConnect,
+}: {
+  yandexName: string | null;
+  hasPlus: boolean;
+  yandexChecking: boolean;
+  onYandexLogout: () => void;
+  onConnect: () => void;
+}) {
+  const vk = useVk();
+  const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
+  const none = !yandexName && !vkName && !yandexChecking && vk.user !== undefined;
+  return (
+    <div className="account">
+      <button className="cat-login small" onClick={onConnect} title={none ? "Подключить музыку" : "Sonora"}>
+        <Cat size={44} />
+      </button>
+      <div className="acc-list">
+        {yandexName && (
+          <div className="acc-row">
+            <div className="grow">
+              <div className="acc-name">{yandexName}</div>
+              <div className={"acc-plus" + (hasPlus ? " on" : "")}>Яндекс · {hasPlus ? "Плюс активен" : "без Плюса — 30 сек"}</div>
+            </div>
+            <button className="link" onClick={onYandexLogout} title="Выйти из Яндекса">
+              Выйти
+            </button>
+          </div>
+        )}
+        {vkName && (
+          <div className="acc-row">
+            <div className="grow">
+              <div className="acc-name">{vkName}</div>
+              <div className="acc-plus on">VK Музыка</div>
+            </div>
+            <button className="link" onClick={vkLogout} title="Выйти из VK">
+              Выйти
+            </button>
+          </div>
+        )}
+        {none && <div className="muted small">Сервисы не подключены</div>}
+        {(yandexChecking || vk.user === undefined) && !yandexName && !vkName && <div className="muted small">Проверяю вход…</div>}
+      </div>
+    </div>
+  );
 }

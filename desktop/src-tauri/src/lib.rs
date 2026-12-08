@@ -12,6 +12,7 @@ use ym_core::*;
 
 mod downloads;
 mod local;
+mod vk;
 use downloads::{Downloaded, Downloads};
 
 pub(crate) struct AppState {
@@ -407,6 +408,8 @@ pub fn run() {
             local::allow_folders(app.handle(), &saved);
             let _ = app.asset_protocol_scope().allow_directory(data.join("covers"), true);
             app.manage(local::LocalState { store, covers: data.join("covers") });
+            app.manage(vk::VkState::load(config, data.join("vk_cache")));
+            let _ = app.asset_protocol_scope().allow_directory(data.join("vk_cache"), true);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -463,6 +466,19 @@ pub fn run() {
             local::import_parse,
             local::get_setting,
             local::set_setting,
+            vk::vk_account,
+            vk::vk_open_login,
+            vk::vk_logout,
+            vk::vk_my,
+            vk::vk_search,
+            vk::vk_playlists,
+            vk::vk_playlist,
+            vk::vk_catalog,
+            vk::vk_mix,
+            vk::vk_add,
+            vk::vk_delete,
+            vk::vk_file,
+            vk::vk_download,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");

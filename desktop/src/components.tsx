@@ -1,8 +1,8 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, errText, fmtTime, isLocal, Playlist, Track } from "./api";
+import { api, errText, fmtTime, isLocal, isVk, Playlist, Track } from "./api";
 import { coverOf, download, removeDownload, useDownloads } from "./downloads";
 import { useNav } from "./nav";
-import { addToQueue, playTracks, toggle, toggleLike, usePlayer } from "./player";
+import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer } from "./player";
 
 // ---------- иконки ----------
 
@@ -221,11 +221,11 @@ export function TrackList({
               </span>
             ) : (
               <button
-                className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
+                className={"icon-btn like" + (isLiked(t) ? " on" : "")}
                 onClick={() => toggleLike(t)}
                 title="Мне нравится"
               >
-                <Icon name="heart" size={18} filled={p.liked.has(t.id)} />
+                <Icon name="heart" size={18} filled={isLiked(t)} />
               </button>
             )}
             <DlMark status={isLocal(t) || dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} />
@@ -356,7 +356,7 @@ function TrackMenu({
             ) : (
               <button onClick={act(() => download([track]))}>Скачать</button>
             ))}
-          {!isLocal(track) && (
+          {!isLocal(track) && !isVk(track) && (
             <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
               Добавить в плейлист…
             </button>
@@ -369,7 +369,7 @@ function TrackMenu({
               К исполнителю
             </button>
           )}
-          {!isLocal(track) && <button
+          {!isLocal(track) && !isVk(track) && <button
             onClick={() =>
               api
                 .similarTracks(track.id)

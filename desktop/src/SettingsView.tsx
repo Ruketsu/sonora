@@ -97,7 +97,7 @@ export function SettingsView() {
       </section>
 
       <section className="set-card">
-        <h2>Котик</h2>
+        <h2>Питомец</h2>
         <div className="cat-preview">
           <Cat size={140} />
         </div>
@@ -122,7 +122,7 @@ export function SettingsView() {
             />
           ))}
         </div>
-        <p className="muted small">Котик появляется там, где сервис ещё не подключён.</p>
+        <p className="muted small">Питомец живёт внизу меню и встречает там, где сервис ещё не подключён.</p>
       </section>
 
       <section className="set-card">

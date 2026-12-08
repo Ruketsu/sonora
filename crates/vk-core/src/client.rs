@@ -12,13 +12,20 @@ use crate::{Error, Result};
 const CLIENT_ID: &str = "2685278";
 const CLIENT_SECRET: &str = "lxhD8OD7dMsqtXIm5IUY";
 const UA: &str = "KateMobileAndroid/56 lite-460 (Android 4.4.2; SDK 19; x86; unknown Android SDK built for x86; en)";
-const API: &str = "https://api.vk.com/method";
-const V: &str = "5.131";
+const API: &str = "https://api.vk.ru/method";
+const API_OLD: &str = "https://api.vk.com/method";
+const V: &str = "5.199";
+/// Веб-клиент vk.com: единственный найденный, чей токен со страницы входа открывает
+/// «Мои аудио», поиск и каталог. Токен живёт сутки, продлевается той же страницей.
+const WEB_ID: &str = "6287487";
+const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Приложение VK, от имени которого получен токен (от него зависят доступные методы).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum AppClient {
+    /// Сайт vk.com — основной (вход через страницу VK ID).
     #[default]
+    Web,
     Kate,
     /// Официальное приложение VK для Android: выдаёт QR-коды для входа.
     VkAndroid,
@@ -27,18 +34,21 @@ pub enum AppClient {
 impl AppClient {
     fn id(self) -> &'static str {
         match self {
+            AppClient::Web => WEB_ID,
             AppClient::Kate => CLIENT_ID,
             AppClient::VkAndroid => "2274003",
         }
     }
     fn secret(self) -> &'static str {
         match self {
+            AppClient::Web => "",
             AppClient::Kate => CLIENT_SECRET,
             AppClient::VkAndroid => "hHbZxrka2uZ6jB1inYsH",
         }
     }
     fn ua(self) -> &'static str {
         match self {
+            AppClient::Web => WEB_UA,
             AppClient::Kate => UA,
             AppClient::VkAndroid => "VKAndroidApp/8.52-14102 (Android 13; SDK 33; arm64-v8a; Sonora; ru; 2400x1080)",
         }
@@ -76,11 +86,26 @@ pub enum QrStatus {
 /// Пользователь входит на сайте VK любым способом VK ID; после входа браузер
 /// попадает на `oauth.vk.com/blank.html#access_token=…&user_id=…`.
 pub fn auth_url() -> String {
+    auth_url_for(AppClient::Web)
+}
+
+/// Страница входа для конкретного приложения. Без `revoke`: при живой сессии VK
+/// страница сразу отдаёт новый токен — так работает тихое продление.
+pub fn auth_url_for(app: AppClient) -> String {
     // redirect_uri закодирован: иначе часть браузеров склеивает его с остальными
     // параметрами («blank.html&display…» → 404 без токена).
     format!(
-        "https://oauth.vk.com/authorize?client_id={CLIENT_ID}&display=page&response_type=token&revoke=1&v={V}&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html"
+        "https://oauth.vk.ru/authorize?client_id={}&display=page&response_type=token&v={V}&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html",
+        app.id()
     )
+}
+
+/// Токен, id пользователя и срок жизни (секунды; 0 — бессрочный) из адреса после входа.
+pub fn token_info_from_url(url: &str) -> Option<(String, i64, u64)> {
+    let (token, user_id) = token_from_url(url)?;
+    let part = url.split_once('#').map(|x| x.1).unwrap_or("");
+    let exp = part.split('&').find_map(|kv| kv.strip_prefix("expires_in=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some((token, user_id, exp))
 }
 
 /// Токен и id пользователя из адреса после входа (или из вставленной ссылки).
@@ -127,14 +152,19 @@ impl Default for VkClient {
 
 impl VkClient {
     pub fn new() -> Self {
-        Self::for_app(AppClient::Kate)
+        Self::for_app(AppClient::Web)
     }
 
     /// Клиент от имени конкретного приложения VK (UA и id должны совпадать с токеном).
     pub fn for_app(app: AppClient) -> Self {
         let mut h = HeaderMap::new();
         h.insert(USER_AGENT, HeaderValue::from_static(app.ua()));
-        let http = reqwest::Client::builder().default_headers(h).gzip(true).build().expect("http client");
+        let http = reqwest::Client::builder()
+            .default_headers(h)
+            .gzip(true)
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .build()
+            .expect("http client");
         Self { http, app, session: Default::default() }
     }
 
@@ -290,7 +320,11 @@ impl VkClient {
         let token = self.token().ok_or_else(|| Error::Auth("не выполнен вход в VK".into()))?;
         let mut q: Vec<(&str, String)> = vec![("access_token", token), ("v", V.into())];
         q.extend(params.iter().cloned());
-        let v: Value = self.http.post(format!("{API}/{method}")).form(&q).send().await?.json().await?;
+        // Основной адрес — api.vk.ru: api.vk.com из части сетей в России не отвечает.
+        let v: Value = match self.http.post(format!("{API}/{method}")).form(&q).send().await {
+            Ok(r) => r.json().await?,
+            Err(_) => self.http.post(format!("{API_OLD}/{method}")).form(&q).send().await?.json().await?,
+        };
         if let Some(e) = v.get("error") {
             let code = e.get("error_code").and_then(Value::as_i64).unwrap_or(0);
             let msg = e.get("error_msg").and_then(Value::as_str).unwrap_or("ошибка").to_owned();
@@ -377,6 +411,22 @@ impl VkClient {
         self.call("audio.get", &p).await
     }
 
+    /// Треки по полным id («owner_id_id[_access_key]»), со свежими ссылками.
+    pub async fn by_ids(&self, ids: &[String]) -> Result<Vec<Audio>> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(100) {
+            let list: Vec<Audio> = self.call("audio.getById", &[("audios", chunk.join(","))]).await?;
+            out.extend(list);
+        }
+        Ok(out)
+    }
+
+    /// Главная страница каталога VK Музыки: блоки с треками и плейлистами.
+    pub async fn catalog(&self) -> Result<Vec<CatalogBlock>> {
+        let v: Value = self.call("catalog.getAudio", &[("need_blocks", "1".into())]).await?;
+        Ok(parse_catalog(&v))
+    }
+
     /// Добавить в «Мои аудио» (аналог лайка).
     pub async fn add(&self, a: &Audio) -> Result<i64> {
         let mut p = vec![("audio_id", a.id.to_string()), ("owner_id", a.owner_id.to_string())];
@@ -402,4 +452,56 @@ impl VkClient {
             .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
             .ok_or_else(|| Error::Api("VK не отдал ссылку на трек (возможно, он недоступен в вашем регионе)".into()))
     }
+}
+
+/// Разбор ответа catalog.getAudio: блоки ссылаются на треки/плейлисты по «owner_id_id».
+fn parse_catalog(v: &Value) -> Vec<CatalogBlock> {
+    use std::collections::HashMap;
+    let audios: HashMap<String, Audio> = v
+        .get("audios")
+        .and_then(|a| serde_json::from_value::<Vec<Audio>>(a.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| (format!("{}_{}", a.owner_id, a.id), a))
+        .collect();
+    let playlists: HashMap<String, AudioPlaylist> = v
+        .get("playlists")
+        .and_then(|a| serde_json::from_value::<Vec<AudioPlaylist>>(a.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| (format!("{}_{}", p.owner_id, p.id), p))
+        .collect();
+    let ids = |b: &Value, key: &str| -> Vec<String> {
+        b.get(key)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    let sections = v.pointer("/catalog/sections").and_then(Value::as_array).cloned().unwrap_or_default();
+    let Some(section) = sections.first() else { return out };
+    let mut title = String::new();
+    for b in section.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default() {
+        // Заголовки идут отдельными блоками перед содержимым.
+        if let Some(t) = b.pointer("/layout/title").and_then(Value::as_str) {
+            if !t.is_empty() {
+                title = t.to_owned();
+            }
+        }
+        let a: Vec<Audio> = ids(&b, "audios_ids").iter().filter_map(|k| audios.get(k).cloned()).collect();
+        let p: Vec<AudioPlaylist> = ids(&b, "playlists_ids").iter().filter_map(|k| playlists.get(k).cloned()).collect();
+        if a.is_empty() && p.is_empty() {
+            continue;
+        }
+        let t = if title.is_empty() { "Подборка".to_owned() } else { std::mem::take(&mut title) };
+        // Соседние блоки одного раздела склеиваем.
+        match out.last_mut() {
+            Some(CatalogBlock { title: lt, audios: la, playlists: lp }) if t == "Подборка" && !lt.is_empty() => {
+                la.extend(a);
+                lp.extend(p);
+            }
+            _ => out.push(CatalogBlock { title: t, audios: a, playlists: p }),
+        }
+    }
+    out
 }

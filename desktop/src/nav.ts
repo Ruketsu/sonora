@@ -10,7 +10,9 @@ export type Route =
   | { name: "settings" }
   | { name: "downloads"; tab?: "all" | "downloaded" | "files" }
   | { name: "album"; id: string }
-  | { name: "artist"; id: string };
+  | { name: "artist"; id: string }
+  | { name: "vk"; tab?: "mine" | "search" | "playlists" | "catalog" }
+  | { name: "vkPlaylist"; ownerId: number; id: number; accessKey?: string | null; title: string };
 
 export interface Nav {
   route: Route;

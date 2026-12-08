@@ -57,7 +57,7 @@ import ru.ruketsu.sonora.ui.Muted
 import ru.ruketsu.sonora.ui.PixelCat
 import ru.ruketsu.sonora.ui.Prefs
 
-/** Настройки: оформление, котик, загрузки, обновления. */
+/** Настройки: оформление, питомец, загрузки, обновления. */
 @Composable
 fun SettingsScreen() {
     val nav = LocalNav.current
@@ -129,7 +129,7 @@ private fun AppearanceCard() {
 private fun CatCard() {
     val cat by Prefs.cat.collectAsState()
     val data = Prefs.cats
-    Card("Котик") {
+    Card("Питомец") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp) }
         Label("Стиль")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

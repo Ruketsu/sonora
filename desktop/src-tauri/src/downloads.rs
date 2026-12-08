@@ -33,6 +33,10 @@ pub struct Downloads {
 
 /// Имя файла из id трека: только цифры/буквы, остальное отбрасываем.
 fn safe(id: &str) -> String {
+    // VK: «vk:owner_id» — имя «vk<owner>_<id>».
+    if let Some(rest) = id.strip_prefix("vk:") {
+        return format!("vk{}", rest.chars().filter(|c| c.is_ascii_digit() || *c == '_' || *c == '-').collect::<String>());
+    }
     id.split(':').next().unwrap_or(id).chars().filter(|c| c.is_ascii_alphanumeric()).collect()
 }
 
@@ -93,6 +97,40 @@ impl Downloads {
         }
         items.clear();
         self.save(&items);
+    }
+
+    /// Добавляет уже скачанный файл (VK) в загрузки, с обложкой по прямой ссылке.
+    pub async fn add_file(&self, track: Track, src: &Path, cover_url: Option<&str>, http: &reqwest::Client) -> Result<Downloaded, String> {
+        let name = safe(&track.id);
+        let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("mp3");
+        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let file = self.dir.join(format!("{name}.{ext}"));
+        let size = fs::copy(src, &file).map_err(|e| e.to_string())?;
+        let mut cover = None;
+        if let Some(url) = cover_url {
+            if let Ok(r) = http.get(url).send().await {
+                if let Ok(b) = r.bytes().await {
+                    let dest = self.dir.join("covers").join(format!("{name}.jpg"));
+                    let _ = fs::create_dir_all(self.dir.join("covers"));
+                    if fs::write(&dest, &b).is_ok() {
+                        cover = Some(dest.to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        let d = Downloaded {
+            track,
+            file: file.to_string_lossy().into_owned(),
+            cover,
+            size,
+            added: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
+            lyrics: None,
+        };
+        let mut items = self.items.lock().unwrap();
+        items.retain(|x| safe(&x.track.id) != name);
+        items.insert(0, d.clone());
+        self.save(&items);
+        Ok(d)
     }
 
     /// Скачивает трек (если ещё нет) вместе с обложкой и текстом.

@@ -85,3 +85,12 @@ pub struct VkUser {
     pub last_name: String,
     pub photo_100: Option<String>,
 }
+
+/// Блок каталога VK Музыки: заголовок и треки или плейлисты.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CatalogBlock {
+    pub title: String,
+    pub audios: Vec<Audio>,
+    pub playlists: Vec<AudioPlaylist>,
+}

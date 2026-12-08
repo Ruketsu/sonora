@@ -1543,3 +1543,35 @@ input[type="range"]:hover::-webkit-slider-thumb {
     font-size: 30px;
   }
 }
+
+/* ---------- блок аккаунтов: котик + подключённые сервисы ---------- */
+.account {
+  justify-content: flex-start;
+  align-items: center;
+}
+.cat-login.small {
+  width: auto;
+  padding: 0;
+  flex: none;
+}
+.acc-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.acc-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.acc-row .acc-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, artistNames, errText, fmtTime, isLocal, Lyrics } from "./api";
+import { api, artistNames, errText, fmtTime, isLocal, isVk, Lyrics } from "./api";
 import { Icon, Loader } from "./components";
 import { clearDlError, coverOf, useDownloads } from "./downloads";
 import { useNav } from "./nav";
@@ -16,6 +16,7 @@ import {
   setVolume,
   toggle,
   toggleLike,
+  isLiked,
   toggleMute,
   toggleShuffle,
   usePlayer,
@@ -74,18 +75,18 @@ export function PlayerBar({ panel, setPanel }: { panel: Panel; setPanel: (p: Pan
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a>
+                    {a.id ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : a.name}
                   </span>
                 ))}
               </div>
             </div>
             {!isLocal(t) && (
               <button
-                className={"icon-btn like" + (p.liked.has(t.id) ? " on" : "")}
+                className={"icon-btn like" + (isLiked(t) ? " on" : "")}
                 onClick={() => toggleLike(t)}
                 title="Мне нравится"
               >
-                <Icon name="heart" filled={p.liked.has(t.id)} />
+                <Icon name="heart" filled={isLiked(t)} />
               </button>
             )}
             {p.wave && (
@@ -333,7 +334,7 @@ export function LyricsPanel() {
     setLyr(undefined);
     setErr(null);
     if (!t) return;
-    if (isLocal(t)) {
+    if (isLocal(t) || isVk(t)) {
       setLyr(null); // у своих файлов текста из сервиса нет
       return;
     }
