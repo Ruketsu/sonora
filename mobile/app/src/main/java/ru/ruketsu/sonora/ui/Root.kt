@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -79,6 +80,18 @@ fun SonoraRoot() {
     LaunchedEffect(Unit) {
         YandexSession.check()
         ru.ruketsu.sonora.data.Vk.check()
+    }
+    // Лайки с других устройств: обновляем при возвращении в приложение и раз в 2 минуты.
+    val account by YandexSession.account.collectAsState()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(account != null) {
+        if (account == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                PlayerHub.loadLikes()
+                kotlinx.coroutines.delay(120_000)
+            }
+        }
     }
     Box(Modifier.fillMaxSize().background(Bg)) { MainScaffold() }
 }

@@ -10,7 +10,7 @@ import ru.ruketsu.sonora.data.Ym
 
 /** Оформление: тема (dark|light|oled|system), акцент, масштаб. Те же ключи, что на ПК. */
 @Serializable
-data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f, val snow: Boolean = true)
+data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 0f, val snow: Boolean = true)
 
 @Serializable
 data class CatPrefs(
@@ -96,7 +96,11 @@ object Prefs {
         AccentOption("green", "Зелёный", 0xFF36C26B),
         AccentOption("red", "Красный", 0xFFFF4F6A),
     )
-    val SCALES = listOf(0.9f, 1f, 1.1f, 1.25f)
+    /** 0 — «Авто»: подбирается по ширине экрана. */
+    val SCALES = listOf(0f, 0.9f, 1f, 1.1f, 1.25f)
+
+    /** Авто-масштаб: узкий телефон — мельче, планшет — крупнее. */
+    fun autoScale(widthDp: Int): Float = (Math.round((widthDp / 411f).coerceIn(0.85f, 1.15f) * 20) / 20f)
 
     lateinit var cats: CatsData
         private set

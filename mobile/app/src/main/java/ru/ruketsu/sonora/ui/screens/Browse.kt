@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.foundation.layout.width
 import ru.ruketsu.sonora.data.StationInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -353,6 +354,15 @@ private fun StationsBlock(forYou: List<StationInfo>) {
         else -> fromAll
     }.distinctBy { it.id }
 
+    var recent by remember { mutableStateOf(ru.ruketsu.sonora.data.Local.setting("recent_stations")?.split(",")?.filter { it.isNotBlank() }.orEmpty()) }
+    fun play(s: StationInfo) {
+        recent = (listOf(s.id) + recent.filter { it != s.id }).take(8)
+        ru.ruketsu.sonora.data.Local.setSetting("recent_stations", recent.joinToString(","))
+        if (wave?.station == s.id) PlayerHub.toggle() else PlayerHub.startWave(s.id, s.name)
+    }
+    val byId = (forYou + all.data.orEmpty()).associateBy { it.id }
+    val recentList = recent.mapNotNull { byId[it] }
+
     SectionTitle("Станции")
     OutlinedTextField(
         value = q,
@@ -373,21 +383,41 @@ private fun StationsBlock(forYou: List<StationInfo>) {
             }
         }
     }
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // Поджанров сотни — показываем первые 80, остальное через поиск.
-        list.take(80).forEach { s ->
-            FilterChip(
-                selected = wave?.station == s.id,
-                onClick = { PlayerHub.startWave(s.id, s.name) },
-                label = { Text(s.name) },
-                leadingIcon = s.iconUri?.let { { CoverImage(coverUrl(it, 50), 22.dp, CircleShape) } },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
-            )
+    if (f.isEmpty() && recentList.isNotEmpty()) {
+        Text("Недавние", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recentList.size) { i -> StationTile(recentList[i], wave?.station == recentList[i].id, Modifier.width(140.dp)) { play(recentList[i]) } }
+        }
+    }
+    // Поджанров сотни — показываем первые 80, остальное через поиск.
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        list.take(80).chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { s -> StationTile(s, wave?.station == s.id, Modifier.weight(1f)) { play(s) } }
+                if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
         }
         if (list.isEmpty()) Text(if (all.loading) "Загружаю станции…" else "Ничего не нашлось", color = Muted)
     }
     if (list.size > 80) Text("и ещё ${list.size - 80} — найдите через поиск", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+}
+
+/** Плитка станции: цвет станции фоном, иконка и название. */
+@Composable
+private fun StationTile(s: StationInfo, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val playing by PlayerHub.playing.collectAsState()
+    val base = runCatching { Color(android.graphics.Color.parseColor(s.color)) }.getOrDefault(Accent)
+    Box(
+        modifier
+            .height(84.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.3f))))
+            .then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+    ) {
+        s.iconUri?.let { CoverImage(coverUrl(it, 100), 28.dp, RoundedCornerShape(4.dp)) }
+        if (on) Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
+        Text(s.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, lineHeight = 15.sp, modifier = Modifier.align(Alignment.BottomStart))
+    }
 }

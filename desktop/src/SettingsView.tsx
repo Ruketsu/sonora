@@ -6,7 +6,7 @@ import { api, errText } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { Cat } from "./Cat";
 import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
-import { ACCENTS, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
+import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
   | { kind: "idle" }
@@ -123,7 +123,7 @@ export function SettingsView() {
         <div className="seg">
           {SCALES.map((s) => (
             <button key={s} className={ui.scale === s ? "on" : ""} onClick={() => setUiPrefs({ scale: s })}>
-              {Math.round(s * 100)}%
+              {s ? `${Math.round(s * 100)}%` : `Авто (${Math.round(autoScale() * 100)}%)`}
             </button>
           ))}
         </div>

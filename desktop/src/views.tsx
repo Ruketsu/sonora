@@ -16,7 +16,7 @@ import {
 } from "./api";
 import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
-import { playTracks, startWave, usePlayer } from "./player";
+import { playTracks, startWave, toggle, usePlayer } from "./player";
 
 // ---------- общие сетки ----------
 
@@ -148,7 +148,7 @@ export function HomeView() {
         <div>
           <h1>Моя волна</h1>
           <p className="muted">Бесконечный поток под ваш вкус. Лайки и пропуски её настраивают.</p>
-          <button className="btn primary big" onClick={() => startWave()}>
+          <button className="btn primary big" onClick={() => (waveOn ? toggle() : startWave())}>
             <Icon name={waveOn && p.playing ? "pause" : "play"} size={20} />
             {waveOn ? "Волна играет" : "Запустить"}
           </button>
@@ -694,6 +694,15 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
     return res.filter((s) => !seen.has(s.id) && seen.add(s.id));
   }, [all.data, forYou, tab, q]);
   const total = all.data?.length ?? 0;
+  const [recent, setRecent] = useState<string[]>(() => JSON.parse(localStorage.getItem("recent_stations") ?? "[]"));
+  const play = (s: StationInfo) => {
+    const r = [s.id, ...recent.filter((x) => x !== s.id)].slice(0, 8);
+    setRecent(r);
+    localStorage.setItem("recent_stations", JSON.stringify(r));
+    void startWave(s.id, s.name);
+  };
+  const byId = new Map([...forYou, ...(all.data ?? [])].map((s) => [s.id, s]));
+  const recentList = recent.map((id) => byId.get(id)).filter((s): s is StationInfo => !!s);
 
   return (
     <Section
@@ -716,20 +725,39 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
           ))}
         </div>
       )}
-      <div className="chips">
+      {!q && recentList.length > 0 && (
+        <>
+          <div className="muted small station-sub">Недавние</div>
+          <div className="station-row">
+            {recentList.map((s) => (
+              <StationTile key={s.id} s={s} on={p.wave?.station === s.id} onClick={() => play(s)} />
+            ))}
+          </div>
+        </>
+      )}
+      <div className="station-grid">
         {list.map((s) => (
-          <button
-            key={s.id}
-            className={"chip" + (p.wave?.station === s.id ? " on" : "")}
-            style={s.color ? { borderColor: s.color } : undefined}
-            onClick={() => startWave(s.id, s.name)}
-          >
-            {s.iconUri && <img src={cover(s.iconUri, 50)} alt="" loading="lazy" />}
-            {s.name}
-          </button>
+          <StationTile key={s.id} s={s} on={p.wave?.station === s.id} onClick={() => play(s)} />
         ))}
-        {!list.length && <div className="muted">{all.loading ? "Загружаю станции…" : "Ничего не нашлось"}</div>}
       </div>
+      {!list.length && <div className="muted">{all.loading ? "Загружаю станции…" : "Ничего не нашлось"}</div>}
     </Section>
+  );
+}
+
+/** Плитка станции: цвет станции фоном, иконка и название. */
+function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick: () => void }) {
+  const p = usePlayer();
+  return (
+    <button
+      className={"station-tile" + (on ? " on" : "")}
+      style={{ ["--st" as string]: s.color || "var(--accent)" }}
+      onClick={() => (on ? toggle() : onClick())}
+      title={s.name}
+    >
+      {s.iconUri ? <img src={cover(s.iconUri, 100)} alt="" loading="lazy" /> : <Icon name="wave" size={28} />}
+      <span>{s.name}</span>
+      {on && <Icon name={p.playing ? "pause" : "play"} size={18} />}
+    </button>
   );
 }

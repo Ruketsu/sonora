@@ -89,7 +89,7 @@ fun SonoraTheme(content: @Composable () -> Unit) {
 
     // Размер интерфейса: масштабируем плотность (и шрифты вместе с ней).
     val d = LocalDensity.current
-    CompositionLocalProvider(LocalPalette provides p, LocalDensity provides Density(d.density * ui.scale, d.fontScale)) {
+    CompositionLocalProvider(LocalPalette provides p, LocalDensity provides Density(d.density * (if (ui.scale > 0f) ui.scale else Prefs.autoScale(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)), d.fontScale)) {
         MaterialTheme(colorScheme = scheme) {
             Surface(color = p.bg, contentColor = p.text) {
                 androidx.compose.foundation.layout.Box {

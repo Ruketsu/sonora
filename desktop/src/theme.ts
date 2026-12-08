@@ -53,10 +53,17 @@ export const ACCENTS: { id: string; name: string; color: string }[] = [
   { id: "red", name: "Красный", color: "#ff4f6a" },
 ];
 
-export const SCALES = [0.9, 1, 1.1, 1.25];
+/** 0 — «Авто»: подбирается по размеру экрана. */
+export const SCALES = [0, 0.9, 1, 1.1, 1.25];
+
+/** Авто-масштаб: от ширины экрана (в CSS-пикселях, уже с учётом масштаба Windows). */
+export function autoScale() {
+  const k = (window.screen.availWidth || 1600) / 1700;
+  return Math.round(Math.min(1.3, Math.max(0.85, k)) * 20) / 20;
+}
 
 const KEY = "ui_prefs";
-let prefs: UiPrefs = { theme: "dark", accent: "violet", scale: 1, snow: true };
+let prefs: UiPrefs = { theme: "dark", accent: "violet", scale: 0, snow: true };
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: light)");
 
@@ -70,9 +77,10 @@ function apply() {
   const accent = ACCENTS.find((a) => a.id === prefs.accent) ?? ACCENTS[0];
   root.style.setProperty("--accent", t.accent ?? accent.color);
   // Зум WebView пересчитывает раскладку целиком; вне Tauri (в браузере) — CSS zoom.
-  const cssZoom = () => root.style.setProperty("zoom", String(prefs.scale));
+  const zoom = prefs.scale > 0 ? prefs.scale : autoScale();
+  const cssZoom = () => root.style.setProperty("zoom", String(zoom));
   try {
-    getCurrentWebview().setZoom(prefs.scale).catch(cssZoom);
+    getCurrentWebview().setZoom(zoom).catch(cssZoom);
   } catch {
     cssZoom(); // не в Tauri: getCurrentWebview бросает исключение синхронно
   }

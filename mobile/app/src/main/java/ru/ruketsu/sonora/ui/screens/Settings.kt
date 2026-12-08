@@ -129,7 +129,11 @@ private fun AppearanceCard() {
         }
         Label("Размер интерфейса")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Prefs.SCALES.forEach { s -> Chip("${(s * 100).toInt()}%", ui.scale == s) { Prefs.setUi(ui.copy(scale = s)) } }
+            val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+            Prefs.SCALES.forEach { s ->
+                val label = if (s > 0f) "${(s * 100).toInt()}%" else "Авто (${(Prefs.autoScale(w) * 100).toInt()}%)"
+                Chip(label, ui.scale == s) { Prefs.setUi(ui.copy(scale = s)) }
+            }
         }
     }
 }

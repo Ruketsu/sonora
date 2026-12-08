@@ -61,6 +61,18 @@ export default function App() {
 
   useEffect(check, [check]);
 
+  // Лайки с других устройств: обновляем при возвращении в окно и раз в 2 минуты.
+  useEffect(() => {
+    if (!account) return;
+    const refresh = () => void loadLikes();
+    window.addEventListener("focus", refresh);
+    const t = setInterval(refresh, 120_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      clearInterval(t);
+    };
+  }, [account]);
+
   const onLogin = useCallback((a: AccountStatus) => {
     setAuthError(null);
     setAccount(a);
