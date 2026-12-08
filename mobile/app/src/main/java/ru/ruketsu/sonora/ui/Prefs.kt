@@ -81,7 +81,8 @@ data class ThemeDef(
     val muted: String,
     val accent2: String,
     val accent: String? = null,
-    val snow: Boolean = false,
+    /** Анимация темы: snow | petals | leaves | fireflies. */
+    val fx: String? = null,
 )
 
 object Prefs {

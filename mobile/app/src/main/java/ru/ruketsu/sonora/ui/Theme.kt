@@ -1,6 +1,7 @@
 package ru.ruketsu.sonora.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.runtime.setValue
 
 import android.app.Activity
@@ -94,32 +95,53 @@ fun SonoraTheme(content: @Composable () -> Unit) {
             Surface(color = p.bg, contentColor = p.text) {
                 androidx.compose.foundation.layout.Box {
                     content()
-                    if (def.snow && ui.snow) Snow()
+                    if (def.fx != null && ui.snow) SeasonFx(def.fx)
                 }
             }
         }
     }
 }
 
-/** Снегопад поверх приложения (новогодняя тема); касания проходят насквозь. */
+
+/** Анимация сезонной темы поверх приложения; касания проходят насквозь. */
 @Composable
-private fun Snow() {
-    data class Flake(var x: Float, var y: Float, val r: Float, val v: Float, var phase: Float)
-    val flakes = androidx.compose.runtime.remember {
-        List(70) { Flake(Math.random().toFloat(), Math.random().toFloat(), 1.5f + Math.random().toFloat() * 3.5f, 0.0006f + Math.random().toFloat() * 0.0012f, Math.random().toFloat() * 6.28f) }
-    }
+private fun SeasonFx(fx: String) {
+    class Pt(var x: Float, var y: Float, var r: Float, var v: Float, var phase: Float, var rot: Float, val spin: Float, val color: Color)
+    val leafColors = listOf(Color(0xFFE0782F), Color(0xFFD9A441), Color(0xFFC2452D), Color(0xFFA8612A))
+    fun rnd() = Math.random().toFloat()
+    fun make(top: Boolean) = Pt(
+        rnd(), if (top) -0.02f else rnd(),
+        when (fx) { "snow" -> 1.5f + rnd() * 3.5f; "fireflies" -> 2f + rnd() * 2f; else -> 6f + rnd() * 6f },
+        when (fx) { "fireflies" -> 0.0002f + rnd() * 0.0003f; "snow" -> 0.0006f + rnd() * 0.0012f; else -> 0.0008f + rnd() * 0.001f },
+        rnd() * 6.28f, rnd() * 6.28f, (rnd() - 0.5f) * 0.05f,
+        when (fx) {
+            "leaves" -> leafColors[(rnd() * leafColors.size).toInt().coerceAtMost(leafColors.size - 1)]
+            "petals" -> if (rnd() < 0.5f) Color(0xFFF7A8C4) else Color(0xFFFBC9DA)
+            "fireflies" -> Color(0xFFFFD76A)
+            else -> Color.White
+        },
+    )
+    val pts = androidx.compose.runtime.remember(fx) { MutableList(if (fx == "snow") 70 else if (fx == "fireflies") 24 else 34) { make(false) } }
     var tick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(fx) {
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
                 val dt = if (last == 0L) 1f else ((now - last) / 16_000_000f).coerceAtMost(3f)
                 last = now
-                for (f in flakes) {
-                    f.y += f.v * dt
-                    f.phase += 0.01f * dt
-                    f.x += kotlin.math.sin(f.phase) * 0.0006f * dt
-                    if (f.y > 1.02f) { f.y = -0.02f; f.x = Math.random().toFloat() }
+                for (i in pts.indices) {
+                    val p = pts[i]
+                    p.phase += 0.01f * dt
+                    p.rot += p.spin * dt
+                    if (fx == "fireflies") {
+                        p.y -= p.v * dt
+                        p.x += kotlin.math.sin(p.phase * 1.3f) * 0.0008f * dt
+                        if (p.y < -0.02f) pts[i] = make(false).also { it.y = 1.02f }
+                    } else {
+                        p.y += p.v * dt
+                        p.x += kotlin.math.sin(p.phase) * (if (fx == "snow") 0.0006f else 0.0012f) * dt
+                        if (p.y > 1.02f) pts[i] = make(true)
+                    }
                 }
                 tick = now
             }
@@ -127,8 +149,28 @@ private fun Snow() {
     }
     androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
         tick // перерисовка на каждом кадре
-        for (f in flakes) {
-            drawCircle(Color.White.copy(alpha = 0.35f + f.r / 10f), radius = f.r, center = androidx.compose.ui.geometry.Offset(f.x * size.width, f.y * size.height))
+        for (p in pts) {
+            val c = androidx.compose.ui.geometry.Offset(p.x * size.width, p.y * size.height)
+            when (fx) {
+                "snow" -> drawCircle(Color.White.copy(alpha = 0.35f + p.r / 10f), p.r, c)
+                "fireflies" -> {
+                    val glow = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(p.phase * 2f))
+                    drawCircle(p.color.copy(alpha = glow * 0.25f), p.r * 4f, c)
+                    drawCircle(p.color.copy(alpha = glow), p.r, c)
+                }
+                else -> rotate(Math.toDegrees(p.rot.toDouble()).toFloat(), c) {
+                    if (fx == "petals") {
+                        drawOval(p.color.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(c.x - p.r, c.y - p.r * 0.55f), androidx.compose.ui.geometry.Size(p.r * 2, p.r * 1.1f))
+                    } else {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(c.x, c.y - p.r)
+                            quadraticTo(c.x + p.r * 0.8f, c.y, c.x, c.y + p.r)
+                            quadraticTo(c.x - p.r * 0.8f, c.y, c.x, c.y - p.r)
+                        }
+                        drawPath(path, p.color.copy(alpha = 0.85f))
+                    }
+                }
+            }
         }
     }
 }

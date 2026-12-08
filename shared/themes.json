@@ -9,5 +9,9 @@
   {"id": "coffee", "name": "Кофе", "light": false, "bg": "#14100c", "bg2": "#1c1611", "bg3": "#261e17", "line": "#352a20", "text": "#f3ebe2", "muted": "#a5947f", "accent2": "#e0b070"},
   {"id": "sand", "name": "Песок", "light": true, "bg": "#f7f1e6", "bg2": "#fffaf1", "bg3": "#efe5d4", "line": "#e2d5bf", "text": "#2b241a", "muted": "#7d6f5c", "accent2": "#c07a2c"},
   {"id": "lavender", "name": "Лаванда", "light": true, "bg": "#f4f1fb", "bg2": "#ffffff", "bg3": "#e9e3f7", "line": "#d8cff0", "text": "#221b33", "muted": "#6e6589", "accent2": "#7c5cd6"},
-  {"id": "newyear", "name": "Новогодняя", "light": false, "bg": "#0c1a12", "bg2": "#11241a", "bg3": "#183223", "line": "#22432f", "text": "#f3f8f1", "muted": "#a3bba9", "accent": "#e23a45", "accent2": "#f2c14e", "snow": true}
+  {"id": "sakura", "name": "Сакура", "light": true, "bg": "#fdf3f6", "bg2": "#ffffff", "bg3": "#f7e3ea", "line": "#eccfd9", "text": "#3a2430", "muted": "#8d6b7a", "accent": "#e85a8a", "accent2": "#5fa870", "fx": "petals"},
+  {"id": "summer", "name": "Лето", "light": false, "bg": "#17120d", "bg2": "#211911", "bg3": "#2c2117", "line": "#3b2c1f", "text": "#fff3e6", "muted": "#c4a68c", "accent": "#ffb03a", "accent2": "#4fd1c5", "fx": "fireflies"},
+  {"id": "autumn", "name": "Осень", "light": false, "bg": "#1a120c", "bg2": "#23180f", "bg3": "#2e2014", "line": "#3e2b1b", "text": "#f6eadf", "muted": "#b49a82", "accent": "#e0782f", "accent2": "#d9a441", "fx": "leaves"},
+  {"id": "winter", "name": "Зима", "light": false, "bg": "#0d1622", "bg2": "#132034", "bg3": "#1a2b44", "line": "#253a59", "text": "#eaf3ff", "muted": "#8fa6c4", "accent": "#7cc4ff", "accent2": "#b9e3ff", "fx": "snow"},
+  {"id": "newyear", "name": "Новогодняя", "light": false, "bg": "#0c1a12", "bg2": "#11241a", "bg3": "#183223", "line": "#22432f", "text": "#f3f8f1", "muted": "#a3bba9", "accent": "#e23a45", "accent2": "#f2c14e", "fx": "snow"}
 ]

@@ -117,9 +117,9 @@ private fun AppearanceCard() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Prefs.THEMES.forEach { (id, name) -> Chip(name, ui.theme == id) { Prefs.setUi(ui.copy(theme = id)) } }
         }
-        if (Prefs.theme(ui.theme).snow) {
+        if (Prefs.theme(ui.theme).fx != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Снегопад", modifier = Modifier.weight(1f))
+                Text("Анимация темы", modifier = Modifier.weight(1f))
                 androidx.compose.material3.Switch(checked = ui.snow, onCheckedChange = { Prefs.setUi(ui.copy(snow = it)) })
             }
         }

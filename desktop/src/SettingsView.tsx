@@ -99,17 +99,17 @@ export function SettingsView() {
                 >
                   <i style={{ background: d?.accent ?? "var(--accent)" }} />
                   <i style={{ background: d?.accent2 ?? "#3fd0c9" }} />
-                  {d?.snow && <b>❄</b>}
+                  {d?.fx && <b>{{ snow: "❄", petals: "🌸", leaves: "🍂", fireflies: "✨" }[d.fx]}</b>}
                 </span>
                 {t.name}
               </button>
             );
           })}
         </div>
-        {themeDef(ui.theme).accent && <p className="muted small">В новогодней теме свои праздничные цвета — акцент не меняется.</p>}
-        {themeDef(ui.theme).snow && (
+        {themeDef(ui.theme).accent && <p className="muted small">В этой теме свои цвета — акцент не меняется.</p>}
+        {themeDef(ui.theme).fx && (
           <label className={"switch" + (ui.snow !== false ? " on" : "")}>
-            <input type="checkbox" checked={ui.snow !== false} onChange={() => setUiPrefs({ snow: ui.snow === false })} /> Снегопад
+            <input type="checkbox" checked={ui.snow !== false} onChange={() => setUiPrefs({ snow: ui.snow === false })} /> Анимация темы
           </label>
         )}
         <h3>Акцентный цвет</h3>

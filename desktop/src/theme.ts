@@ -20,8 +20,8 @@ export interface ThemeDef {
   accent2: string;
   /** Тема со своим акцентом (новогодняя) — выбор акцента в ней не действует. */
   accent?: string;
-  /** Снегопад и гирлянда. */
-  snow?: boolean;
+  /** Анимация темы: снег, лепестки, листья, светлячки. */
+  fx?: "snow" | "petals" | "leaves" | "fireflies";
 }
 export const THEME_DEFS = themes as ThemeDef[];
 
@@ -29,7 +29,7 @@ export interface UiPrefs {
   theme: ThemeId;
   accent: string;
   scale: number;
-  /** Снегопад в новогодней теме. */
+  /** Анимация сезонной темы (снег, лепестки, листья, светлячки). */
   snow: boolean;
 }
 
