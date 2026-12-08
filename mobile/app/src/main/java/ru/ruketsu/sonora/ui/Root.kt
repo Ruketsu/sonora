@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -110,7 +111,7 @@ private fun sectionOf(route: String?): String = when (route) {
 private data class Section(val route: String, val label: String, val icon: ImageVector)
 
 private val SECTIONS = listOf(
-    Section(Routes.LIKES, "Мне нравится", Icons.Default.Favorite),
+    Section(Routes.LIKES, "Нравится", Icons.Default.Favorite),
     Section(Routes.YANDEX, "Яндекс", Icons.Default.GraphicEq),
     Section(Routes.VK, "VK", Icons.Default.LibraryMusic),
     Section(Routes.LOCAL, "Локально", Icons.Default.PhoneAndroid),
@@ -160,7 +161,7 @@ private fun MainScaffold() {
                                     }
                                 },
                                 icon = { Icon(s.icon, null) },
-                                label = { Text(s.label, maxLines = 1) },
+                                label = { Text(s.label, maxLines = 1, softWrap = false, fontSize = 12.sp) },
                                 colors = colors,
                             )
                         }
