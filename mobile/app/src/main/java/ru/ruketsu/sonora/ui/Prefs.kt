@@ -13,7 +13,7 @@ import ru.ruketsu.sonora.data.Ym
 data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 1f, val snow: Boolean = true)
 
 @Serializable
-data class CatPrefs(val style: String = "sit", val color: String = "violet")
+data class CatPrefs(val style: String = "sit", val color: String = "violet", val emotion: String = "normal", val hat: String = "none")
 
 // ---------- карты котиков из shared/cats.json ----------
 
@@ -27,10 +27,23 @@ data class CatStyle(
     val map: List<String>,
     val eyes: List<List<kotlinx.serialization.json.JsonPrimitive>> = emptyList(),
     val blink: List<List<Int>> = emptyList(),
+    /** Макушка: центр по x и верхняя строка головы — туда садится шапка. */
+    val head: List<Int> = emptyList(),
+    /** Пиксели эмоций поверх глаз: id эмоции → [[x, y, "цвет"]]. */
+    val faces: Map<String, List<List<kotlinx.serialization.json.JsonPrimitive>>> = emptyMap(),
 )
 
 @Serializable
-data class CatsData(val fixed: Map<String, String>, val palettes: List<CatPalette>, val styles: List<CatStyle>)
+data class CatOption(val id: String, val name: String, val map: List<String> = emptyList())
+
+@Serializable
+data class CatsData(
+    val fixed: Map<String, String>,
+    val palettes: List<CatPalette>,
+    val styles: List<CatStyle>,
+    val emotions: List<CatOption> = emptyList(),
+    val hats: List<CatOption> = emptyList(),
+)
 
 data class AccentOption(val id: String, val name: String, val color: Long)
 

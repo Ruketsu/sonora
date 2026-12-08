@@ -476,9 +476,9 @@ function Accounts({
   const none = !yandexName && !vkName && !yandexChecking && vk.user !== undefined;
   return (
     <div className="account">
-      <button className="cat-login small" onClick={onConnect} title={none ? "Подключить музыку" : "Sonora"}>
-        <Cat size={44} />
-      </button>
+      <span className="cat-login small">
+        <Cat size={44} pick />
+      </span>
       <div className="acc-list">
         {yandexName && (
           <div className="acc-row">
@@ -502,7 +502,11 @@ function Accounts({
             </button>
           </div>
         )}
-        {none && <div className="muted small">Сервисы не подключены</div>}
+        {none && (
+          <button className="link small" onClick={onConnect}>
+            Подключить музыку
+          </button>
+        )}
         {(yandexChecking || vk.user === undefined) && !yandexName && !vkName && <div className="muted small">Проверяю вход…</div>}
       </div>
     </div>

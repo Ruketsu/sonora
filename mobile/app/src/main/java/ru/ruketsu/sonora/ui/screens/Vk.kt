@@ -122,7 +122,7 @@ private fun VkLoginPanel() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PixelCat(140.dp)
+        PixelCat(140.dp, pick = true)
         Text("VK Музыка", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
         Text(
             "Войдите, чтобы слушать свои аудиозаписи, плейлисты, подборки и волну VK.",

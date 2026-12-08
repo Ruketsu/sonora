@@ -6,12 +6,26 @@ import { api } from "./api";
 export const CATS = cats as unknown as {
   fixed: Record<string, string>;
   palettes: { id: string; name: string; P: string; L: string; D: string; O: string }[];
-  styles: { id: string; name: string; map: string[]; eyes: [number, number, string][]; blink: [number, number][] }[];
+  styles: {
+    id: string;
+    name: string;
+    map: string[];
+    eyes: [number, number, string][];
+    blink: [number, number][];
+    /** Макушка: центр по x и верхняя строка головы — куда садится шапка. */
+    head?: [number, number];
+    /** Пиксели эмоций поверх глаз. */
+    faces?: Record<string, [number, number, string][]>;
+  }[];
+  emotions: { id: string; name: string }[];
+  hats: { id: string; name: string; map: string[] }[];
 };
 
 export interface CatPrefs {
   style: string;
   color: string;
+  emotion?: string;
+  hat?: string;
 }
 
 const KEY = "cat_prefs";

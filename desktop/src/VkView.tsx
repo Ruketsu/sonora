@@ -20,7 +20,7 @@ function VkLogin() {
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="service-login">
-      <Cat size={140} />
+      <Cat size={140} pick />
       <h2>VK Музыка</h2>
       <p className="muted">Войдите, чтобы слушать свои аудиозаписи, плейлисты, подборки и искать музыку.</p>
       <button className="btn primary big" onClick={() => api.vkOpenLogin().catch((e) => setErr(errText(e)))}>

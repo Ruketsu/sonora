@@ -136,7 +136,8 @@ private fun CatCard() {
     val cat by Prefs.cat.collectAsState()
     val data = Prefs.cats
     Card("Питомец") {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp, pick = true) }
+        Text("Нажмите на питомца, чтобы выбрать эмоцию и шапку", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Label("Стиль")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             data.styles.forEach { s ->

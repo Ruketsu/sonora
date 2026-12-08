@@ -158,7 +158,7 @@ fun LikesScreen() {
         if (!ready) {
             item {
                 Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PixelCat(120.dp)
+                    PixelCat(120.dp, pick = true)
                     Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                     Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
                     OutlinedButton(onClick = { nav.navigate(Routes.VK) }, modifier = Modifier.padding(top = 8.dp)) { Text("Подключить VK Музыку") }

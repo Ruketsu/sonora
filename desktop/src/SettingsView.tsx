@@ -121,7 +121,7 @@ export function SettingsView() {
       <section className="set-card">
         <h2>Питомец</h2>
         <div className="cat-preview">
-          <Cat size={140} />
+          <Cat size={140} pick />
         </div>
         <h3>Стиль</h3>
         <div className="cat-grid">
