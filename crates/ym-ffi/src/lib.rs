@@ -295,3 +295,105 @@ impl YmClient {
         Ok(self.inner.download_url(&url, std::path::Path::new(&dest_path)).await?)
     }
 }
+
+// ---------- VK Музыка (vk-core) ----------
+
+impl From<vk_core::Error> for YmError {
+    fn from(e: vk_core::Error) -> Self {
+        match e {
+            vk_core::Error::Auth(_) => YmError::Unauthorized { msg: e.to_string() },
+            other => YmError::Other { msg: other.to_string() },
+        }
+    }
+}
+
+fn vjs<T: Serialize>(v: vk_core::Result<T>) -> R {
+    let v = v?;
+    serde_json::to_string(&v).map_err(|e| YmError::Other { msg: e.to_string() })
+}
+
+/// Страница входа VK ID (от имени vk.com) — для WebView.
+#[uniffi::export]
+pub fn vk_auth_url() -> String {
+    vk_core::auth_url()
+}
+
+/// `{"token","userId","expiresIn"}` из адреса после входа, иначе None.
+#[uniffi::export]
+pub fn vk_token_from_url(url: String) -> Option<String> {
+    let (token, user_id, exp) = vk_core::token_info_from_url(&url)?;
+    Some(serde_json::json!({ "token": token, "userId": user_id, "expiresIn": exp }).to_string())
+}
+
+#[derive(uniffi::Object)]
+pub struct VkClient {
+    inner: vk_core::VkClient,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl VkClient {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { inner: vk_core::VkClient::new() })
+    }
+
+    pub fn set_token(&self, token: Option<String>, user_id: i64) {
+        self.inner.set_token(token, user_id);
+    }
+
+    pub async fn me(&self) -> R {
+        vjs(self.inner.me().await)
+    }
+    pub async fn my(&self, limit: u32) -> R {
+        vjs(self.inner.all_my_audios(limit).await)
+    }
+    pub async fn search(&self, q: String, offset: u32) -> R {
+        vjs(self.inner.search(&q, 100, offset).await)
+    }
+    pub async fn playlists(&self) -> R {
+        vjs(self.inner.playlists(200).await)
+    }
+    pub async fn playlist(&self, owner_id: i64, playlist_id: i64, access_key: Option<String>) -> R {
+        vjs(self.inner.playlist_audios(owner_id, playlist_id, access_key.as_deref()).await)
+    }
+    pub async fn catalog(&self) -> R {
+        vjs(self.inner.catalog().await)
+    }
+    /// Порция VK Микса (волна VK).
+    pub async fn mix(&self) -> R {
+        vjs(self.inner.mix(10).await)
+    }
+    pub async fn add(&self, owner_id: i64, id: i64, access_key: Option<String>) -> Result<i64, YmError> {
+        let a = vk_core::Audio { owner_id, id, access_key, ..Default::default() };
+        Ok(self.inner.add(&a).await?)
+    }
+    pub async fn delete(&self, owner_id: i64, id: i64) -> Result<i64, YmError> {
+        let a = vk_core::Audio { owner_id, id, ..Default::default() };
+        Ok(self.inner.delete(&a).await?)
+    }
+
+    /// Скачивает трек («owner_id_id[_key]») в `dest_base` + .mp3/.aac; возвращает полный путь.
+    pub async fn fetch(&self, full_id: String, dest_base: String) -> Result<String, YmError> {
+        for ext in ["mp3", "aac"] {
+            let p = format!("{dest_base}.{ext}");
+            if std::path::Path::new(&p).exists() {
+                return Ok(p);
+            }
+        }
+        let list = self.inner.by_ids(&[full_id]).await?;
+        let url = list
+            .into_iter()
+            .map(|a| a.url)
+            .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
+            .ok_or(YmError::Other { msg: "VK не отдал ссылку на трек (возможно, он недоступен)".into() })?;
+        let (bytes, ext) = vk_core::hls::download(self.inner.http(), &url).await?;
+        let p = format!("{dest_base}.{ext}");
+        if let Some(dir) = std::path::Path::new(&p).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = format!("{p}.part");
+        std::fs::write(&tmp, bytes).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        std::fs::rename(&tmp, &p).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        Ok(p)
+    }
+}

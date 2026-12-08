@@ -65,6 +65,7 @@ import ru.ruketsu.sonora.ui.screens.PlayerScreen
 import ru.ruketsu.sonora.ui.screens.PlaylistScreen
 import ru.ruketsu.sonora.ui.screens.SettingsScreen
 import ru.ruketsu.sonora.ui.screens.VkScreen
+import ru.ruketsu.sonora.ui.screens.VkPlaylistScreen
 import ru.ruketsu.sonora.ui.screens.YandexGate
 import ru.ruketsu.sonora.ui.screens.YandexScreen
 
@@ -74,7 +75,10 @@ import ru.ruketsu.sonora.ui.screens.YandexScreen
  */
 @Composable
 fun SonoraRoot() {
-    LaunchedEffect(Unit) { YandexSession.check() }
+    LaunchedEffect(Unit) {
+        YandexSession.check()
+        ru.ruketsu.sonora.data.Vk.check()
+    }
     Box(Modifier.fillMaxSize().background(Bg)) { MainScaffold() }
 }
 
@@ -99,6 +103,7 @@ fun rememberOnline(): Boolean {
 /** Раздел нижней панели для текущего маршрута (подробные экраны относятся к Яндексу). */
 private fun sectionOf(route: String?): String = when (route) {
     Routes.LIKES, Routes.VK, Routes.LOCAL, Routes.SETTINGS -> route
+    Routes.VK_PLAYLIST -> Routes.VK
     else -> Routes.YANDEX
 }
 
@@ -181,6 +186,18 @@ private fun MainScaffold() {
                     composable(Routes.VK) { VkScreen() }
                     composable(Routes.LOCAL) { LocalScreen() }
                     composable(Routes.SETTINGS) { SettingsScreen() }
+                    composable(
+                        Routes.VK_PLAYLIST,
+                        listOf(
+                            navArgument("owner") { type = NavType.LongType },
+                            navArgument("id") { type = NavType.LongType },
+                            navArgument("key") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                        ),
+                    ) { e ->
+                        val a = e.arguments!!
+                        VkPlaylistScreen(a.getLong("owner"), a.getLong("id"), a.getString("key").orEmpty().ifEmpty { null }, a.getString("title").orEmpty())
+                    }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }
                     composable(
                         "playlist/{owner}/{kind}",

@@ -13,6 +13,9 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import kotlinx.coroutines.flow.combine
+import ru.ruketsu.sonora.data.Vk
+import ru.ruketsu.sonora.data.isVk
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CoroutineScope
@@ -78,7 +81,9 @@ object PlayerHub {
     private val _wave = MutableStateFlow<WaveSource?>(null)
     val wave: StateFlow<WaveSource?> = _wave
     private val _liked = MutableStateFlow<Set<String>>(emptySet())
-    val liked: StateFlow<Set<String>> = _liked
+    /** Лайки Яндекса и VK вместе (id VK начинаются с «vk:» и не пересекаются). */
+    val liked: StateFlow<Set<String>> get() = combinedLiked
+    private val combinedLiked = MutableStateFlow<Set<String>>(emptySet())
     private val _sleep = MutableStateFlow<Sleep?>(null)
     val sleep: StateFlow<Sleep?> = _sleep
     private val _error = MutableStateFlow<String?>(null)
@@ -112,6 +117,7 @@ object PlayerHub {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
+        scope.launch { combine(_liked, Vk.liked) { a, b -> a + b }.collect { combinedLiked.value = it } }
         scope.launch {
             while (isActive) {
                 if (player.isPlaying) {
@@ -145,6 +151,15 @@ object PlayerHub {
     private fun resolve(id: String): Uri {
         tracks[id]?.file?.let { return Uri.fromFile(File(it)) } // свой файл
         Downloads.get(id)?.let { return Uri.fromFile(File(it.file)) }
+        // VK: поток скачивается в кэш целиком (HLS с шифрованием → обычный файл).
+        tracks[id]?.takeIf { it.isVk }?.let { t ->
+            val path = try {
+                runBlocking { Vk.cached(t) }
+            } catch (e: Exception) {
+                throw IOException(e.text(), e)
+            }
+            return Uri.fromFile(File(path))
+        }
         urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
         val url = try {
             runBlocking { Ym.trackUrl(id) }
@@ -206,7 +221,8 @@ object PlayerHub {
             }
             val nearEnd = player.currentMediaItemIndex >= player.mediaItemCount - 2
             if (_wave.value != null && nearEnd) extendWave()
-            if (_own.value != null && nearEnd) extendOwn()
+            if (_own.value != null && !vkWave && nearEnd) extendOwn()
+            if (vkWave && player.currentMediaItemIndex >= player.mediaItemCount - 3) extendVkWave()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -249,6 +265,7 @@ object PlayerHub {
     // ---------- воспроизведение ----------
 
     fun playTracks(list: List<Track>, start: Int = 0) {
+        vkWave = false
         val playable = list.filter { it.playable }
         if (playable.isEmpty()) return
         val startTrack = list.getOrNull(start)
@@ -262,7 +279,58 @@ object PlayerHub {
         player.play()
     }
 
+    // ---------- Волна VK (VK Микс) ----------
+
+    /** Играет ли волна VK: бесконечные рекомендации VK, подгружаются порциями по 3–10. */
+    private var vkWave = false
+    const val VK_WAVE = "Волна VK"
+
+    private suspend fun mixBatch(): List<Track> {
+        val recent = _queue.value.takeLast(300).map { it.id }.toSet()
+        val out = mutableListOf<Track>()
+        repeat(3) {
+            if (out.size >= 6) return@repeat
+            for (t in Vk.mix()) if (t.id !in recent && out.none { it.id == t.id }) out += t
+        }
+        return out
+    }
+
+    fun startVkWave() {
+        scope.launch {
+            try {
+                _error.value = null
+                _buffering.value = true
+                vkWave = false
+                val list = mixBatch()
+                if (list.isEmpty()) throw IllegalStateException("VK не прислал треки для волны")
+                _wave.value = null
+                _own.value = VK_WAVE
+                vkWave = true
+                player.shuffleModeEnabled = false
+                player.repeatMode = Player.REPEAT_MODE_OFF
+                player.setMediaItems(list.map(::mediaItem), 0, 0)
+                player.prepare()
+                player.play()
+            } catch (e: Exception) {
+                _error.value = e.text()
+                _buffering.value = false
+            }
+        }
+    }
+
+    private var extendingVk: Job? = null
+    private fun extendVkWave() {
+        if (!vkWave || extendingVk?.isActive == true) return
+        extendingVk = scope.launch {
+            runCatching {
+                val more = mixBatch()
+                if (vkWave) player.addMediaItems(more.map(::mediaItem))
+            }
+        }
+    }
+
     fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {
+        vkWave = false
         scope.launch {
             try {
                 _error.value = null
@@ -313,6 +381,7 @@ object PlayerHub {
      * подбирает движок sonora-core по истории, лайкам и графу похожести. Работает офлайн.
      */
     fun startOwnWave(title: String, list: List<Track>, novelty: Float = 0f) {
+        vkWave = false
         val playable = list.filter { it.playable }
         if (playable.isEmpty()) return
         ownNovelty = novelty.coerceIn(0f, 1f)
@@ -337,7 +406,7 @@ object PlayerHub {
                 _buffering.value = false
             }
             // Пока есть сеть — дособираем граф похожести для треков Яндекса.
-            val yandex = playable.filter { !it.isLocal }.map { it.id }
+            val yandex = playable.filter { !it.isLocal && !it.isVk }.map { it.id }
             if (yandex.isNotEmpty()) runCatching { Local.similarBackfill(yandex, 25) }
         }
     }
@@ -361,7 +430,7 @@ object PlayerHub {
                 val seed = q.lastOrNull()?.id
                 val keys = Local.waveNext(ownPool, seed, q.takeLast(60).map { it.id }, 5)
                 var batch = keys.mapNotNull { ownTracks[it] }
-                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:")) batch = mixNew(batch, seed)
+                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:")) batch = mixNew(batch, seed)
                 if (_own.value != null) player.addMediaItems(batch.map(::mediaItem))
             }
         }
@@ -448,6 +517,10 @@ object PlayerHub {
     }
 
     fun toggleLike(t: Track) {
+        if (t.isVk) {
+            scope.launch { runCatching { Vk.toggleLike(t) }.onFailure { _error.value = it.text() } }
+            return
+        }
         val like = t.id !in _liked.value
         _liked.value = if (like) _liked.value + t.id else _liked.value - t.id
         scope.launch {
@@ -505,6 +578,7 @@ object PlayerHub {
     }
 
     fun stop() {
+        vkWave = false
         finishListening(completed = false)
         player.stop()
         player.clearMediaItems()

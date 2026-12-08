@@ -63,7 +63,9 @@ object Downloads {
         tmp.renameTo(File(dir, "index.json"))
     }
 
-    private fun safe(id: String) = id.substringBefore(':').filter { it.isLetterOrDigit() }
+    private fun safe(id: String) =
+        if (id.startsWith("vk:")) "vk" + id.removePrefix("vk:").filter { it.isDigit() || it == '_' || it == '-' }
+        else id.substringBefore(':').filter { it.isLetterOrDigit() }
 
     /** «Исполнитель - Название [id].mp3» — понятно в файловом менеджере и без коллизий. */
     private fun fileName(t: Track, id: String): String {
@@ -101,6 +103,7 @@ object Downloads {
 
     private suspend fun fetch(t: Track): Downloaded {
         val name = safe(t.id)
+        if (t.isVk) return fetchVk(t, name)
         val file = File(musicDir(), fileName(t, name))
         val size = Ym.client.downloadTrack(t.id, file.absolutePath).toLong()
         // Сообщаем системе о новом файле, чтобы его увидели другие плееры.
@@ -115,6 +118,19 @@ object Downloads {
         }
         val lyrics = runCatching { Ym.lyrics(t.id) }.getOrNull()
         return Downloaded(t, file.absolutePath, cover, size, System.currentTimeMillis() / 1000, lyrics)
+    }
+
+    /** VK: поток → mp3/aac через Rust, обложка по прямой ссылке. */
+    private suspend fun fetchVk(t: Track, name: String): Downloaded {
+        val base = File(musicDir(), fileName(t, name).removeSuffix(".mp3"))
+        val path = Vk.fetchTo(t, base)
+        MediaScannerConnection.scanFile(appContext, arrayOf(path), null, null)
+        var cover: String? = null
+        t.coverUrl(400)?.let { url ->
+            val dest = File(dir, "covers/$name.jpg")
+            if (runCatching { Ym.client.downloadUrl(url, dest.absolutePath) }.isSuccess) cover = dest.absolutePath
+        }
+        return Downloaded(t, path, cover, File(path).length(), System.currentTimeMillis() / 1000, null)
     }
 
     fun cancelQueued() {

@@ -237,16 +237,6 @@ fun YandexScreen() {
     }
 }
 
-// ---------- VK Музыка ----------
-
-@Composable
-fun VkScreen() {
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        PixelCat(140.dp)
-        Text("VK Музыка", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
-        Text("Скоро: вход в VK, своя волна, поиск и коллекция.", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-    }
-}
 
 // ---------- Локально ----------
 

@@ -71,6 +71,7 @@ import ru.ruketsu.sonora.data.artistNames
 import ru.ruketsu.sonora.data.coverUrl
 import ru.ruketsu.sonora.data.fmtTime
 import ru.ruketsu.sonora.data.isLocal
+import ru.ruketsu.sonora.data.isVk
 import ru.ruketsu.sonora.data.playable
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.player.PlayerHub
@@ -86,6 +87,9 @@ object Routes {
     const val LOCAL = "local"
     const val CHART = "chart"
     const val SETTINGS = "settings"
+    const val VK_PLAYLIST = "vkplaylist/{owner}/{id}?key={key}&title={title}"
+    fun vkPlaylist(owner: Long, id: Long, key: String?, title: String) =
+        "vkplaylist/$owner/$id?key=${android.net.Uri.encode(key.orEmpty())}&title=${android.net.Uri.encode(title)}"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
     fun artist(id: String) = "artist/$id"
@@ -298,6 +302,7 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
             } else {
                 DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
             }
+            if (!t.isVk) {
             DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
             t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
             t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
@@ -305,6 +310,7 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
                 onDismiss()
                 scope.launch { runCatching { Ym.similarTracks(t.id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { PlayerHub.playTracks(it) } }
             })
+            }
         }
         if (onRemove != null) DropdownMenuItem({ Text("Удалить из плейлиста", color = Danger) }, { onRemove(); onDismiss() })
     }

@@ -6054,6 +6054,7 @@ dependencies = [
  "sonora-core",
  "thiserror 2.0.21",
  "uniffi",
+ "vk-core",
  "ym-core",
 ]
 

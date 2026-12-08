@@ -48,6 +48,8 @@ data class Track(
     val file: String? = null,
     /** Обложка из тегов своего файла. */
     val localCover: String? = null,
+    /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
+    val vkId: String? = null,
 )
 
 /** Свой файл из папки (sonora-core/src/library.rs). */
@@ -79,6 +81,7 @@ fun LocalTrack.toTrack() = Track(
 )
 
 val Track.isLocal get() = source == "local"
+val Track.isVk get() = source == "vk" || id.startsWith("vk:")
 
 // ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
 
@@ -251,7 +254,7 @@ data class Downloaded(
 
 /** Адреса обложек приходят как `avatars.yandex.net/.../%%` — подставляем размер. */
 fun coverUrl(uri: String?, size: Int = 200): String? =
-    uri?.takeIf { it.isNotBlank() }?.let { "https://" + it.replace("%%", "${size}x$size") }
+    uri?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else "https://" + it.replace("%%", "${size}x$size") }
 
 fun Track.coverUrl(size: Int = 200) = coverUrl(coverUri ?: albums.firstOrNull()?.coverUri, size)
 fun Album.coverUrl(size: Int = 200) = coverUrl(coverUri, size)
@@ -279,4 +282,65 @@ fun fmtSize(bytes: Long): String = when {
     bytes < 1024 * 1024 -> "${bytes / 1024} КБ"
     bytes < 1024L * 1024 * 1024 -> "%.1f МБ".format(bytes / 1048576.0)
     else -> "%.2f ГБ".format(bytes / 1073741824.0)
+}
+
+// ---------- VK Музыка (поля как в API VK, snake_case) ----------
+
+@Serializable
+data class VkThumb(val photo_300: String? = null, val photo_600: String? = null, val photo_1200: String? = null)
+
+@Serializable
+data class VkAlbum(val id: Long = 0, val owner_id: Long = 0, val title: String = "", val thumb: VkThumb? = null)
+
+@Serializable
+data class VkAudio(
+    val id: Long = 0,
+    val owner_id: Long = 0,
+    val artist: String = "",
+    val title: String = "",
+    val duration: Long = 0,
+    val url: String = "",
+    val access_key: String? = null,
+    val album: VkAlbum? = null,
+)
+
+@Serializable
+data class VkPlaylist(
+    val id: Long = 0,
+    val owner_id: Long = 0,
+    val title: String = "",
+    val description: String = "",
+    val count: Int = 0,
+    val access_key: String? = null,
+    val photo: VkThumb? = null,
+    val thumbs: List<VkThumb> = emptyList(),
+) {
+    val cover get() = (photo ?: thumbs.firstOrNull())?.let { it.photo_300 ?: it.photo_600 }
+}
+
+@Serializable
+data class VkUser(val id: Long = 0, val first_name: String = "", val last_name: String = "", val photo_100: String? = null) {
+    val name get() = "$first_name $last_name".trim()
+}
+
+@Serializable
+data class VkItems<T>(val count: Int = 0, val items: List<T> = emptyList())
+
+@Serializable
+data class VkCatalogBlock(val title: String = "", val audios: List<VkAudio> = emptyList(), val playlists: List<VkPlaylist> = emptyList())
+
+fun VkAudio.fullId() = if (access_key.isNullOrEmpty()) "${owner_id}_$id" else "${owner_id}_${id}_$access_key"
+
+fun VkAudio.toTrack(): Track {
+    val img = album?.thumb?.let { it.photo_600 ?: it.photo_300 ?: it.photo_1200 }
+    return Track(
+        id = "vk:${owner_id}_$id",
+        title = title,
+        durationMs = duration * 1000,
+        artists = if (artist.isNotBlank()) listOf(Artist(name = artist)) else emptyList(),
+        albums = album?.title?.takeIf { it.isNotBlank() }?.let { listOf(Album(title = it, coverUri = img)) } ?: emptyList(),
+        coverUri = img,
+        source = "vk",
+        vkId = fullId(),
+    )
 }
