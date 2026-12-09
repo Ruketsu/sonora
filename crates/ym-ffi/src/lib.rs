@@ -396,6 +396,22 @@ impl VkClient {
     pub async fn mix(&self) -> R {
         vjs(self.inner.mix(10).await)
     }
+    /// Лучшее совпадение трека из другого сервиса (JSON Audio) или None.
+    pub async fn find_match(&self, artist: String, title: String, duration_s: u32) -> Result<Option<String>, YmError> {
+        let a = self.inner.find_match(&artist, &title, duration_s).await?;
+        Ok(a.map(|a| serde_json::to_string(&a).unwrap_or_default()))
+    }
+
+    /// Новый плейлист; возвращает его id.
+    pub async fn create_playlist(&self, title: String) -> Result<i64, YmError> {
+        Ok(self.inner.create_playlist(&title).await?.id)
+    }
+
+    /// Добавляет треки («owner_id_id») в свой плейлист.
+    pub async fn add_to_playlist(&self, playlist_id: i64, ids: Vec<String>) -> Result<(), YmError> {
+        Ok(self.inner.add_to_playlist(playlist_id, &ids).await?)
+    }
+
     pub async fn add(&self, owner_id: i64, id: i64, access_key: Option<String>) -> Result<i64, YmError> {
         let a = vk_core::Audio { owner_id, id, access_key, ..Default::default() };
         Ok(self.inner.add(&a).await?)
@@ -433,9 +449,11 @@ impl VkClient {
         if let Some(dir) = std::path::Path::new(&p).parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let tmp = format!("{p}.part");
+        // «x.part.mp3», а не «x.mp3.part»: Android 11+ не даёт создать в «Музыке» файл без аудио-расширения.
+        let tmp = format!("{dest_base}.part.{ext}");
         std::fs::write(&tmp, bytes).map_err(|e| YmError::Other { msg: e.to_string() })?;
         std::fs::rename(&tmp, &p).map_err(|e| YmError::Other { msg: e.to_string() })?;
         Ok(p)
     }
 }
+

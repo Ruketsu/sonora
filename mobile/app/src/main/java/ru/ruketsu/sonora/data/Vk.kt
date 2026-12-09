@@ -303,6 +303,29 @@ object Vk {
         _liked.value = (_mine.value.orEmpty().map { it.id } + copies.keys).toSet()
     }
 
+    data class TransferResult(val total: Int, val added: Int, val missing: List<String>)
+
+    /** Ищет каждый трек в VK и складывает найденное в новый плейлист VK `title`. */
+    suspend fun transfer(title: String, tracks: List<Track>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
+        val ids = mutableListOf<String>()
+        val missing = mutableListOf<String>()
+        tracks.forEachIndexed { i, t ->
+            val first = t.artists.firstOrNull()?.name ?: ""
+            val dur = ((t.durationMs ?: 0) / 1000).toUInt()
+            val json = runCatching { call { findMatch(first, t.title, dur) } }.getOrNull()
+            val a = json?.let { runCatching { decode<VkAudio>(it) }.getOrNull() }
+            if (a != null) ids += "${a.owner_id}_${a.id}" else missing += "${t.artistNames} — ${t.title}"
+            progress(i + 1, tracks.size, ids.size)
+            // VK ограничивает частоту запросов (~3 в секунду).
+            kotlinx.coroutines.delay(350)
+        }
+        if (ids.isNotEmpty()) {
+            val pid = call { createPlaylist(title) }
+            call { addToPlaylist(pid, ids) }
+        }
+        return TransferResult(tracks.size, ids.size, missing)
+    }
+
     suspend fun search(q: String): List<Track> = decode<VkItems<VkAudio>>(call { search(q, 0u) }).items.map { it.toTrack() }
     suspend fun playlists(): List<VkPlaylist> = decode<VkItems<VkPlaylist>>(call { playlists() }).items
     suspend fun playlist(ownerId: Long, id: Long, key: String?): List<Track> =

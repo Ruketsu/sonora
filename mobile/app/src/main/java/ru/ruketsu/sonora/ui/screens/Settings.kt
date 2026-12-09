@@ -70,6 +70,7 @@ fun SettingsScreen() {
         }
         AppearanceCard()
         CatCard()
+        SoundCard()
         DownloadsCard()
         UpdatesCard()
         // Запас снизу: последняя строка не должна прятаться под нижней панелью.
@@ -263,3 +264,49 @@ private fun UpdatesCard() {
         status?.let { Text(it, color = Muted, fontSize = 13.sp) }
     }
 }
+
+/** Плавный переход и эквалайзер — те же настройки, что на ПК. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SoundCard() {
+    val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
+    val fx = ru.ruketsu.sonora.player.AudioFx
+    Card("Звук") {
+        Label("Плавный переход между треками: " + if (a.crossfade > 0) "${a.crossfade} с" else "выключен")
+        androidx.compose.material3.Slider(
+            value = a.crossfade.toFloat(),
+            onValueChange = { fx.set(a.copy(crossfade = it.toInt())) },
+            valueRange = 0f..12f,
+            steps = 11,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Эквалайзер", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = a.eqOn, onCheckedChange = { fx.set(a.copy(eqOn = it)) })
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fx.PRESETS.forEach { (name, gains) -> Chip(name, a.preset == name) { fx.set(a.copy(preset = name, gains = gains, eqOn = true)) } }
+            if (a.preset == "Свой") Chip("Свой", true) {}
+        }
+        if (a.eqOn) {
+            fx.BANDS.forEachIndexed { i, hz ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (hz >= 1000) "${hz / 1000} кГц" else "$hz Гц", fontSize = 12.sp, color = Muted, modifier = Modifier.width(56.dp))
+                    androidx.compose.material3.Slider(
+                        value = a.gains.getOrElse(i) { 0 }.toFloat(),
+                        onValueChange = { v ->
+                            val g = a.gains.toMutableList().also { it[i] = v.toInt() }
+                            fx.set(a.copy(gains = g, preset = "Свой"))
+                        },
+                        valueRange = -12f..12f,
+                        steps = 23,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val g = a.gains.getOrElse(i) { 0 }
+                    Text((if (g > 0) "+" else "") + g, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+                }
+            }
+            Label("Системный эквалайзер телефона обычно имеет 5 полос — соседние полосы объединяются.")
+        }
+    }
+}
+

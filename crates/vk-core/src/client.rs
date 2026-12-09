@@ -434,6 +434,29 @@ impl VkClient {
     }
 
     /// Добавить в «Мои аудио» (аналог лайка).
+    /// Поиск трека из другого сервиса: лучшее совпадение по названию, артисту и длительности.
+    pub async fn find_match(&self, artist: &str, title: &str, duration_s: u32) -> Result<Option<Audio>> {
+        let q = format!("{artist} {title}");
+        let found = self.search(&q, 15, 0).await?;
+        Ok(crate::transfer::best(&found.items, artist, title, duration_s).cloned())
+    }
+
+    /// Новый плейлист в «Моей музыке».
+    pub async fn create_playlist(&self, title: &str) -> Result<AudioPlaylist> {
+        let owner = self.user_id().to_string();
+        self.call("audio.createPlaylist", &[("owner_id", owner), ("title", title.into())]).await
+    }
+
+    /// Добавляет треки («owner_id_id») в свой плейлист, порциями.
+    pub async fn add_to_playlist(&self, playlist_id: i64, ids: &[String]) -> Result<()> {
+        let owner = self.user_id().to_string();
+        for chunk in ids.chunks(50) {
+            let _: serde_json::Value =
+                self.call("audio.addToPlaylist", &[("owner_id", owner.clone()), ("playlist_id", playlist_id.to_string()), ("audio_ids", chunk.join(","))]).await?;
+        }
+        Ok(())
+    }
+
     pub async fn add(&self, a: &Audio) -> Result<i64> {
         let mut p = vec![("audio_id", a.id.to_string()), ("owner_id", a.owner_id.to_string())];
         if let Some(k) = &a.access_key {

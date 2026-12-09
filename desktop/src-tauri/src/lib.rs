@@ -13,6 +13,7 @@ use ym_core::*;
 mod downloads;
 mod local;
 mod vk;
+mod stream;
 use downloads::{Downloaded, Downloads};
 
 pub(crate) struct AppState {
@@ -387,6 +388,15 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        .register_asynchronous_uri_scheme_protocol("saudio", {
+            let http = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(15)).build().expect("http");
+            move |_ctx, request, responder| {
+                let http = http.clone();
+                tauri::async_runtime::spawn(async move {
+                    responder.respond(stream::handle(http, request).await);
+                });
+            }
+        })
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let token_file = config.join("token");
@@ -418,6 +428,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            vk::transfer_to_vk,
             account,
             login_with_token,
             open_login_window,

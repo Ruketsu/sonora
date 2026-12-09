@@ -7,6 +7,7 @@ import { isAutoDownload, setAutoDownload } from "./autodl";
 import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
 import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
+import { EQ_BANDS, EQ_PRESETS, setAudioPrefs, useAudioPrefs } from "./audioFx";
 import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
@@ -182,6 +183,8 @@ export function SettingsView() {
         <p className="muted small">Питомец живёт внизу меню и встречает там, где сервис ещё не подключён.</p>
       </section>
 
+      <SoundCard />
+
       <section className="set-card">
         <h2>Загрузки</h2>
         <label className={"switch" + (auto ? " on" : "")}>
@@ -269,3 +272,68 @@ function SecretCode() {
     </div>
   );
 }
+
+/** Плавный переход и эквалайзер. */
+function SoundCard() {
+  const a = useAudioPrefs();
+  const fmt = (hz: number) => (hz >= 1000 ? `${hz / 1000}к` : String(hz));
+  return (
+    <section className="set-card">
+      <h2>Звук</h2>
+      <h3>Плавный переход между треками</h3>
+      <div className="toolbar">
+        <input
+          type="range"
+          min={0}
+          max={12}
+          step={1}
+          value={a.crossfade}
+          onChange={(e) => setAudioPrefs({ crossfade: Number(e.target.value) })}
+          aria-label="Длительность перехода"
+        />
+        <span>{a.crossfade ? `${a.crossfade} с` : "выключен"}</span>
+      </div>
+      <p className="muted small">Конец трека плавно затихает, следующий плавно нарастает.</p>
+
+      <h3>Эквалайзер</h3>
+      <label className={"switch" + (a.eqOn ? " on" : "")}>
+        <input type="checkbox" checked={a.eqOn} onChange={() => setAudioPrefs({ eqOn: !a.eqOn })} /> Включить
+      </label>
+      <div className="chips" style={{ marginTop: 8 }}>
+        {Object.keys(EQ_PRESETS).map((p) => (
+          <button
+            key={p}
+            className={"chip" + (a.preset === p ? " on" : "")}
+            onClick={() => setAudioPrefs({ preset: p, gains: [...EQ_PRESETS[p]], eqOn: true })}
+          >
+            {p}
+          </button>
+        ))}
+        {a.preset === "Свой" && <span className="chip on">Свой</span>}
+      </div>
+      <div className="eq">
+        {EQ_BANDS.map((hz, i) => (
+          <label key={hz} className="eq-band">
+            <span className="eq-val">{(a.gains[i] > 0 ? "+" : "") + a.gains[i]}</span>
+            <input
+              type="range"
+              min={-12}
+              max={12}
+              step={1}
+              value={a.gains[i]}
+              disabled={!a.eqOn}
+              onChange={(e) => {
+                const g = [...a.gains];
+                g[i] = Number(e.target.value);
+                setAudioPrefs({ gains: g, preset: "Свой" });
+              }}
+              aria-label={`${fmt(hz)} Гц`}
+            />
+            <span className="muted small">{fmt(hz)}</span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+

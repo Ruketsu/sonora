@@ -16,6 +16,8 @@ import {
 } from "./api";
 import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
+import { TransferDialog } from "./TransferDialog";
+import { useVk } from "./vk";
 import { clearWaveFilters, isMyWave, playTracks, startOwnWave, startWave, toggle, toggleWaveFilter, usePlayer } from "./player";
 
 // ---------- общие сетки ----------
@@ -441,6 +443,8 @@ export function PlaylistView({ owner, kind, myUid }: { owner: string; kind: stri
   const s = useAsync(() => api.playlist(owner, kind), [owner, kind]);
   const nav = useNav();
   const [liked, setLiked] = useState(false);
+  const [transfer, setTransfer] = useState(false);
+  const vk = useVk();
   const mine = owner === myUid;
 
   return (
@@ -483,6 +487,12 @@ export function PlaylistView({ owner, kind, myUid }: { owner: string; kind: stri
                   <>
                     <PlayAll tracks={tracks} />
                     <DownloadAll tracks={tracks} />
+                    {vk.user && tracks.length > 0 && (
+                      <button className="btn" onClick={() => setTransfer(true)} title="Найти треки в VK и сохранить в новый плейлист VK">
+                        Перенести в VK
+                      </button>
+                    )}
+                    {transfer && <TransferDialog owner={owner} kind={kind} title={pl.title} onClose={() => setTransfer(false)} />}
                     {mine ? (
                       <>
                         <button className="btn" onClick={rename}>

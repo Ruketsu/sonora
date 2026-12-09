@@ -33,6 +33,7 @@ import ru.ruketsu.sonora.data.AutoDownload
 import ru.ruketsu.sonora.data.Candidate
 import ru.ruketsu.sonora.data.Downloads
 import ru.ruketsu.sonora.data.Local
+import kotlin.math.abs
 import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.Track
 import ru.ruketsu.sonora.data.Ym
@@ -120,14 +121,22 @@ object PlayerHub {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
+        AudioFx.attach(player.audioSessionId)
         scope.launch { combine(_liked, Vk.liked) { a, b -> a + b }.collect { combinedLiked.value = it } }
         scope.launch {
+            var tick = 0
             while (isActive) {
                 if (player.isPlaying) {
-                    _position.value = player.currentPosition
+                    if (tick % 5 == 0) _position.value = player.currentPosition
                     listening?.let { if (player.currentPosition > it.maxMs) it.maxMs = player.currentPosition }
+                    // Плавный переход: громкость по позиции (таймер сна управляет ею сам).
+                    if (_sleep.value == null) {
+                        val v = AudioFx.crossfadeVolume(player.currentPosition, player.duration.coerceAtLeast(0))
+                        if (abs(player.volume - v) > 0.01f) player.volume = v
+                    }
                 }
-                delay(500)
+                tick++
+                delay(100)
             }
         }
     }
@@ -241,6 +250,8 @@ object PlayerHub {
                 _sleep.value = null
             }
         }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) = AudioFx.attach(audioSessionId)
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             _shuffle.value = shuffleModeEnabled

@@ -376,7 +376,17 @@ export const api = {
   importParse: (path: string) => invoke<Wanted[]>("import_parse", { path }),
   getSetting: (name: string) => invoke<string | null>("get_setting", { name }),
   setSetting: (name: string, value: string) => invoke<void>("set_setting", { name, value }),
+  transferToVk: (owner: string, kind: string) => invoke<TransferResult>("transfer_to_vk", { owner, kind }),
 };
+
+
+
+export interface TransferResult {
+  title: string;
+  total: number;
+  added: number;
+  missing: string[];
+}
 
 export function fmtSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;

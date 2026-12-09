@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { api, artistNames, Candidate, errText, isLocal, isVk, Track, trackKey, vkToTrack } from "./api";
 import { onLiked, syncAutoDownload } from "./autodl";
-import { coverOf, getDownloaded, localSrc } from "./downloads";
+import { coverOf, getDownloaded } from "./downloads";
+import * as fx from "./audioFx";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -56,6 +57,8 @@ function saveNum(key: string, v: number) {
 
 const audio = new Audio();
 audio.preload = "auto";
+// Звук идёт через Web Audio (эквалайзер, плавный переход) и протокол saudio://.
+fx.attach(audio);
 
 let state: PlayerState = {
   queue: [],
@@ -105,7 +108,9 @@ audio.addEventListener("timeupdate", () => {
   if (state.loading) return;
   set({ position: audio.currentTime });
   if (playing && audio.currentTime > playing.maxSec) playing.maxSec = audio.currentTime;
+  fx.tick(audio.currentTime, audio.duration);
 });
+audio.addEventListener("seeked", () => fx.seeked(audio.currentTime, audio.duration));
 
 // ---------- история прослушиваний (для своей волны) ----------
 
@@ -146,17 +151,21 @@ async function loadIndex(i: number, autoplay = true) {
   try {
     // Свои файлы и скачанные треки играем с диска — без сети и без трафика.
     const local = t.file ?? getDownloaded(t.id)?.file;
-    const url = local
-      ? localSrc(local)
+    const raw = local
+      ? local
       : isVk(t)
-        ? localSrc(await api.vkFile(t.vkId ?? t.id.slice(3)))
+        ? await api.vkFile(t.vkId ?? t.id.slice(3))
         : await api.trackUrl(t.id);
     if (my !== loadToken) return;
     set({ offline: !!local, position: 0 });
-    audio.src = url;
+    audio.src = fx.streamSrc(raw);
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
     api.historyAdd(t.id, t).catch(() => {});
-    if (autoplay) await audio.play();
+    fx.trackStarted();
+    if (autoplay) {
+      await fx.beforePlay();
+      await audio.play();
+    }
     sendWave("trackStarted", t, null);
   } catch (e) {
     if (my === loadToken) set({ error: errText(e), playing: false });
@@ -396,7 +405,7 @@ async function extendWave() {
 
 export function toggle() {
   if (state.index < 0) return void startWave();
-  if (audio.paused) void audio.play().catch((e) => set({ error: errText(e) }));
+  if (audio.paused) void fx.beforePlay().then(() => audio.play()).catch((e) => set({ error: errText(e) }));
   else audio.pause();
 }
 
@@ -439,6 +448,7 @@ async function onEnded() {
   }
   if (state.repeat === "one") {
     audio.currentTime = 0;
+    fx.trackStarted();
     void audio.play();
     return;
   }

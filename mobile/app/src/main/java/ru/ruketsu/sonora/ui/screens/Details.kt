@@ -1,5 +1,9 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,6 +89,8 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
     val mine = owner == myUid
     var rename by remember { mutableStateOf<String?>(null) }
     var askDelete by remember { mutableStateOf(false) }
+    var transfer by remember { mutableStateOf<Pair<String, List<ru.ruketsu.sonora.data.Track>>?>(null) }
+    val vkUser by ru.ruketsu.sonora.data.Vk.user.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
         BackBar()
@@ -97,6 +103,9 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
                             PlayButtons(tracks)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 DownloadAllButton(tracks)
+                                if (vkUser != null && tracks.isNotEmpty()) {
+                                    androidx.compose.material3.TextButton(onClick = { transfer = pl.title to tracks }) { Text("В VK") }
+                                }
                                 if (mine) {
                                     IconButton(onClick = { rename = pl.title }) { Icon(Icons.Default.Edit, "Переименовать", tint = Muted) }
                                     IconButton(onClick = { askDelete = true }) { Icon(Icons.Default.Delete, "Удалить", tint = Muted) }
@@ -119,6 +128,8 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
             }
         }
     }
+
+    transfer?.let { (title, list) -> TransferDialog(title, list) { transfer = null } }
 
     rename?.let { current ->
         AlertDialog(
@@ -252,3 +263,46 @@ fun ArtistScreen(id: String) {
 
 @Suppress("unused")
 private val keepShape = CircleShape
+
+/** Перенос плейлиста Яндекса в новый плейлист VK с прогрессом. */
+@Composable
+private fun TransferDialog(title: String, tracks: List<ru.ruketsu.sonora.data.Track>, onClose: () -> Unit) {
+    var done by remember { mutableStateOf(0) }
+    var found by remember { mutableStateOf(0) }
+    var result by remember { mutableStateOf<ru.ruketsu.sonora.data.Vk.TransferResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val busy = result == null && error == null
+    LaunchedEffect(Unit) {
+        try {
+            result = ru.ruketsu.sonora.data.Vk.transfer(title, tracks) { d, _, f -> done = d; found = f }
+        } catch (e: Exception) {
+            error = e.message ?: "Ошибка переноса"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("Перенос в VK") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("«$title»", color = Muted)
+                val r = result
+                when {
+                    r != null -> {
+                        Text(if (r.added > 0) "Готово: в VK создан плейлист «$title», перенесено ${r.added} из ${r.total}." else "Ни одного трека не нашлось в VK — плейлист не создан.")
+                        if (r.missing.isNotEmpty()) {
+                            Text("Не нашлось в VK (${r.missing.size}):", color = Muted)
+                            Text(r.missing.take(30).joinToString("\n") + if (r.missing.size > 30) "\n…" else "", fontSize = 12.sp)
+                        }
+                    }
+                    error != null -> Text(error!!, color = androidx.compose.ui.graphics.Color(0xFFE5484D))
+                    else -> {
+                        Text("Ищу треки в VK: $done из ${tracks.size} · найдено $found")
+                        androidx.compose.material3.LinearProgressIndicator(progress = { if (tracks.isEmpty()) 0f else done.toFloat() / tracks.size }, modifier = Modifier.fillMaxWidth())
+                        Text("VK ограничивает частоту запросов, поэтому большой плейлист переносится несколько минут.", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose, enabled = !busy) { Text("Закрыть") } },
+    )
+}

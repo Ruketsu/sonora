@@ -7,6 +7,7 @@
 mod client;
 pub mod hls;
 mod models;
+pub mod transfer;
 
 pub use client::{auth_url, auth_url_for, token_from_url, token_info_from_url, AppClient, LoginResult, QrLogin, QrStatus, VkClient};
 pub use models::*;

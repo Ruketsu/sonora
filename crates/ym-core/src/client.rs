@@ -559,7 +559,10 @@ impl Client {
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::Api(format!("папка загрузок: {e}")))?;
         }
-        let part = dest.with_extension("part");
+        // Временный файл с тем же расширением в конце («x.part.mp3»): Android 11+ разрешает
+        // создавать в общей папке «Музыка» только файлы с аудио-расширением.
+        let ext = dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp");
+        let part = dest.with_extension(format!("part.{ext}"));
         let io = |e: std::io::Error| Error::Api(format!("запись файла: {e}"));
         let mut file = std::fs::File::create(&part).map_err(io)?;
         let mut size = 0u64;

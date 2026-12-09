@@ -13,9 +13,11 @@ class SonoraApp : Application() {
         Ym.init(this)
         ru.ruketsu.sonora.data.Vk.init(this)
         Local.init(this)
+        ru.ruketsu.sonora.player.AudioFx.init()
         AutoDownload.init(this)
         ru.ruketsu.sonora.ui.Prefs.init(this)
         Downloads.init(this)
         PlayerHub.init(this)
+        ru.ruketsu.sonora.player.PlayerWidget.start(this)
     }
 }

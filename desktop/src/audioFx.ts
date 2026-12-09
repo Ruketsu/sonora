@@ -1,0 +1,159 @@
+import { useSyncExternalStore } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { api } from "./api";
+
+/** Настройки звука: плавный переход и эквалайзер. */
+export interface AudioPrefs {
+  /** Секунды затухания в конце трека и нарастания в начале; 0 — выключено. */
+  crossfade: number;
+  eqOn: boolean;
+  preset: string;
+  /** Усиление по полосам, дБ (−12…+12). */
+  gains: number[];
+}
+
+export const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+export const EQ_PRESETS: Record<string, number[]> = {
+  Обычный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "Больше баса": [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+  "Больше высоких": [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+  Вокал: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1],
+  Рок: [4, 3, 2, 0, -1, -1, 1, 3, 4, 4],
+  Электроника: [5, 4, 1, 0, -2, 1, 0, 2, 4, 5],
+  Классика: [0, 0, 0, 0, 0, 0, -2, -2, -2, -4],
+  "Тихо ночью": [-3, -2, -1, 0, 1, 1, 0, -1, -2, -3],
+};
+
+const KEY = "audio_prefs";
+let prefs: AudioPrefs = { crossfade: 0, eqOn: false, preset: "Обычный", gains: [...EQ_PRESETS["Обычный"]] };
+const listeners = new Set<() => void>();
+
+api
+  .getSetting(KEY)
+  .then((s) => {
+    if (!s) return;
+    prefs = { ...prefs, ...JSON.parse(s) };
+    applyEq();
+    listeners.forEach((l) => l());
+  })
+  .catch(() => {});
+
+export function useAudioPrefs() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => prefs,
+  );
+}
+
+export function getAudioPrefs() {
+  return prefs;
+}
+
+export function setAudioPrefs(patch: Partial<AudioPrefs>) {
+  prefs = { ...prefs, ...patch };
+  listeners.forEach((l) => l());
+  applyEq();
+  api.setSetting(KEY, JSON.stringify(prefs)).catch(() => {});
+}
+
+// ---------- граф Web Audio ----------
+
+let ctx: AudioContext | null = null;
+let filters: BiquadFilterNode[] = [];
+let fade: GainNode | null = null;
+let el: HTMLAudioElement | null = null;
+
+/** Источник звука через протокол saudio:// (с CORS — иначе Web Audio молчит). */
+export function streamSrc(urlOrPath: string) {
+  return convertFileSrc(urlOrPath, "saudio");
+}
+
+/** Подключает <audio> к цепочке «эквалайзер → затухание → выход» (один раз). */
+export function attach(audio: HTMLAudioElement) {
+  if (ctx || el) return;
+  el = audio;
+  audio.crossOrigin = "anonymous";
+}
+
+function ensureGraph() {
+  if (ctx || !el) return;
+  try {
+    ctx = new AudioContext();
+    const src = ctx.createMediaElementSource(el);
+    filters = EQ_BANDS.map((f, i) => {
+      const b = ctx!.createBiquadFilter();
+      b.type = i === 0 ? "lowshelf" : i === EQ_BANDS.length - 1 ? "highshelf" : "peaking";
+      b.frequency.value = f;
+      b.Q.value = 1.1;
+      return b;
+    });
+    fade = ctx.createGain();
+    let node: AudioNode = src;
+    for (const f of filters) {
+      node.connect(f);
+      node = f;
+    }
+    node.connect(fade);
+    fade.connect(ctx.destination);
+    applyEq();
+  } catch {
+    ctx = null; // без Web Audio просто играем как раньше
+  }
+}
+
+function applyEq() {
+  filters.forEach((f, i) => {
+    f.gain.value = prefs.eqOn ? prefs.gains[i] ?? 0 : 0;
+  });
+}
+
+/** Перед воспроизведением: включить граф и «разбудить» контекст. */
+export async function beforePlay() {
+  ensureGraph();
+  if (ctx?.state === "suspended") await ctx.resume().catch(() => {});
+}
+
+let fadingOut = false;
+
+/** Новый трек: плавное нарастание, если переход включён. */
+export function trackStarted() {
+  fadingOut = false;
+  if (!ctx || !fade) return;
+  const t = ctx.currentTime;
+  fade.gain.cancelScheduledValues(t);
+  const s = prefs.crossfade;
+  if (s > 0) {
+    fade.gain.setValueAtTime(0, t);
+    fade.gain.linearRampToValueAtTime(1, t + Math.min(s, 6));
+  } else {
+    fade.gain.setValueAtTime(1, t);
+  }
+}
+
+/** Каждый тик позиции: за `crossfade` секунд до конца плавно убираем звук. */
+export function tick(position: number, duration: number) {
+  const s = prefs.crossfade;
+  if (!ctx || !fade || s <= 0 || fadingOut || !isFinite(duration) || duration < s * 3) return;
+  const left = duration - position;
+  if (left > 0 && left <= s) {
+    fadingOut = true;
+    const t = ctx.currentTime;
+    fade.gain.cancelScheduledValues(t);
+    fade.gain.setValueAtTime(fade.gain.value, t);
+    fade.gain.linearRampToValueAtTime(0, t + left);
+  }
+}
+
+/** Перемотка назад после начала затухания — вернуть громкость. */
+export function seeked(position: number, duration: number) {
+  if (!ctx || !fade || !fadingOut) return;
+  if (duration - position > prefs.crossfade) {
+    fadingOut = false;
+    const t = ctx.currentTime;
+    fade.gain.cancelScheduledValues(t);
+    fade.gain.setValueAtTime(1, t);
+  }
+}
