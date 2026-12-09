@@ -4121,7 +4121,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-desktop"
-version = "0.4.4-alpha"
+version = "0.4.5-alpha"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -6049,6 +6049,7 @@ dependencies = [
 name = "ym-ffi"
 version = "0.1.0"
 dependencies = [
+ "qrcode",
  "serde",
  "serde_json",
  "sonora-core",

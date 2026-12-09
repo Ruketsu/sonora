@@ -204,10 +204,16 @@ impl VkClient {
     /// То же, но с кодом из уведомления VK ID «Запрос входа с нового устройства»
     /// (VK ждёт его на статусе [`QrStatus::NeedCode`]).
     pub async fn qr_check_code(&self, qr: &QrLogin, code: Option<&str>) -> Result<QrStatus> {
-        let mut q = vec![("access_token", qr.anon.as_str()), ("auth_hash", qr.auth_hash.as_str()), ("client_id", self.app.id()), ("v", V)];
-        if let Some(c) = code {
-            q.push(("code", c));
+        // 6 цифр из приложения VK («вход с нового устройства») VK принимает отдельным
+        // методом auth.validateAuthCode; после него checkAuthCode отдаёт токен.
+        if let Some(c) = code.map(|c| c.chars().filter(char::is_ascii_digit).collect::<String>()).filter(|c| !c.is_empty()) {
+            let q = [("access_token", qr.anon.as_str()), ("auth_hash", qr.auth_hash.as_str()), ("validation_code", c.as_str()), ("client_id", self.app.id()), ("v", V)];
+            let r: Value = self.http.post(format!("{API}/auth.validateAuthCode")).form(&q).send().await?.json().await?;
+            if let Some(msg) = r.pointer("/error/error_msg").and_then(Value::as_str) {
+                return Ok(QrStatus::Other { info: format!("код не принят: {msg}") });
+            }
         }
+        let q = [("access_token", qr.anon.as_str()), ("auth_hash", qr.auth_hash.as_str()), ("client_id", self.app.id()), ("v", V)];
         let r: Value = self.http.post(format!("{API}/auth.checkAuthCode")).form(&q).send().await?.json().await?;
         let Some(resp) = r.get("response") else {
             let msg = r.pointer("/error/error_msg").and_then(Value::as_str).unwrap_or("ошибка");
@@ -221,7 +227,7 @@ impl VkClient {
         let status = resp.get("status").and_then(Value::as_i64).unwrap_or(-1);
         Ok(match status {
             0 => QrStatus::Waiting,
-            1 => QrStatus::Scanned,
+            1 | 2 => QrStatus::Scanned,
             4 => QrStatus::Expired,
             5 => QrStatus::NeedCode,
             _ => QrStatus::Other {

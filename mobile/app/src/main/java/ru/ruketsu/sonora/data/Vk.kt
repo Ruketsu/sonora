@@ -89,6 +89,47 @@ object Vk {
         return true
     }
 
+    // ---------- вход через приложение VK (без страницы VK ID) ----------
+
+    @Serializable
+    data class AppLogin(val authUrl: String, val authCode: String = "", val expiresIn: Long = 120)
+
+    /** Состояние входа через приложение VK. */
+    sealed interface AppLoginState {
+        data object Waiting : AppLoginState
+        data object Scanned : AppLoginState
+        data object NeedCode : AppLoginState
+        data object Expired : AppLoginState
+        data object Done : AppLoginState
+        data class Other(val info: String) : AppLoginState
+    }
+
+    @Serializable
+    private data class QrStatusJson(val status: String, val token: String? = null, val userId: Long = 0, val info: String? = null)
+
+    /** Начинает вход: VK выдаёт ссылку (её открывает приложение VK) и код для сверки. Возвращает (данные, сырой JSON для проверки). */
+    suspend fun appLoginStart(): Pair<AppLogin, String> {
+        val raw = withContext(Dispatchers.IO) { client.qrStart() }
+        return Ym.json.decodeFromString<AppLogin>(raw) to raw
+    }
+
+    /** Проверяет, подтвердил ли пользователь вход в приложении VK; при успехе сохраняет токен. */
+    suspend fun appLoginCheck(raw: String, code: String? = null): AppLoginState {
+        val s = Ym.json.decodeFromString<QrStatusJson>(withContext(Dispatchers.IO) { client.qrCheck(raw, code) })
+        return when (s.status) {
+            "done" -> {
+                // Срок такого токена VK не сообщает: продлеваем только если VK его отвергнет.
+                save(Got(s.token ?: return AppLoginState.Other("нет токена"), s.userId, 0))
+                AppLoginState.Done
+            }
+            "waiting" -> AppLoginState.Waiting
+            "scanned" -> AppLoginState.Scanned
+            "needCode" -> AppLoginState.NeedCode
+            "expired" -> AppLoginState.Expired
+            else -> AppLoginState.Other(s.info ?: s.status)
+        }
+    }
+
     private fun save(g: Got) {
         expiresAt = if (g.expiresIn == 0L) 0 else System.currentTimeMillis() / 1000 + g.expiresIn
         client.setToken(g.token, g.userId)
@@ -105,7 +146,23 @@ object Vk {
         _liked.value = emptySet()
     }
 
-    fun logout() = clear()
+    /** Выход: кроме токена стираем и сессию VK в WebView — иначе повторный вход застревает на пустой странице. */
+    fun logout() {
+        clear()
+        val cm = CookieManager.getInstance()
+        val hosts = listOf("vk.ru", "vk.com", "id.vk.ru", "id.vk.com", "login.vk.ru", "login.vk.com", "oauth.vk.ru", "oauth.vk.com", "m.vk.ru", "m.vk.com")
+        for (h in hosts) {
+            val url = "https://$h"
+            cm.getCookie(url)?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }?.forEach { name ->
+                val expired = "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+                cm.setCookie(url, "$expired; Path=/")
+                cm.setCookie(url, "$expired; Path=/; Domain=.${h.substringAfter("id.").substringAfter("login.").substringAfter("oauth.").substringAfter("m.")}")
+                cm.setCookie(url, "$expired; Path=/; Domain=$h")
+            }
+        }
+        cm.flush()
+        android.webkit.WebStorage.getInstance().deleteAllData()
+    }
 
     private fun expiresWithin(secs: Long) = expiresAt != 0L && System.currentTimeMillis() / 1000 + secs >= expiresAt
     private fun expiring() = expiresWithin(3600)

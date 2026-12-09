@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -63,6 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.data.Track
 import ru.ruketsu.sonora.data.Vk
 import ru.ruketsu.sonora.data.toTrack
@@ -94,6 +98,10 @@ private fun VkLoginPanel() {
     val sessionError by Vk.error.collectAsState()
     var web by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
+    var stuck by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("") }
+    var lastError by remember { mutableStateOf("") }
+    var reloads by remember { mutableStateOf(0) }
     var link by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -113,7 +121,28 @@ private fun VkLoginPanel() {
                 IconButton(onClick = { web = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
                 Text("Вход в VK", fontWeight = FontWeight.SemiBold)
             }
-            VkAuthWebView { accept(it) }
+            Box(Modifier.weight(1f)) {
+                // key: «Обновить» пересоздаёт окно целиком (с чистым кэшем).
+                androidx.compose.runtime.key(reloads) {
+                    VkAuthWebView(onStuck = { stuck = true }, onPage = { page = it }, onError = { lastError = it }) { accept(it) }
+                }
+            }
+            // Запасной путь, если страница VK зависла.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text(
+                    if (stuck) "Подтвердите вход в приложении VK и вернитесь сюда — вход завершится сам. Если страница осталась пустой:"
+                    else "Страница пустая или не грузится?",
+                    color = Muted,
+                    fontSize = 13.sp,
+                )
+                Row {
+                    TextButton(onClick = { lastError = ""; reloads++ }) { Text("Обновить страницу") }
+                    TextButton(onClick = { web = false; manual = true }) { Text("Через браузер") }
+                }
+                if (lastError.isNotEmpty()) Text(lastError, color = Muted, fontSize = 10.sp, maxLines = 2)
+                // Адрес без параметров — чтобы по скриншоту было видно, где встал вход.
+                if (page.isNotEmpty()) Text(page.removePrefix("https://"), color = Muted, fontSize = 10.sp, maxLines = 1)
+            }
         }
         return
     }
@@ -131,35 +160,13 @@ private fun VkLoginPanel() {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(vertical = 12.dp),
         )
-        Button(onClick = { web = true }, modifier = Modifier.fillMaxWidth()) { Text("Войти через VK") }
-        TextButton(onClick = { manual = !manual }) { Text("Войти через браузер телефона") }
-        if (manual) {
-            Text(
-                "1. Откройте страницу входа в браузере (там вы, возможно, уже вошли в VK).\n" +
-                    "2. После входа скопируйте адрес страницы целиком и вставьте сюда.\n" +
-                    "При таком входе приложение не сможет само его продлевать — раз в сутки придётся входить заново. Надёжнее кнопка «Войти через VK».",
-                color = Muted,
-                fontSize = 13.sp,
-            )
-            OutlinedButton(
-                onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Vk.authUrl()))) },
-                modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Открыть в браузере") }
-            OutlinedTextField(
-                value = link,
-                onValueChange = { link = it },
-                label = { Text("Ссылка с #access_token=") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Button(onClick = { accept(link) }, enabled = link.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { Text("Войти") }
-        }
+        VkAppLogin(onDone = { Vk.check() })
         (error ?: sessionError)?.let { msg ->
             Text(msg, color = Danger, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
             TextButton(onClick = { Vk.check() }) { Text("Повторить") }
         }
         Text(
-            "Пароль и коды вводятся только на странице VK. Приложение хранит лишь токен доступа на этом устройстве и само продлевает его раз в сутки.",
+            "Вход подтверждается в приложении VK — пароль Sonora не видит. На этом устройстве хранится только токен доступа.",
             color = Muted,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
@@ -168,10 +175,169 @@ private fun VkLoginPanel() {
     }
 }
 
+/**
+ * Вход через приложение VK без страницы VK ID. VK выдаёт ссылку: на этом телефоне её
+ * открывает приложение VK, на другом устройстве — сканер QR в приложении VK. Затем VK
+ * показывает «Запрос входа с нового устройства» с 6 цифрами — их вводят здесь.
+ */
+@Composable
+private fun VkAppLogin(onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var login by remember { mutableStateOf<Pair<Vk.AppLogin, String>?>(null) }
+    var state by remember { mutableStateOf<Vk.AppLoginState?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var code by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
+
+    fun openVk(url: String) {
+        val viaApp = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.vkontakte.android")
+        if (runCatching { ctx.startActivity(viaApp) }.isFailure) {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        }
+    }
+
+    fun start(qr: Boolean) {
+        busy = true; err = null; state = null; code = ""; showQr = qr
+        scope.launch {
+            try {
+                val l = Vk.appLoginStart()
+                login = l
+                state = Vk.AppLoginState.Waiting
+                if (!qr) openVk(l.first.authUrl)
+            } catch (e: Exception) {
+                err = e.text()
+            }
+            busy = false
+        }
+    }
+
+    fun finish() { login = null; showQr = false; onDone() }
+
+    // Опрос статуса, пока ждём (продолжается и пока открыто приложение VK).
+    LaunchedEffect(login) {
+        val l = login ?: return@LaunchedEffect
+        while (true) {
+            delay(2000)
+            if (checking) continue
+            val r = runCatching { Vk.appLoginCheck(l.second) }
+            val s = r.getOrNull()
+            if (s == null) { err = r.exceptionOrNull()?.text(); continue }
+            err = null
+            state = s
+            if (s == Vk.AppLoginState.Done) { finish(); break }
+            if (s == Vk.AppLoginState.Expired) { login = null; break }
+        }
+    }
+
+    val l = login
+    if (l == null) {
+        Button(onClick = { start(qr = false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Войти через приложение VK") }
+        OutlinedButton(onClick = { start(qr = true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Text("Показать QR-код для другого телефона")
+        }
+        if (state == Vk.AppLoginState.Expired) {
+            Text("Время на подтверждение вышло — начните ещё раз.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    } else {
+        val needCode = state == Vk.AppLoginState.NeedCode
+        if (showQr && !needCode) {
+            QrImage(l.first.authUrl, Modifier.padding(top = 4.dp).size(240.dp))
+            Text(
+                "Откройте приложение VK на телефоне, где вы вошли, → сканер QR и наведите на этот код.",
+                color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp),
+            )
+        } else if (!needCode) {
+            Text(
+                "Подтвердите вход в открывшемся приложении VK и вернитесь сюда.",
+                color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+            )
+            TextButton(onClick = { openVk(l.first.authUrl) }) { Text("Открыть приложение VK ещё раз") }
+        }
+        if (needCode) {
+            Text(
+                "VK показал «Запрос входа с нового устройства» и 6 цифр — введите их здесь:",
+                color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                label = { Text("6 цифр из VK") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            Button(
+                onClick = {
+                    checking = true
+                    err = null
+                    scope.launch {
+                        val r = runCatching { Vk.appLoginCheck(l.second, code) }
+                        checking = false
+                        when (val s = r.getOrNull()) {
+                            null -> err = r.exceptionOrNull()?.text()
+                            Vk.AppLoginState.Done -> finish()
+                            is Vk.AppLoginState.Other -> err = s.info
+                            Vk.AppLoginState.Expired -> { state = s; login = null }
+                            else -> err = "VK не принял код — проверьте цифры"
+                        }
+                    }
+                },
+                enabled = code.length == 6 && !checking,
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text(if (checking) "Проверяю…" else "Войти") }
+        }
+        TextButton(onClick = { login = null; showQr = false; state = null }) { Text("Отмена") }
+    }
+    err?.let { Text(it, color = Danger, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
+}
+
+/** QR-код (рисуется из матрицы, которую строит ядро). */
+@Composable
+private fun QrImage(text: String, modifier: Modifier = Modifier) {
+    val cells = remember(text) { uniffi.ym_ffi.qrMatrix(text) }
+    val n = kotlin.math.sqrt(cells.size.toDouble()).toInt()
+    androidx.compose.foundation.Canvas(modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        if (n == 0) return@Canvas
+        val cell = size.minDimension / n
+        cells.forEachIndexed { i, dark ->
+            if (dark) drawRect(Color.Black, topLeft = androidx.compose.ui.geometry.Offset((i % n) * cell, (i / n) * cell), size = androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f))
+        }
+    }
+}
+
+/**
+ * На части телефонов (замечено на Samsung) у страницы VK ID высота html/body выходит 0,
+ * и форма входа обрезается до серого фона. Задаём высоту по окну явно и держим её
+ * при перестройках страницы (VK ID — одностраничное приложение).
+ */
+private const val VKID_HEIGHT_FIX = """(function(){
+  function fix(){
+    var h = window.innerHeight + 'px';
+    ['html','body','#root','.vkuiAppRoot__host'].forEach(function(s){
+      var e = document.querySelector(s);
+      if (e && e.style.getPropertyValue('height') !== h) e.style.setProperty('height', h, 'important');
+    });
+  }
+  fix();
+  if (!window.__sonoraHeightFix) {
+    window.__sonoraHeightFix = 1;
+    window.addEventListener('resize', fix);
+    new MutationObserver(fix).observe(document.documentElement, {childList: true, subtree: true});
+  }
+})();"""
+
 /** Страница VK ID; перехватываем только переход на blank.html с токеном. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun VkAuthWebView(onUrl: (String) -> Unit) {
+private fun VkAuthWebView(
+    onStuck: (String) -> Unit = {},
+    onPage: (String) -> Unit = {},
+    onError: (String) -> Unit = {},
+    onUrl: (String) -> Unit,
+) {
     var delivered by remember { mutableStateOf(false) }
     fun check(url: String?): Boolean {
         if (url == null || !url.contains("access_token=")) return false
@@ -187,21 +353,54 @@ private fun VkAuthWebView(onUrl: (String) -> Unit) {
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                // User-Agent не подменяем: выдав себя за обычный Chrome, окно получало от VK ID
+                // способы подтверждения, недоступные во встроенном браузере («Unknown method passed»).
                 Vk.keepCookies(this)
+                // Старый кэш VK ID после выхода/обновления их сайта даёт пустую страницу.
+                clearCache(true)
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                        if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                            onError("JS: " + m.message().take(140) + " @" + m.sourceId().substringAfterLast('/').substringBefore('?') + ":" + m.lineNumber())
+                        }
+                        return false
+                    }
+                }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val u = request.url.toString()
                         if (check(u)) return true
-                        // Кнопки «войти через приложение VK» и т. п. — во внешнее приложение.
-                        if (!u.startsWith("http")) {
-                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
-                            return true
+                        if (u.startsWith("http")) return false
+                        // Подтверждение входа в приложении VK (vkontakte://, intent://): открываем
+                        // приложение, а эта страница ждёт подтверждения и сама завершит вход.
+                        val intent = runCatching {
+                            if (u.startsWith("intent:")) Intent.parseUri(u, Intent.URI_INTENT_SCHEME).apply { selector = null; component = null }
+                            else Intent(Intent.ACTION_VIEW, Uri.parse(u))
+                        }.getOrNull()
+                        val opened = intent != null && runCatching { ctx.startActivity(intent) }.isSuccess
+                        if (!opened) {
+                            intent?.getStringExtra("browser_fallback_url")?.let { view.loadUrl(it) }
                         }
-                        return false
+                        onStuck(u)
+                        return true
                     }
+
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                        onError("сеть: ${request.url.host}${request.url.path?.take(40) ?: ""} — ${error.description}")
+                    }
+
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                        if (response.statusCode >= 400) onError("HTTP ${response.statusCode}: ${request.url.host}${request.url.path?.take(40) ?: ""}")
+                    }
+
+                    override fun onPageCommitVisible(view: WebView, url: String?) = view.evaluateJavascript(VKID_HEIGHT_FIX, null)
+
+                    override fun onPageFinished(view: WebView, url: String?) = view.evaluateJavascript(VKID_HEIGHT_FIX, null)
 
                     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                         if (check(url)) view.stopLoading()
+                        else url?.let { onPage(it.substringBefore('?').substringBefore('#')) }
                     }
                 }
                 loadUrl(Vk.authUrl())

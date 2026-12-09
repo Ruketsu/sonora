@@ -140,6 +140,14 @@ impl SonoraStore {
     }
 }
 
+/// QR-код текста: квадрат модулей построчно (true — тёмный). Сторона = sqrt(длины).
+#[uniffi::export]
+pub fn qr_matrix(text: String) -> Vec<bool> {
+    qrcode::QrCode::new(text.as_bytes())
+        .map(|c| c.to_colors().into_iter().map(|x| x == qrcode::Color::Dark).collect())
+        .unwrap_or_default()
+}
+
 #[uniffi::export]
 pub fn auth_url() -> String {
     ym_core::auth_url()
@@ -357,6 +365,17 @@ impl VkClient {
 
     pub async fn me(&self) -> R {
         vjs(self.inner.me().await)
+    }
+
+    /// Вход через приложение VK: код входа (JSON QrLogin: authUrl открывает приложение VK).
+    pub async fn qr_start(&self) -> R {
+        vjs(self.inner.qr_start().await)
+    }
+
+    /// Статус входа по коду (JSON QrStatus); при `done` токен уже установлен в клиенте.
+    pub async fn qr_check(&self, login_json: String, code: Option<String>) -> R {
+        let qr: vk_core::QrLogin = serde_json::from_str(&login_json).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        vjs(self.inner.qr_check_code(&qr, code.as_deref()).await)
     }
     pub async fn my(&self, limit: u32) -> R {
         vjs(self.inner.all_my_audios(limit).await)
