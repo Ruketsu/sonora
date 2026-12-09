@@ -99,6 +99,7 @@ private fun VkLoginPanel() {
 
     fun accept(url: String) {
         if (Vk.acceptUrl(url)) {
+            Vk.keepCookies()
             web = false
             Vk.check()
         } else {
@@ -135,7 +136,8 @@ private fun VkLoginPanel() {
         if (manual) {
             Text(
                 "1. Откройте страницу входа в браузере (там вы, возможно, уже вошли в VK).\n" +
-                    "2. После входа скопируйте адрес страницы целиком и вставьте сюда.",
+                    "2. После входа скопируйте адрес страницы целиком и вставьте сюда.\n" +
+                    "При таком входе приложение не сможет само его продлевать — раз в сутки придётся входить заново. Надёжнее кнопка «Войти через VK».",
                 color = Muted,
                 fontSize = 13.sp,
             )
@@ -185,6 +187,7 @@ private fun VkAuthWebView(onUrl: (String) -> Unit) {
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                Vk.keepCookies(this)
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val u = request.url.toString()

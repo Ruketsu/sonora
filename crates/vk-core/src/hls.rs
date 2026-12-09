@@ -148,20 +148,38 @@ fn sniff(b: &[u8]) -> &'static str {
 }
 
 /// Скачивает трек по ссылке VK (m3u8 или прямой mp3) и возвращает аудио + расширение.
+/// GET с повторами: мобильная сеть и CDN VK иногда рвут соединение на полпути.
+async fn get(http: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
+    let mut last = None;
+    for attempt in 0..4u32 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(500 << attempt)).await;
+        }
+        let r = async { http.get(url).timeout(std::time::Duration::from_secs(60)).send().await?.error_for_status()?.bytes().await }.await;
+        match r {
+            Ok(b) => return Ok(b.to_vec()),
+            // 403/404 — ссылка протухла, повтор не поможет.
+            Err(e) if e.status().is_some_and(|s| s.is_client_error()) => return Err(e.into()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.expect("хотя бы одна попытка").into())
+}
+
 pub async fn download(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, &'static str)> {
     let base = Url::parse(url).map_err(|e| Error::Stream(format!("ссылка: {e}")))?;
     if !base.path().ends_with(".m3u8") {
-        let bytes = http.get(url).send().await?.error_for_status()?.bytes().await?;
+        let bytes = get(http, url).await?;
         return Ok((bytes.to_vec(), sniff(&bytes)));
     }
-    let mut text = http.get(url).send().await?.error_for_status()?.text().await?;
+    let mut text = String::from_utf8_lossy(&get(http, url).await?).into_owned();
     let mut base = base;
     // Мастер-плейлист: берём первый вариант потока.
     if text.contains("#EXT-X-STREAM-INF") {
         let variant = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_owned);
         let Some(v) = variant else { return Err(Error::Stream("пустой мастер-плейлист".into())) };
         base = Url::parse(&resolve(&base, &v)).map_err(|e| Error::Stream(e.to_string()))?;
-        text = http.get(base.clone()).send().await?.error_for_status()?.text().await?;
+        text = String::from_utf8_lossy(&get(http, base.as_str()).await?).into_owned();
     }
     let segments = parse_playlist(&text, &base);
     if segments.is_empty() {
@@ -170,11 +188,11 @@ pub async fn download(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, &'s
     let mut keys: HashMap<String, Vec<u8>> = HashMap::new();
     let mut ts = Vec::new();
     for s in &segments {
-        let data = http.get(&s.uri).send().await?.error_for_status()?.bytes().await?;
+        let data = get(http, &s.uri).await?;
         match &s.key {
             Some(k) => {
                 if !keys.contains_key(&k.uri) {
-                    let kb = http.get(&k.uri).send().await?.error_for_status()?.bytes().await?;
+                    let kb = get(http, &k.uri).await?;
                     keys.insert(k.uri.clone(), kb.to_vec());
                 }
                 ts.extend(decrypt(&data, &keys[&k.uri], k.iv, s.seq)?);

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CoroutineScope
@@ -104,14 +107,33 @@ object Vk {
 
     fun logout() = clear()
 
-    private fun expiring() = expiresAt != 0L && System.currentTimeMillis() / 1000 + 600 >= expiresAt
+    private fun expiresWithin(secs: Long) = expiresAt != 0L && System.currentTimeMillis() / 1000 + secs >= expiresAt
+    private fun expiring() = expiresWithin(3600)
+    private fun expired() = expiresWithin(0)
 
-    /** Тихое продление: невидимый WebView открывает страницу входа; при живой сессии VK сразу отдаёт токен. */
+    private enum class Renew { OK, NEED_LOGIN, FAILED }
+    private const val RENEW_FAILED = "не удалось продлить вход в VK — проверьте связь и повторите"
+
+    /** Cookie сессии VK живут в общем хранилище WebView: сохраняем их на диск сразу после входа. */
+    fun keepCookies(web: WebView? = null) {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        web?.let { cm.setAcceptThirdPartyCookies(it, true) }
+        cm.flush()
+    }
+
+    /**
+     * Тихое продление: невидимый WebView открывает страницу входа; при живой сессии VK
+     * отдаёт новый токен. VK ID при этом сам проходит через id.vk.ru, поэтому страница
+     * VK ID — ещё не отказ: ждём токен до таймаута.
+     */
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun renew(): Boolean = renewLock.withLock {
-        if (!expiring() && hasToken) return true
+    private suspend fun renew(ahead: Long = 3600): Renew = renewLock.withLock {
+        if (hasToken && !expiresWithin(ahead)) return Renew.OK
+        var sawLogin = false
+        var netError = false
         val url = withContext(Dispatchers.Main) {
-            withTimeoutOrNull(20_000) {
+            withTimeoutOrNull(25_000) {
                 suspendCancellableCoroutine<String?> { cont ->
                     val web = WebView(app)
                     fun done(v: String?) {
@@ -120,11 +142,22 @@ object Vk {
                     }
                     web.settings.javaScriptEnabled = true
                     web.settings.domStorageEnabled = true
+                    keepCookies(web)
                     web.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val u = request.url.toString()
+                            if (vkTokenFromUrl(u) != null) { done(u); return true }
+                            return !u.startsWith("http")
+                        }
+
                         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                             val u = url ?: return
                             if (vkTokenFromUrl(u) != null) done(u)
-                            else if (u.contains("id.vk.")) done(null) // нужна авторизация пользователя
+                            else if (u.contains("id.vk.") || u.contains("login.vk.")) sawLogin = true
+                        }
+
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) { netError = true; done(null) }
                         }
                     }
                     web.loadUrl(authUrl())
@@ -132,22 +165,39 @@ object Vk {
                 }
             }
         }
-        url != null && acceptUrl(url)
+        when {
+            url != null && acceptUrl(url) -> { keepCookies(); Renew.OK }
+            sawLogin && !netError -> Renew.NEED_LOGIN
+            else -> Renew.FAILED
+        }
+    }
+
+    private fun sessionLost(e: Throwable): Nothing {
+        clear()
+        _error.value = "Сессия VK истекла — войдите снова"
+        throw e
     }
 
     /** Вызов API: продление по сроку и одна повторная попытка, если VK отверг токен. */
     private suspend fun <T> call(block: suspend VkClient.() -> T): T {
         if (!hasToken) throw IllegalStateException("не выполнен вход в VK")
-        if (expiring()) renew()
+        if (expiring()) {
+            val r = renew()
+            // Если старый токен ещё жив — работаем с ним и продлим в следующий раз.
+            if (r != Renew.OK && expired()) {
+                if (r == Renew.NEED_LOGIN) sessionLost(IllegalStateException("сессия VK истекла"))
+                // Нет связи: токен не трогаем, вход не теряется.
+                throw IllegalStateException(RENEW_FAILED)
+            }
+        }
         return try {
             withContext(Dispatchers.IO) { client.block() }
         } catch (e: YmException.Unauthorized) {
             expiresAt = 1
-            if (renew()) withContext(Dispatchers.IO) { client.block() }
-            else {
-                clear()
-                _error.value = "Сессия VK истекла — войдите снова"
-                throw e
+            when (renew()) {
+                Renew.OK -> withContext(Dispatchers.IO) { client.block() }
+                Renew.NEED_LOGIN -> sessionLost(e)
+                Renew.FAILED -> throw IllegalStateException(RENEW_FAILED)
             }
         }
     }
@@ -161,6 +211,8 @@ object Vk {
             if (!hasToken) {
                 _user.value = null
             } else {
+                // Суточный токен продлеваем заранее, пока сессия VK заведомо жива.
+                if (expiresWithin(12 * 3600) && !expiring()) scope.launch { renew(12 * 3600) }
                 try {
                     val u: VkUser = decode(call { me() })
                     prefs.edit().putString("vk_user", Ym.json.encodeToString(u)).apply()

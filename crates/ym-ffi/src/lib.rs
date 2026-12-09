@@ -394,13 +394,22 @@ impl VkClient {
                 return Ok(p);
             }
         }
-        let list = self.inner.by_ids(&[full_id]).await?;
-        let url = list
-            .into_iter()
-            .map(|a| a.url)
-            .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
-            .ok_or(YmError::Other { msg: "VK не отдал ссылку на трек (возможно, он недоступен)".into() })?;
-        let (bytes, ext) = vk_core::hls::download(self.inner.http(), &url).await?;
+        // Ссылка VK живёт недолго и привязана к узлу CDN: если поток не скачался,
+        // берём у VK новую (часто — с другого узла) и пробуем ещё раз.
+        let mut tries = 0;
+        let (bytes, ext) = loop {
+            let list = self.inner.by_ids(&[full_id.clone()]).await?;
+            let url = list
+                .into_iter()
+                .map(|a| a.url)
+                .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
+                .ok_or(YmError::Other { msg: "VK не отдал ссылку на трек (возможно, он недоступен)".into() })?;
+            match vk_core::hls::download(self.inner.http(), &url).await {
+                Ok(v) => break v,
+                Err(_) if tries < 1 => tries += 1,
+                Err(e) => return Err(e.into()),
+            }
+        };
         let p = format!("{dest_base}.{ext}");
         if let Some(dir) = std::path::Path::new(&p).parent() {
             let _ = std::fs::create_dir_all(dir);

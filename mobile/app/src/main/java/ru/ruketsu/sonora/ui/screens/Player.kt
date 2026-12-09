@@ -1,6 +1,8 @@
 package ru.ruketsu.sonora.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -116,27 +118,28 @@ fun MiniPlayer(onOpen: () -> Unit) {
     val pos by PlayerHub.position.collectAsState()
     val dur by PlayerHub.duration.collectAsState()
     val track = t ?: return
-    val scope = rememberCoroutineScope()
-    val shift = remember { Animatable(0f) }
-    val lift = remember { Animatable(0f) }
-    val hDrag = rememberDraggableState { d -> scope.launch { shift.snapTo(shift.value + d) } }
-    val vDrag = rememberDraggableState { d -> scope.launch { lift.snapTo((lift.value + d).coerceIn(-200f, 0f)) } }
+    // Смещение меняем синхронно: корутина на каждый сдвиг пальца могла сработать уже
+    // после отпускания и оборвать анимацию возврата — плеер «застревал» на полпути.
+    val shift = remember { mutableFloatStateOf(0f) }
+    val lift = remember { mutableFloatStateOf(0f) }
+    val hDrag = rememberDraggableState { d -> shift.floatValue += d }
+    val vDrag = rememberDraggableState { d -> lift.floatValue = (lift.floatValue + d).coerceIn(-200f, 0f) }
     Column(
         Modifier
             .background(Bg2)
             .draggable(vDrag, Orientation.Vertical, onDragStopped = { v ->
-                if (lift.value < -60f || v < -1200f) onOpen()
+                if (lift.floatValue < -60f || v < -1200f) onOpen()
                 lift.animateTo(0f, spring())
             })
             .draggable(hDrag, Orientation.Horizontal, onDragStopped = { v ->
                 val w = 300f
                 when {
-                    shift.value < -w / 2 || v < -1500f -> { shift.animateTo(-900f, tween(140)); PlayerHub.next(); shift.snapTo(900f); shift.animateTo(0f, tween(180)) }
-                    shift.value > w / 2 || v > 1500f -> { shift.animateTo(900f, tween(140)); PlayerHub.prev(); shift.snapTo(-900f); shift.animateTo(0f, tween(180)) }
+                    shift.floatValue < -w / 2 || v < -1500f -> { shift.animateTo(-900f, tween(140)); PlayerHub.next(); shift.floatValue = 900f; shift.animateTo(0f, tween(180)) }
+                    shift.floatValue > w / 2 || v > 1500f -> { shift.animateTo(900f, tween(140)); PlayerHub.prev(); shift.floatValue = -900f; shift.animateTo(0f, tween(180)) }
                     else -> shift.animateTo(0f, spring())
                 }
             })
-            .graphicsLayer { translationY = lift.value / 3 }
+            .graphicsLayer { translationY = lift.floatValue / 3 }
             .clickable(onClick = onOpen),
     ) {
         LinearProgressIndicator(
@@ -196,9 +199,9 @@ fun PlayerScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     // Смахивание вниз: плеер едет за пальцем; дальше порога или резко — закрыть, иначе пружинит назад.
-    val pull = remember { Animatable(0f) }
+    val pull = remember { mutableFloatStateOf(0f) }
     val closeAt = with(density) { 160.dp.toPx() }
-    val pullDrag = rememberDraggableState { d -> scope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } }
+    val pullDrag = rememberDraggableState { d -> pull.floatValue = (pull.floatValue + d).coerceAtLeast(0f) }
     if (karaoke && track != null) {
         androidx.activity.compose.BackHandler { karaoke = false }
         KaraokeScreen(track, pos, dur, playing) { karaoke = false }
@@ -208,19 +211,19 @@ fun PlayerScreen(onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = pull.value
-                val k = (pull.value / (size.height.coerceAtLeast(1f))).coerceIn(0f, 1f)
+                translationY = pull.floatValue
+                val k = (pull.floatValue / (size.height.coerceAtLeast(1f))).coerceIn(0f, 1f)
                 scaleX = 1f - k * 0.08f
                 scaleY = 1f - k * 0.08f
                 shape = RoundedCornerShape((k * 120).dp)
-                clip = pull.value > 0f
+                clip = pull.floatValue > 0f
             }
             .draggable(
                 pullDrag,
                 Orientation.Vertical,
                 onDragStopped = { v ->
-                    if (pull.value > closeAt || v > 2500f) {
-                        pull.animateTo(pull.value + 2000f, tween(180))
+                    if (pull.floatValue > closeAt || v > 2500f) {
+                        pull.animateTo(pull.floatValue + 2000f, tween(180))
                         onClose()
                     } else {
                         pull.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
@@ -588,10 +591,9 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long, dur: Long) {
 /** Обложка, которую можно смахнуть: влево — следующий трек, вправо — предыдущий. */
 @Composable
 private fun SwipeCover(track: Track) {
-    val scope = rememberCoroutineScope()
-    val x = remember { Animatable(0f) }
+    val x = remember { mutableFloatStateOf(0f) }
     var width by remember { mutableFloatStateOf(1f) }
-    val drag = rememberDraggableState { d -> scope.launch { x.snapTo(x.value + d) } }
+    val drag = rememberDraggableState { d -> x.floatValue += d }
     Box(
         Modifier
             .fillMaxWidth()
@@ -599,15 +601,15 @@ private fun SwipeCover(track: Track) {
             .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
             .draggable(drag, Orientation.Horizontal, onDragStopped = { v ->
                 when {
-                    x.value < -width / 4 || v < -1800f -> { x.animateTo(-width * 1.2f, tween(160)); PlayerHub.next(); x.snapTo(width * 1.2f); x.animateTo(0f, tween(220)) }
-                    x.value > width / 4 || v > 1800f -> { x.animateTo(width * 1.2f, tween(160)); PlayerHub.prev(); x.snapTo(-width * 1.2f); x.animateTo(0f, tween(220)) }
+                    x.floatValue < -width / 4 || v < -1800f -> { x.animateTo(-width * 1.2f, tween(160)); PlayerHub.next(); x.floatValue = width * 1.2f; x.animateTo(0f, tween(220)) }
+                    x.floatValue > width / 4 || v > 1800f -> { x.animateTo(width * 1.2f, tween(160)); PlayerHub.prev(); x.floatValue = -width * 1.2f; x.animateTo(0f, tween(220)) }
                     else -> x.animateTo(0f, spring(dampingRatio = 0.6f))
                 }
             })
             .graphicsLayer {
-                translationX = x.value
-                rotationZ = x.value / width * 8f
-                alpha = 1f - (kotlin.math.abs(x.value) / width).coerceIn(0f, 0.6f)
+                translationX = x.floatValue
+                rotationZ = x.floatValue / width * 8f
+                alpha = 1f - (kotlin.math.abs(x.floatValue) / width).coerceIn(0f, 0.6f)
             },
     ) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
 }
@@ -661,4 +663,9 @@ private fun HistoryPane() {
             TextButton(onClick = { ru.ruketsu.sonora.data.Local.historyClear(); items = emptyList() }) { Text("Очистить историю") }
         }
     }
+}
+
+/** Плавно ведёт значение к цели (для смещений, которые во время жеста меняются синхронно). */
+private suspend fun MutableFloatState.animateTo(target: Float, spec: AnimationSpec<Float>) {
+    androidx.compose.animation.core.animate(floatValue, target, animationSpec = spec) { v, _ -> floatValue = v }
 }

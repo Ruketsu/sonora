@@ -18,6 +18,7 @@ import ru.ruketsu.sonora.data.Vk
 import ru.ruketsu.sonora.data.isVk
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,7 +109,9 @@ object PlayerHub {
             spec.withUri(resolve(id))
         }
         player = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
+            // Больше повторов загрузки: при гашении экрана телефон часто переключает
+            // Wi-Fi ↔ мобильную сеть, и соединение рвётся на несколько секунд.
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -190,9 +193,14 @@ object PlayerHub {
 
     // ---------- события плеера ----------
 
+    /** Повторы после сетевого сбоя: для какого трека и сколько уже было. */
+    private var retryId: String? = null
+    private var retries = 0
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
+            if (isPlaying) retries = 0
             _position.value = player.currentPosition
         }
 
@@ -243,6 +251,31 @@ object PlayerHub {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val id = player.currentMediaItem?.mediaId
+            // Сбой сети — не повод бросать трек: ждём и продолжаем с того же места
+            // (ссылку берём заново — старая могла протухнуть).
+            val network = error.errorCode in setOf(
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                PlaybackException.ERROR_CODE_TIMEOUT,
+            )
+            if (network && id != null) {
+                if (retryId != id) { retryId = id; retries = 0 }
+            }
+            if (network && id != null && retries < 4) {
+                retries++
+                urlCache.remove(id)
+                scope.launch {
+                    delay(2000L * retries)
+                    if (player.currentMediaItem?.mediaId == id && player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                        player.play()
+                    }
+                }
+                return
+            }
             _error.value = error.cause?.message ?: error.message ?: "Ошибка воспроизведения"
             // Недоступный трек не должен останавливать всю очередь.
             if (player.hasNextMediaItem()) {

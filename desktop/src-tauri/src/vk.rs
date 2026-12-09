@@ -82,21 +82,43 @@ impl VkState {
         let _ = fs::remove_file(&self.user_file);
     }
 
-    /// Токен истекает в ближайшие 10 минут.
+    /// Токен истекает в ближайший час.
     fn expiring(&self) -> bool {
+        self.expires_within(3600)
+    }
+
+    fn expires_within(&self, secs: u64) -> bool {
         let e = *self.expires_at.lock().unwrap();
-        e != 0 && now() + 600 >= e
+        e != 0 && now() + secs >= e
     }
 }
 
 /// Тихое продление: скрытое окно открывает страницу входа; при живой сессии VK
 /// она сразу уходит на blank.html с новым токеном. Если VK просит войти — неудача.
-async fn renew(app: &AppHandle, vk: &VkState) -> bool {
+#[derive(PartialEq)]
+enum Renew {
+    Ok,
+    /// VK показал страницу входа и не отдал токен: сессии нет, нужен вход пользователя.
+    NeedLogin,
+    /// Нет связи или VK не ответил — токен не трогаем, попробуем позже.
+    Failed,
+}
+
+async fn renew(app: &AppHandle, vk: &VkState) -> Renew {
+    renew_ahead(app, vk, 3600).await
+}
+
+/// Продление, если токен истекает в ближайшие `ahead` секунд.
+async fn renew_ahead(app: &AppHandle, vk: &VkState, ahead: u64) -> Renew {
     let _guard = vk.renewing.lock().await;
-    if vk.client.token().is_some() && !vk.expiring() {
-        return true; // продлил параллельный запрос
+    if vk.client.token().is_some() && !vk.expires_within(ahead) {
+        return Renew::Ok; // продлил параллельный запрос
     }
-    let Ok(url) = auth_url().parse() else { return false };
+    let Ok(url) = auth_url().parse() else { return Renew::Failed };
+    // VK ID при живой сессии сам проходит через id.vk.ru и возвращает токен,
+    // поэтому страницу VK ID не считаем отказом сразу — ждём токен до таймаута.
+    let saw_login = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saw = saw_login.clone();
     let (tx, rx) = tokio::sync::oneshot::channel::<Option<(String, i64, u64)>>();
     let tx = Arc::new(Mutex::new(Some(tx)));
     let send = move |v: Option<(String, i64, u64)>| {
@@ -114,27 +136,26 @@ async fn renew(app: &AppHandle, vk: &VkState) -> bool {
                 send(Some(t));
                 return false;
             }
-            // Страница входа VK ID — сессии нет, нужен вход пользователя.
-            if u.host_str().is_some_and(|h| h.starts_with("id.vk.")) {
-                send(None);
-                return false;
+            if u.host_str().is_some_and(|h| h.starts_with("id.vk.") || h.starts_with("login.vk.")) {
+                saw.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             true
         })
         .build();
     if built.is_err() {
-        return false;
+        return Renew::Failed;
     }
-    let got = tokio::time::timeout(Duration::from_secs(20), rx).await.ok().and_then(Result::ok).flatten();
+    let got = tokio::time::timeout(Duration::from_secs(25), rx).await.ok().and_then(Result::ok).flatten();
     if let Some(w) = app.get_webview_window("vk-renew") {
         let _ = w.close();
     }
     match got {
         Some((token, uid, exp)) => {
             vk.save(&token, uid, exp);
-            true
+            Renew::Ok
         }
-        None => false,
+        None if saw_login.load(std::sync::atomic::Ordering::Relaxed) => Renew::NeedLogin,
+        None => Renew::Failed,
     }
 }
 
@@ -143,10 +164,17 @@ async fn ready(app: &AppHandle, vk: &VkState) -> R<()> {
     if vk.client.token().is_none() {
         return Err("не выполнен вход в VK".into());
     }
-    if vk.expiring() && !renew(app, vk).await && *vk.expires_at.lock().unwrap() <= now() {
-        vk.clear();
-        let _ = app.emit_to("main", "vk-logout", ());
-        return Err("сессия VK истекла — войдите снова".into());
+    if vk.expiring() {
+        match renew(app, vk).await {
+            Renew::Ok => {}
+            _ if *vk.expires_at.lock().unwrap() > now() => {} // старый токен ещё жив
+            Renew::NeedLogin => {
+                vk.clear();
+                let _ = app.emit_to("main", "vk-logout", ());
+                return Err("сессия VK истекла — войдите снова".into());
+            }
+            Renew::Failed => return Err("не удалось продлить вход в VK — проверьте связь и повторите".into()),
+        }
     }
     Ok(())
 }
@@ -158,12 +186,14 @@ macro_rules! vk_call {
         match $e.await {
             Err(vk_core::Error::Auth(_)) => {
                 *$vk.expires_at.lock().unwrap() = 1;
-                if renew(&$app, &$vk).await {
-                    $e.await.map_err(err)
-                } else {
-                    $vk.clear();
-                    let _ = $app.emit_to("main", "vk-logout", ());
-                    Err("сессия VK истекла — войдите снова".to_string())
+                match renew(&$app, &$vk).await {
+                    Renew::Ok => $e.await.map_err(err),
+                    Renew::NeedLogin => {
+                        $vk.clear();
+                        let _ = $app.emit_to("main", "vk-logout", ());
+                        Err("сессия VK истекла — войдите снова".to_string())
+                    }
+                    Renew::Failed => Err("не удалось продлить вход в VK — проверьте связь и повторите".to_string()),
                 }
             }
             r => r.map_err(err),
@@ -177,6 +207,15 @@ macro_rules! vk_call {
 pub async fn vk_account(app: AppHandle, vk: State<'_, VkState>) -> R<Option<VkUser>> {
     if vk.client.token().is_none() {
         return Ok(None);
+    }
+    // Суточный токен продлеваем заранее, пока сессия VK заведомо жива, —
+    // в фоне, чтобы не задерживать запуск.
+    if vk.expires_within(12 * 3600) && !vk.expiring() {
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let st = a.state::<VkState>();
+            let _ = renew_ahead(&a, &st, 12 * 3600).await;
+        });
     }
     let r: R<VkUser> = vk_call!(app, vk, vk.client.me());
     match r {
@@ -307,13 +346,22 @@ async fn fetch(app: &AppHandle, vk: &VkState, full_id: &str) -> R<PathBuf> {
         }
     }
     let ids = [full_id.to_owned()];
-    let list: Vec<Audio> = vk_call!(app, vk, vk.client.by_ids(&ids))?;
-    let url = list
-        .into_iter()
-        .map(|a| a.url)
-        .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
-        .ok_or("VK не отдал ссылку на трек (возможно, он недоступен)")?;
-    let (bytes, ext) = hls::download(vk.client.http(), &url).await.map_err(err)?;
+    // Ссылка VK живёт недолго и привязана к узлу CDN: если поток не скачался,
+    // берём у VK новую (часто — с другого узла) и пробуем ещё раз.
+    let mut tries = 0;
+    let (bytes, ext) = loop {
+        let list: Vec<Audio> = vk_call!(app, vk, vk.client.by_ids(&ids))?;
+        let url = list
+            .into_iter()
+            .map(|a| a.url)
+            .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
+            .ok_or("VK не отдал ссылку на трек (возможно, он недоступен)")?;
+        match hls::download(vk.client.http(), &url).await {
+            Ok(v) => break v,
+            Err(_) if tries < 1 => tries += 1,
+            Err(e) => return Err(err(e)),
+        }
+    };
     fs::create_dir_all(&vk.cache).map_err(|e| e.to_string())?;
     let p = vk.cache.join(format!("{name}.{ext}"));
     fs::write(&p, bytes).map_err(|e| e.to_string())?;
