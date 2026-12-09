@@ -1,7 +1,7 @@
 {
   "name": "sonora-desktop",
   "private": true,
-  "version": "0.4.5-alpha",
+  "version": "0.4.6-alpha",
   "type": "module",
   "scripts": {
     "dev": "vite",
