@@ -133,6 +133,8 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Load<T> {
         error = null
         try {
             data = block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // ушли с экрана — загрузка отменена, это не ошибка
         } catch (e: Exception) {
             error = e.text()
         }

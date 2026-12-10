@@ -10,6 +10,7 @@ import ru.ruketsu.sonora.player.PlayerHub
 class SonoraApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Ym.init(this)
         ru.ruketsu.sonora.data.Vk.init(this)
         Local.init(this)

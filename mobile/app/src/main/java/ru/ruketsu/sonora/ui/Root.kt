@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -143,6 +144,7 @@ private fun MainScaffold() {
     val online = rememberOnline()
     val start = remember { if (online) Routes.YANDEX else Routes.LOCAL }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var lastTabTap by remember { mutableLongStateOf(0L) }
     val current by PlayerHub.current.collectAsState()
     val error by PlayerHub.error.collectAsState()
     val dlError by Downloads.lastError.collectAsState()
@@ -170,6 +172,10 @@ private fun MainScaffold() {
                     UpdateToast()
                     if (current != null) MiniPlayer { showPlayer = true }
                     PillBar(section) { route ->
+                        // Быстрые нажатия подряд: пропускаем, пока не закончился прошлый переход.
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastTabTap < 300) return@PillBar
+                        lastTabTap = now
                         // Раздел уже в стеке (поверх открыты настройки, плейлист…) — просто возвращаемся к нему.
                         val inStack = runCatching { nav.getBackStackEntry(route) }.isSuccess
                         if (inStack) {
@@ -196,7 +202,16 @@ private fun MainScaffold() {
                         Text("Нет интернета — доступны скачанные и свои треки", color = Color(0xFFFFD27A))
                     }
                 }
-                NavHost(nav, startDestination = start, modifier = Modifier.fillMaxSize()) {
+                // Без анимаций переходов: при быстром переключении они накладывались и роняли приложение.
+                NavHost(
+                    nav,
+                    startDestination = start,
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { androidx.compose.animation.EnterTransition.None },
+                    exitTransition = { androidx.compose.animation.ExitTransition.None },
+                    popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+                    popExitTransition = { androidx.compose.animation.ExitTransition.None },
+                ) {
                     composable(Routes.LIKES) { LikesScreen() }
                     composable(Routes.YANDEX) { YandexScreen() }
                     composable(Routes.VK) { VkScreen() }

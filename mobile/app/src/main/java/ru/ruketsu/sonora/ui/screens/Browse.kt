@@ -263,7 +263,7 @@ fun CollectionScreen() {
     val tabs = listOf("Мне нравится", "Плейлисты", "Альбомы", "Исполнители")
     Column(Modifier.fillMaxSize()) {
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
-            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) }) }
         }
         when (tab) {
             0 -> LikedTracks()

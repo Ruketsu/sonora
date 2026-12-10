@@ -4175,7 +4175,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-desktop"
-version = "0.4.9-alpha"
+version = "0.4.10-alpha"
 dependencies = [
  "discord-rich-presence",
  "qrcode",

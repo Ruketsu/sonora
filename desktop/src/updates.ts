@@ -12,9 +12,9 @@ export function setPendingInstall(u: Update) {
 }
 
 const KEY = "update_checked_at";
-const EVERY = 12 * 60 * 60 * 1000;
+const EVERY = 24 * 60 * 60 * 1000;
 
-/** Тихая проверка раз в 12 часов (между запусками тоже). Ошибки сети молча пропускаем. */
+/** Тихая проверка раз в 24 часа (между запусками тоже). Ошибки сети молча пропускаем. */
 export async function checkIfDue(): Promise<Update | null> {
   const last = Number(localStorage.getItem(KEY) ?? 0);
   if (Date.now() - last < EVERY) return null;

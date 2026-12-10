@@ -37,10 +37,10 @@ import kotlinx.coroutines.launch
 import ru.ruketsu.sonora.BuildConfig
 import ru.ruketsu.sonora.data.Updater
 
-private const val EVERY_MS = 12 * 60 * 60 * 1000L
+private const val EVERY_MS = 24 * 60 * 60 * 1000L
 
 /**
- * Проверка обновлений раз в 12 часов (между запусками тоже) и ненавязчивое уведомление:
+ * Проверка обновлений раз в 24 часа (между запусками тоже) и ненавязчивое уведомление:
  * закрывается крестиком, само исчезает через 15 секунд, ставит только по «Обновить».
  */
 @Composable

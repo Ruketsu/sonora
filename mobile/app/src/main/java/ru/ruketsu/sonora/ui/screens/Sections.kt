@@ -48,7 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -216,9 +216,9 @@ fun YandexScreen() {
             ) {
                 IconButton(onClick = { askLogout = true }) { Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = Muted) }
             }
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
                 listOf("Главная", "Поиск", "Нравится", "Коллекция").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) })
                 }
             }
             when (tab) {
@@ -304,9 +304,9 @@ fun LocalScreen() {
             }
             OwnWaveCard("Волна по локальным", "Работает без интернета — по истории, лайкам и похожести", all)
             if (showFolders) FoldersPanel(folders, scanning, ::addFolder, inQueue > 0, downloaded.isNotEmpty()) { askClear = true }
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
                 listOf("Все (${all.size})", "Скачанные (${downloaded.size})", "Мои файлы (${own.size})").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp) })
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp, maxLines = 1, softWrap = false) })
                 }
             }
             Row(Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

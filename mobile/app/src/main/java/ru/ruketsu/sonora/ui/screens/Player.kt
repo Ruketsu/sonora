@@ -621,7 +621,7 @@ private fun QueueOrHistory() {
     Column(Modifier.fillMaxSize()) {
         androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
             listOf("Очередь", "История").forEachIndexed { i, t ->
-                androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+                androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) })
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {

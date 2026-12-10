@@ -409,6 +409,20 @@ private fun UpdatesCard() {
             progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = Accent) }
         }
         status?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        // Текст последнего падения — чтобы прислать разработчику.
+        var crash by remember { mutableStateOf(ru.ruketsu.sonora.CrashLog.read(ctx)) }
+        crash?.let { c ->
+            Text("Был сбой: " + c.lineSequence().drop(1).firstOrNull().orEmpty(), fontWeight = FontWeight.Bold)
+            Label("Скопируйте отчёт и пришлите разработчику — по нему видно, где упало.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Отчёт о сбое Sonora", c))
+                    android.widget.Toast.makeText(ctx, "Отчёт скопирован", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Скопировать отчёт") }
+                androidx.compose.material3.OutlinedButton(onClick = { ru.ruketsu.sonora.CrashLog.clear(ctx); crash = null }) { Text("Удалить") }
+            }
+        }
     }
 }
 
