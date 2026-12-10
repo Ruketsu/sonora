@@ -6,7 +6,7 @@ import { useNav } from "./nav";
 import { useVk } from "./vk";
 
 /** Поле поиска в шапке: ищет сразу по Яндексу, VK и своим файлам. */
-export function GlobalSearchBox() {
+export function GlobalSearchBox({ autoFocus }: { autoFocus?: boolean } = {}) {
   const nav = useNav();
   const cur = nav.route.name === "find" ? nav.route.q : "";
   const [text, setText] = useState(cur);
@@ -23,7 +23,8 @@ export function GlobalSearchBox() {
       <Icon name="search" size={16} />
       <input
         value={text}
-        placeholder="Поиск по всем сервисам"
+        autoFocus={autoFocus}
+        placeholder="Трек, исполнитель или альбом — Яндекс, VK и ваши файлы"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && text.trim() && nav.go({ name: "find", q: text.trim() })}
       />

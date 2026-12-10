@@ -41,7 +41,7 @@ export interface YandexAccountInfo {
   onLogout: () => void;
 }
 
-export function SettingsView({ yandex }: { yandex: YandexAccountInfo }) {
+export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; start?: string }) {
   const cat = useCatPrefs();
   const ui = useUiPrefs();
   const audio = useAudioPrefs();
@@ -50,7 +50,8 @@ export function SettingsView({ yandex }: { yandex: YandexAccountInfo }) {
   const refs = useRef<Record<string, HTMLElement | null>>({});
   const lastFade = useRef(6);
   const q = query.trim().toLowerCase();
-  const shown = SECTIONS.filter((x) => !q || x.title.toLowerCase().includes(q) || x.words.includes(q));
+  // Открыт один раздел из главной настроек — показываем только его.
+  const shown = start ? SECTIONS.filter((x) => x.id === start) : SECTIONS.filter((x) => !q || x.title.toLowerCase().includes(q) || x.words.includes(q));
   const visible = (id: string) => shown.some((x) => x.id === id);
   const [version, setVersion] = useState("");
   const [auto, setAuto] = useState(false);
@@ -129,11 +130,11 @@ export function SettingsView({ yandex }: { yandex: YandexAccountInfo }) {
   return (
     <div className="page settings">
       <div className="set-head">
-        <h1 className="page-title">Настройки</h1>
-        <FilterInput className="filter set-find" placeholder="Найти настройку" value={query} onChange={setQuery} />
+        <h1 className="page-title">{start ? SECTIONS.find((x) => x.id === start)?.title ?? "Настройки" : "Настройки"}</h1>
+        {!start && <FilterInput className="filter set-find" placeholder="Найти настройку" value={query} onChange={setQuery} />}
       </div>
 
-      {!q && (
+      {!q && !start && (
         <div className="quick">
           <QuickTile
             icon="❄"
@@ -164,14 +165,14 @@ export function SettingsView({ yandex }: { yandex: YandexAccountInfo }) {
         </div>
       )}
 
-      <nav className="set-chips">
+      {!start && <nav className="set-chips">
         {shown.map((x) => (
           <button key={x.id} className={"chip" + (active === x.id ? " on" : "")} onClick={() => jump(x.id)}>
             {x.title}
           </button>
         ))}
         {!shown.length && <span className="muted">Ничего не нашлось</span>}
-      </nav>
+      </nav>}
 
       {visible("look") && (
       <section className="set-card" {...sec("look")}>

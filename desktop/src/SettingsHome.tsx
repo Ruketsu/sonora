@@ -1,0 +1,224 @@
+import { ReactNode, useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { check } from "@tauri-apps/plugin-updater";
+import { errText } from "./api";
+import { QUALITIES, setAudioPrefs, useAudioPrefs } from "./audioFx";
+import { isAutoDownload, setAutoDownload } from "./autodl";
+import { Cat } from "./Cat";
+import { FilterInput, Icon } from "./components";
+import { setDiscordOn, useDiscordOn } from "./discord";
+import { useNav } from "./nav";
+import { useMiniOn, useHotkeys } from "./remote";
+import { THEMES, useUiPrefs } from "./theme";
+import { autoCheckOn, lastChecked, markChecked, setAutoCheck, setPendingInstall } from "./updates";
+import { YandexAccountInfo } from "./SettingsView";
+import { api } from "./api";
+import { useVk } from "./vk";
+
+/** Строка настроек: значок, название, подпись, справа — значение, переключатель или «›». */
+function Row({ icon, color, title, sub, value, right, onClick }: { icon: ReactNode; color: string; title: string; sub?: string; value?: string; right?: ReactNode; onClick?: () => void }) {
+  return (
+    <div className={"srow" + (onClick ? " link" : "")} onClick={onClick} role={onClick ? "button" : undefined}>
+      <span className="sico" style={{ background: color }}>
+        {icon}
+      </span>
+      <div className="stxt">
+        <b>{title}</b>
+        {sub && <small>{sub}</small>}
+      </div>
+      {value && <span className="sval">{value}</span>}
+      {right}
+      {onClick && !right && <Icon name="chevron" size={16} />}
+    </div>
+  );
+}
+
+function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      className={"tgl" + (on ? " on" : "")}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!on);
+      }}
+      aria-pressed={on}
+    />
+  );
+}
+
+/** Главная настроек: группы строк в две колонки, как в макете. Строка открывает подробный раздел. */
+export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
+  const nav = useNav();
+  const vk = useVk();
+  const audio = useAudioPrefs();
+  const ui = useUiPrefs();
+  const discord = useDiscordOn();
+  const hk = useHotkeys();
+  const mini = useMiniOn();
+  const [auto, setAuto] = useState(false);
+  const [version, setVersion] = useState("");
+  const [autoUpd, setAutoUpd] = useState(autoCheckOn());
+  const [upd, setUpd] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+    isAutoDownload().then(setAuto);
+  }, []);
+
+  const go = (sec: string) => nav.go({ name: "settings", sec });
+  const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
+  const theme = THEMES.find((t) => t.id === ui.theme)?.name ?? "Тёмная";
+  const quality = QUALITIES.find((x) => x.kbps === (audio.quality ?? 0))?.name ?? "Высокое";
+  const checked = lastChecked();
+  const when = checked
+    ? new Date(checked).toDateString() === new Date().toDateString()
+      ? "сегодня в " + new Date(checked).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })
+      : new Date(checked).toLocaleDateString("ru", { day: "numeric", month: "long" })
+    : "ещё не проверяли";
+
+  const checkNow = async () => {
+    setBusy(true);
+    setUpd(null);
+    try {
+      const u = await check();
+      markChecked();
+      if (u) {
+        setPendingInstall(u);
+        go("about");
+      } else setUpd("Установлена последняя версия");
+    } catch (e) {
+      setUpd("Не удалось проверить: " + errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Поиск по строкам: показываем только подходящие.
+  const f = q.trim().toLowerCase();
+  const has = (...words: string[]) => !f || words.join(" ").toLowerCase().includes(f);
+
+  const groups: { title: string; rows: ReactNode[] }[] = [
+    {
+      title: "Аккаунты",
+      rows: [
+        has("яндекс музыка аккаунт вход выход плюс") && (
+          <Row key="ya" icon={<b className="ya">Я</b>} color="#3d3414" title="Яндекс Музыка" sub={yandex.name ? `${yandex.name} · ${yandex.plus ? "Плюс активен" : "без Плюса"}` : "не подключена"} onClick={() => go("accounts")} />
+        ),
+        has("vk вк аккаунт вход выход") && <Row key="vk" icon={<b className="vk">VK</b>} color="#16233d" title="VK Музыка" sub={vkName ?? "не подключена"} onClick={() => go("accounts")} />,
+      ],
+    },
+    {
+      title: "Звук",
+      rows: [
+        has("эквалайзер переход кроссфейд пресет") && (
+          <Row key="eq" icon={<Icon name="eq" size={16} />} color="#7a5cff" title="Эквалайзер и переход" value={`${audio.eqOn ? audio.preset : "выкл"} · ${audio.crossfade ? audio.crossfade + " с" : "без перехода"}`} onClick={() => go("sound")} />
+        ),
+        has("качество битрейт трафик") && <Row key="q" icon={<Icon name="music" size={16} />} color="#3d6fd6" title="Качество потока" value={quality} onClick={() => go("sound")} />,
+        has("волна после трека поиск") && (
+          <Row key="w" icon={<Icon name="radio" size={16} />} color="#c9437a" title="Волна после трека" sub="Трек из поиска доиграл — дальше похожие" right={<Toggle on={audio.autoWave !== false} onChange={(v) => setAudioPrefs({ autoWave: v })} />} />
+        ),
+      ],
+    },
+    {
+      title: "Приложение",
+      rows: [
+        has("оформление тема цвет акцент размер масштаб анимация") && <Row key="look" icon={<Icon name="settings" size={16} />} color="#c9a23d" title="Оформление" value={theme} onClick={() => go("look")} />,
+        has("питомец котик") && (
+          <Row key="pet" icon={<Cat size={22} />} color="#2a2140" title="Питомец" sub="Вид, цвет и эмоции" onClick={() => go("pet")} />
+        ),
+        has("горячие клавиши мини-плеер") && (
+          <Row key="hk" icon={<Icon name="queue" size={16} />} color="#3a7d4a" title="Горячие клавиши и мини-плеер" value={`${hk === "off" ? "клавиши выкл" : "клавиши вкл"} · ${mini ? "мини вкл" : "мини выкл"}`} onClick={() => go("sound")} />
+        ),
+        has("discord дискорд статус") && (
+          <Row key="ds" icon={<Icon name="user" size={16} />} color="#5865f2" title="Статус в Discord" sub="«Слушает: трек — исполнитель»" right={<Toggle on={discord} onChange={setDiscordOn} />} />
+        ),
+        has("загрузки скачивание автоскачивание") && (
+          <Row
+            key="dl"
+            icon={<Icon name="download" size={16} />}
+            color="#2f9e8f"
+            title="Автоскачивание лайков"
+            sub="Новые лайки сразу на диск"
+            right={
+              <Toggle
+                on={auto}
+                onChange={async (v) => {
+                  const ids = v ? await api.likedIds().catch(() => [] as string[]) : [];
+                  await setAutoDownload(v, ids);
+                  setAuto(v);
+                }}
+              />
+            }
+          />
+        ),
+        has("загрузки папка удалить скачанное") && <Row key="dls" icon={<Icon name="folder" size={16} />} color="#4a5568" title="Загрузки" sub="Папка и скачанное" onClick={() => go("downloads")} />,
+      ],
+    },
+    {
+      title: "Обновления",
+      rows: [
+        has("обновление версия о приложении") && (
+          <Row
+            key="ver"
+            icon={<Icon name="download" size={16} />}
+            color="#3d6fd6"
+            title={`Версия ${version}`}
+            sub={upd ?? `Проверено ${when}`}
+            right={
+              <button className="btn primary small-btn" disabled={busy} onClick={checkNow}>
+                {busy ? "Проверяю…" : "Проверить"}
+              </button>
+            }
+          />
+        ),
+        has("обновление автопроверка") && (
+          <Row
+            key="auto"
+            icon={<Icon name="timer" size={16} />}
+            color="#2f9e8f"
+            title="Проверять раз в 24 часа"
+            right={
+              <Toggle
+                on={autoUpd}
+                onChange={(v) => {
+                  setAutoCheck(v);
+                  setAutoUpd(v);
+                }}
+              />
+            }
+          />
+        ),
+        has("о приложении журнал изменения") && <Row key="about" icon={<Icon name="more" size={16} />} color="#4a5568" title="О приложении" sub="Что нового, ссылки" onClick={() => go("about")} />,
+      ],
+    },
+  ];
+  const visible = groups.map((g) => ({ ...g, rows: g.rows.filter(Boolean) })).filter((g) => g.rows.length);
+  const half = Math.ceil(visible.length / 2);
+
+  return (
+    <div className="page settings-home">
+      <div className="page-head">
+        <h1 className="page-title">Настройки</h1>
+        <FilterInput className="filter" placeholder="Найти настройку" value={q} onChange={setQ} />
+      </div>
+      {visible.length ? (
+        <div className="sgrid">
+          {[visible.slice(0, half), visible.slice(half)].map((col, i) => (
+            <div key={i} className="scol">
+              {col.map((g) => (
+                <section key={g.title}>
+                  <h4 className="sgroup-title">{g.title}</h4>
+                  <div className="sbox">{g.rows}</div>
+                </section>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="empty">Ничего не нашлось</div>
+      )}
+    </div>
+  );
+}

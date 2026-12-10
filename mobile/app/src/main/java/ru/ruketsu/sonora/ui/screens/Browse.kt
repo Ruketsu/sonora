@@ -258,8 +258,8 @@ fun SearchScreen() {
 // ---------- Коллекция ----------
 
 @Composable
-fun CollectionScreen() {
-    var tab by rememberSaveable { mutableStateOf(0) }
+fun CollectionScreen(initialTab: Int = 0) {
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     val tabs = listOf("Мне нравится", "Плейлисты", "Альбомы", "Исполнители")
     Column(Modifier.fillMaxSize()) {
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {

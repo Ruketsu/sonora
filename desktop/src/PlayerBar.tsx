@@ -29,15 +29,10 @@ export type NpTab = "queue" | "lyrics" | "history";
  * Плеер-«таблетка» поверх контента. Нажатие на трек открывает «Сейчас играет» справа;
  * пока панель открыта (compact), обложка и название показываются там, а здесь — только управление.
  */
-export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; onTrack: () => void; onKaraoke: () => void }) {
+export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () => void; onKaraoke: () => void; onQueue: () => void; onEq: () => void }) {
   const p = usePlayer();
   const nav = useNav();
   const t = p.queue[p.index];
-  const [drag, setDrag] = useState<number | null>(null);
-  const pos = drag ?? p.position;
-  // Смена трека сбрасывает незавершённое перетаскивание полоски.
-  useEffect(() => setDrag(null), [p.index, p.queue[p.index]?.id]);
-  const dur = p.duration || (t?.durationMs ?? 0) / 1000;
 
   // Пробел — пауза, стрелки — перемотка (если фокус не в поле ввода).
   useEffect(() => {
@@ -60,7 +55,7 @@ export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; o
   const toast = p.error ?? (dl.lastError ? `Загрузка: ${dl.lastError}` : null);
 
   return (
-    <footer className={"player pill-player" + (compact ? " compact" : "")}>
+    <footer className="player dock-player">
       {toast && (
         <div
           className="player-error"
@@ -72,7 +67,7 @@ export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; o
           {toast} — нажмите, чтобы скрыть
         </div>
       )}
-      {!compact && <div className="player-track">
+      <div className="player-track">
         {t ? (
           <>
             <img src={coverOf(t, 100)} alt="" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }} />
@@ -105,9 +100,51 @@ export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; o
         ) : (
           <span className="muted">Ничего не играет</span>
         )}
-      </div>}
+      </div>
 
-      <div className="player-center">
+      <Transport />
+
+      <div className="player-right">
+        <button className="icon-btn" onClick={onKaraoke} title="Текст на весь экран">
+          <Icon name="lyrics" />
+        </button>
+        <button className="icon-btn" onClick={onQueue} title="Очередь">
+          <Icon name="queue" />
+        </button>
+        <SleepButton />
+        <button className="icon-btn" onClick={onEq} title="Эквалайзер">
+          <Icon name="eq" />
+        </button>
+        <button className="icon-btn" onClick={toggleMute} title="Звук">
+          <Icon name={p.muted || p.volume === 0 ? "mute" : "volume"} />
+        </button>
+        <input
+          className="volume"
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={p.muted ? 0 : p.volume}
+          onChange={(e) => setVolume(Number(e.target.value))}
+          onWheel={(e) => setVolume(p.volume + (e.deltaY < 0 ? 0.05 : -0.05))}
+          style={{ ["--p" as string]: `${(p.muted ? 0 : p.volume) * 100}%` }}
+        />
+      </div>
+    </footer>
+  );
+}
+
+/** Кнопки управления и полоска времени — общие для нижнего плеера и панели справа. */
+function Transport() {
+  const p = usePlayer();
+  const t = p.queue[p.index];
+  const [drag, setDrag] = useState<number | null>(null);
+  const pos = drag ?? p.position;
+  // Смена трека сбрасывает незавершённое перетаскивание полоски.
+  useEffect(() => setDrag(null), [p.index, p.queue[p.index]?.id]);
+  const dur = p.duration || (t?.durationMs ?? 0) / 1000;
+  return (
+    <div className="player-center">
         <div className="controls">
           <button
             className={"icon-btn" + (p.shuffle ? " on" : "")}
@@ -162,32 +199,7 @@ export function PlayerBar({ compact, onTrack, onKaraoke }: { compact: boolean; o
             {[p.offline ? "с диска" : null, p.wave?.title ?? p.own?.title].filter(Boolean).join(" · ")}
           </div>
         )}
-      </div>
-
-      <div className="player-right">
-        <SleepButton />
-        <button className="icon-btn" onClick={onKaraoke} title="Текст на весь экран">
-          <Icon name="mic" />
-        </button>
-        <button className={"icon-btn" + (compact ? " on" : "")} onClick={onTrack} title="Сейчас играет">
-          <Icon name="queue" />
-        </button>
-        <button className="icon-btn" onClick={toggleMute} title="Звук">
-          <Icon name={p.muted || p.volume === 0 ? "mute" : "volume"} />
-        </button>
-        <input
-          className="volume"
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={p.muted ? 0 : p.volume}
-          onChange={(e) => setVolume(Number(e.target.value))}
-          onWheel={(e) => setVolume(p.volume + (e.deltaY < 0 ? 0.05 : -0.05))}
-          style={{ ["--p" as string]: `${(p.muted ? 0 : p.volume) * 100}%` }}
-        />
-      </div>
-    </footer>
+    </div>
   );
 }
 
@@ -278,7 +290,7 @@ function SleepButton() {
 // ---------- правая панель: очередь ----------
 
 /** Панель «Сейчас играет»: обложка, трек, лайк и вкладки Очередь / Текст / История. */
-export function NowPlaying({ tab, setTab, onClose, onKaraoke }: { tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void; onKaraoke: () => void }) {
+export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void; onKaraoke: () => void; onEq: () => void }) {
   const p = usePlayer();
   const nav = useNav();
   const t = p.queue[p.index];
@@ -312,7 +324,22 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke }: { tab: NpTab; se
               </button>
             )}
           </div>
-          {(p.wave || p.own) && <div className="muted small">{p.wave?.title ?? p.own?.title}</div>}
+          <Transport />
+          <div className="np-icons">
+            <button className={"icon-btn" + (tab === "lyrics" ? " on" : "")} onClick={() => setTab("lyrics")} title="Текст песни">
+              <Icon name="lyrics" />
+            </button>
+            <button className={"icon-btn" + (tab === "queue" ? " on" : "")} onClick={() => setTab("queue")} title="Очередь">
+              <Icon name="queue" />
+            </button>
+            <SleepButton />
+            <button className="icon-btn" onClick={onEq} title="Эквалайзер">
+              <Icon name="eq" />
+            </button>
+            <button className="icon-btn" onClick={onKaraoke} title="Текст на весь экран">
+              <Icon name="expand" />
+            </button>
+          </div>
         </>
       ) : (
         <div className="empty">Ничего не играет</div>

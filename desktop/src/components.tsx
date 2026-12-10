@@ -7,6 +7,12 @@ import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer } from "
 // ---------- иконки ----------
 
 const PATHS: Record<string, string> = {
+  chevron: "M9 6l6 6-6 6",
+  chevronLeft: "M15 6l-6 6 6 6",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  radio: "M12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7",
+  eq: "M6 4v16M12 4v16M18 4v16M4 14h4M10 8h4M16 16h4",
+  moon: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
   play: "M8 5v14l11-7z",
   pause: "M6 5h4v14H6zM14 5h4v14h-4z",
   next: "M6 6l8.5 6L6 18zM16 6h2v12h-2z",

@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
@@ -246,7 +247,6 @@ fun PlayerScreen(onClose: () -> Unit) {
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
             )
-            SleepButton(sleep) { sleepDialog = true }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -295,9 +295,13 @@ fun PlayerScreen(onClose: () -> Unit) {
             }
 
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { PlayerHub.toggleShuffle() }, enabled = wave == null && own == null) {
-                    Icon(Icons.Default.Shuffle, "Перемешать", tint = if (shuffle) Accent else Muted)
-                }
+                // «Вперемешку» — крупно и подсвечено, когда включено.
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape)
+                        .background(if (shuffle) Accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
+                        .clickable(enabled = wave == null && own == null) { PlayerHub.toggleShuffle() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Default.Shuffle, "Вперемешку", tint = if (shuffle) Accent else if (wave == null && own == null) Color.White else Muted) }
                 IconButton(onClick = { PlayerHub.prev() }) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(36.dp)) }
                 Box(
                     Modifier.size(72.dp).clip(CircleShape).background(Color.White).clickable { PlayerHub.toggle() },
@@ -317,10 +321,14 @@ fun PlayerScreen(onClose: () -> Unit) {
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            PaneButton(Icons.Default.Lyrics, "Текст", pane == Pane.Lyrics) { pane = if (pane == Pane.Lyrics) Pane.Cover else Pane.Lyrics }
-            PaneButton(Icons.Default.Mic, "Караоке", false) { karaoke = true }
+        // Нижний ряд — иконки: текст, очередь, таймер сна, эквалайзер, караоке.
+        val eqOn = ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState().value.eqOn
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            PaneButton(Icons.Default.Lyrics, "Текст песни", pane == Pane.Lyrics) { pane = if (pane == Pane.Lyrics) Pane.Cover else Pane.Lyrics }
             PaneButton(Icons.AutoMirrored.Filled.QueueMusic, "Очередь", pane == Pane.Queue) { pane = if (pane == Pane.Queue) Pane.Cover else Pane.Queue }
+            PaneButton(Icons.Default.Bedtime, "Таймер сна", sleep != null) { sleepDialog = true }
+            PaneButton(Icons.Default.GraphicEq, "Эквалайзер", eqOn) { onClose(); nav.navigate(Routes.EQ) }
+            PaneButton(Icons.Default.Mic, "Караоке", false) { karaoke = true }
         }
     }
 
@@ -329,10 +337,10 @@ fun PlayerScreen(onClose: () -> Unit) {
 
 @Composable
 private fun PaneButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Icon(icon, null, tint = if (on) Accent else Muted)
-        Text(" $label", color = if (on) Accent else Muted)
-    }
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.07f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = if (on) Color.White else Color(0xFFD9D4E8), modifier = Modifier.size(23.dp)) }
 }
 
 // ---------- таймер сна ----------

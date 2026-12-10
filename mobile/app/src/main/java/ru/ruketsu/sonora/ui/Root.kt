@@ -78,6 +78,8 @@ import ru.ruketsu.sonora.ui.screens.VkScreen
 import ru.ruketsu.sonora.ui.screens.VkPlaylistScreen
 import ru.ruketsu.sonora.ui.screens.YandexGate
 import ru.ruketsu.sonora.ui.screens.YandexScreen
+import ru.ruketsu.sonora.ui.screens.*
+import androidx.compose.material.icons.filled.GridView
 
 /**
  * Корень приложения. Экрана входа на старте нет: приложение открывается сразу,
@@ -122,27 +124,27 @@ fun rememberOnline(): Boolean {
     return online
 }
 
-/** Раздел нижней панели для текущего маршрута (подробные экраны относятся к Яндексу). */
+/** Раздел нижней панели для текущего маршрута. */
 private fun sectionOf(route: String?): String = when (route) {
-    Routes.LIKES, Routes.VK, Routes.LOCAL, Routes.SETTINGS -> route
-    Routes.VK_PLAYLIST -> Routes.VK
-    else -> Routes.YANDEX
+    Routes.HOME, Routes.STATIONS -> Routes.HOME
+    Routes.LIBRARY, Routes.LIKES, Routes.LOCAL, Routes.LOCAL_TAB -> Routes.LIBRARY
+    Routes.SETTINGS, Routes.SEARCH, Routes.EQ -> ""
+    else -> Routes.COLLECTION
 }
 
 private data class Section(val route: String, val label: String, val icon: ImageVector)
 
 private val SECTIONS = listOf(
-    Section(Routes.LIKES, "Нравится", Icons.Default.Favorite),
-    Section(Routes.YANDEX, "Яндекс", Icons.Default.GraphicEq),
-    Section(Routes.VK, "VK", Icons.Default.LibraryMusic),
-    Section(Routes.LOCAL, "Локально", Icons.Default.PhoneAndroid),
+    Section(Routes.HOME, "Главная", Icons.Default.GraphicEq),
+    Section(Routes.COLLECTION, "Коллекция", Icons.Default.GridView),
+    Section(Routes.LIBRARY, "Медиатека", Icons.Default.LibraryMusic),
 )
 
 @Composable
 private fun MainScaffold() {
     val nav = rememberNavController()
     val online = rememberOnline()
-    val start = remember { if (online) Routes.YANDEX else Routes.LOCAL }
+    val start = remember { if (online) Routes.HOME else Routes.LIBRARY }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var lastTabTap by remember { mutableLongStateOf(0L) }
     val current by PlayerHub.current.collectAsState()
@@ -212,6 +214,17 @@ private fun MainScaffold() {
                     popEnterTransition = { androidx.compose.animation.EnterTransition.None },
                     popExitTransition = { androidx.compose.animation.ExitTransition.None },
                 ) {
+                    composable(Routes.HOME) { WaveHomeScreen() }
+                    composable(Routes.COLLECTION) { CollectionHubScreen() }
+                    composable(Routes.LIBRARY) { LibraryScreen() }
+                    composable(Routes.STATIONS) { YandexGate { StationsScreen() } }
+                    composable(Routes.SEARCH) { GlobalSearchScreen() }
+                    composable(Routes.EQ) { EqualizerScreen() }
+                    composable(Routes.YA_COLL, listOf(navArgument("tab") { type = NavType.IntType })) { e ->
+                        YandexGate { Column { BackHeader("Коллекция Яндекса"); CollectionScreen(e.arguments!!.getInt("tab")) } }
+                    }
+                    composable(Routes.VK_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> VkScreen(e.arguments!!.getInt("tab")) }
+                    composable(Routes.LOCAL_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> LocalScreen(e.arguments!!.getInt("tab")) }
                     composable(Routes.LIKES) { LikesScreen() }
                     composable(Routes.YANDEX) { YandexScreen() }
                     composable(Routes.VK) { VkScreen() }
@@ -273,13 +286,7 @@ private fun PillBar(section: String, go: (String) -> Unit) {
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SECTIONS.take(2).forEach { s -> PillItem(s, section == s.route, Modifier.weight(1f)) { go(s.route) } }
-            androidx.compose.foundation.layout.Box(
-                Modifier.size(50.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Bg2)
-                    .border(2.dp, Accent, androidx.compose.foundation.shape.CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { PixelCat(34.dp, pick = true) }
-            SECTIONS.drop(2).forEach { s -> PillItem(s, section == s.route, Modifier.weight(1f)) { go(s.route) } }
+            SECTIONS.forEach { s -> PillItem(s, section == s.route, Modifier.weight(1f)) { go(s.route) } }
         }
     }
 }

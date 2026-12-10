@@ -141,6 +141,7 @@ fun SettingsScreen() {
 /** Быстрые переключатели: анимация темы, эквалайзер, переход, автоскачивание. */
 @Composable
 private fun QuickTiles() {
+    val nav = LocalNav.current
     val ui by Prefs.ui.collectAsState()
     val audio by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
     val mode by AutoDownload.mode.collectAsState()
@@ -151,8 +152,9 @@ private fun QuickTiles() {
             QuickTile("❄", "Анимация", if (!fx) "Нет в теме" else if (ui.snow) "Вкл" else "Выкл", fx && ui.snow, fx, Modifier.weight(1f)) {
                 Prefs.setUi(ui.copy(snow = !ui.snow))
             }
+            // Эквалайзер — своя страница с ползунками и пресетами.
             QuickTile("🎚", "Эквалайзер", if (audio.eqOn) audio.preset else "Выкл", audio.eqOn, true, Modifier.weight(1f)) {
-                ru.ruketsu.sonora.player.AudioFx.set(audio.copy(eqOn = !audio.eqOn))
+                nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -432,14 +434,21 @@ private fun UpdatesCard() {
 private fun SoundCard() {
     val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
     val fx = ru.ruketsu.sonora.player.AudioFx
+    val nav = ru.ruketsu.sonora.ui.LocalNav.current
     Card("Звук") {
-        Label("Плавный переход между треками: " + if (a.crossfade > 0) "${a.crossfade} с" else "выключен")
-        androidx.compose.material3.Slider(
-            value = a.crossfade.toFloat(),
-            onValueChange = { fx.set(a.copy(crossfade = it.toInt())) },
-            valueRange = 0f..12f,
-            steps = 11,
-        )
+        Row(
+            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Эквалайзер и плавный переход", fontWeight = FontWeight.SemiBold)
+                Text(
+                    (if (a.eqOn) a.preset else "Эквалайзер выключен") + " · переход " + (if (a.crossfade > 0) "${a.crossfade} с" else "выкл"),
+                    color = Muted, fontSize = 13.sp,
+                )
+            }
+            Text("›", fontSize = 22.sp, color = Muted)
+        }
         Label("Качество потока Яндекса по Wi‑Fi")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             fx.QUALITIES.forEach { (k, n) -> Chip(n, a.quality == k) { fx.set(a.copy(quality = k)) } }
@@ -454,34 +463,6 @@ private fun SoundCard() {
             androidx.compose.material3.Switch(checked = a.autoWave, onCheckedChange = { fx.set(a.copy(autoWave = it)) })
         }
         Label("Как в Яндексе: включили трек из поиска — после него пойдут похожие (Яндекс и VK).")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Эквалайзер", modifier = Modifier.weight(1f))
-            androidx.compose.material3.Switch(checked = a.eqOn, onCheckedChange = { fx.set(a.copy(eqOn = it)) })
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            fx.PRESETS.forEach { (name, gains) -> Chip(name, a.preset == name) { fx.set(a.copy(preset = name, gains = gains, eqOn = true)) } }
-            if (a.preset == "Свой") Chip("Свой", true) {}
-        }
-        if (a.eqOn) {
-            fx.BANDS.forEachIndexed { i, hz ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (hz >= 1000) "${hz / 1000} кГц" else "$hz Гц", fontSize = 12.sp, color = Muted, modifier = Modifier.width(56.dp))
-                    androidx.compose.material3.Slider(
-                        value = a.gains.getOrElse(i) { 0 }.toFloat(),
-                        onValueChange = { v ->
-                            val g = a.gains.toMutableList().also { it[i] = v.toInt() }
-                            fx.set(a.copy(gains = g, preset = "Свой"))
-                        },
-                        valueRange = -12f..12f,
-                        steps = 23,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val g = a.gains.getOrElse(i) { 0 }
-                    Text((if (g > 0) "+" else "") + g, fontSize = 12.sp, modifier = Modifier.width(32.dp))
-                }
-            }
-            Label("Системный эквалайзер телефона обычно имеет 5 полос — соседние полосы объединяются.")
-        }
     }
 }
 

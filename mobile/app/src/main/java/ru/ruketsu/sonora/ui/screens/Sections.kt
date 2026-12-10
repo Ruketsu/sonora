@@ -256,14 +256,14 @@ private val audioPermission =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 @Composable
-fun LocalScreen() {
+fun LocalScreen(initialTab: Int = 0) {
     val ctx = LocalContext.current
     val done by Downloads.done.collectAsState()
     val pending by Downloads.pending.collectAsState()
     val files by Local.files.collectAsState()
     val folders by Local.folders.collectAsState()
     val scanning by Local.scanning.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     var filter by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(Sort.Added) }
     var showFolders by rememberSaveable { mutableStateOf(false) }

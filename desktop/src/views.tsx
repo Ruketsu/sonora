@@ -197,7 +197,7 @@ export function HomeView() {
   );
 }
 
-function ChartPreview() {
+export function ChartPreview() {
   const chart = useAsync(api.chart, []);
   return <Async state={chart}>{(c) => <TrackList tracks={playlistTracks(c).slice(0, 10)} numbered />}</Async>;
 }

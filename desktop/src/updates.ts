@@ -14,8 +14,24 @@ export function setPendingInstall(u: Update) {
 const KEY = "update_checked_at";
 const EVERY = 24 * 60 * 60 * 1000;
 
+/** Автопроверка включена? (по умолчанию да) */
+export function autoCheckOn() {
+  return localStorage.getItem("update_auto") !== "0";
+}
+export function setAutoCheck(v: boolean) {
+  localStorage.setItem("update_auto", v ? "1" : "0");
+}
+/** Когда последний раз проверяли (мс), 0 — ещё не проверяли. */
+export function lastChecked() {
+  return Number(localStorage.getItem(KEY) ?? 0);
+}
+export function markChecked() {
+  localStorage.setItem(KEY, String(Date.now()));
+}
+
 /** Тихая проверка раз в 24 часа (между запусками тоже). Ошибки сети молча пропускаем. */
 export async function checkIfDue(): Promise<Update | null> {
+  if (!autoCheckOn()) return null;
   const last = Number(localStorage.getItem(KEY) ?? 0);
   if (Date.now() - last < EVERY) return null;
   try {

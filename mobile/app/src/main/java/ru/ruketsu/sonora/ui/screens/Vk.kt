@@ -427,8 +427,8 @@ fun VkGate(content: @Composable () -> Unit) {
 // ---------- раздел ----------
 
 @Composable
-fun VkScreen() {
-    var tab by rememberSaveable { mutableStateOf(0) }
+fun VkScreen(initialTab: Int = 0) {
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     val user by Vk.user.collectAsState()
     var askLogout by remember { mutableStateOf(false) }
     VkGate {

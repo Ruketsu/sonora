@@ -4,19 +4,22 @@ import "./remote";
 import { listen } from "@tauri-apps/api/event";
 import { AccountStatus, api, errText } from "./api";
 import { Icon, Loader } from "./components";
-import { Nav, NavContext, Route, useNav } from "./nav";
+import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
 import { Cat } from "./Cat";
 import { Garland, Snow } from "./Festive";
 import { UpdateToast } from "./UpdateToast";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
+import { SettingsHome } from "./SettingsHome";
 import { LocalView } from "./LocalView";
 import { VkGate, VkPlaylistView, VkView } from "./VkView";
-import { useVk, vkCheck, vkLogout } from "./vk";
+import { vkCheck } from "./vk";
 import { loadLikes, stop } from "./player";
 import { Karaoke, NowPlaying, NpTab, PlayerBar } from "./PlayerBar";
 import { GlobalSearchBox, GlobalSearchView } from "./GlobalSearch";
+import { StationsPage, WaveHome } from "./Home";
+import { CollectionHub, LibraryView, SidePlaylists } from "./Hub";
 import { AlbumView, ArtistView, ChartView, CollectionView, HomeView, PlaylistView, SearchView } from "./views";
 
 void loadDownloads();
@@ -191,7 +194,7 @@ function YandexGate({ auth, children }: { auth: YandexAuth; children: ReactNode 
 
 function Shell({ yandex }: { yandex: YandexAuth }) {
   const online = useOnline();
-  const [stack, setStack] = useState<Route[]>(() => [navigator.onLine ? { name: "home" } : { name: "downloads" }]);
+  const [stack, setStack] = useState<Route[]>(() => [navigator.onLine ? { name: "home" } : { name: "library" }]);
   const route = stack[stack.length - 1];
   const account = yandex.account;
 
@@ -208,7 +211,6 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     [route, stack.length],
   );
 
-
   // Кнопка «назад» на мыши.
   useEffect(() => {
     const h = (e: MouseEvent) => e.button === 3 && nav.back();
@@ -216,87 +218,129 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     return () => window.removeEventListener("mouseup", h);
   }, [nav]);
 
+  // Ctrl+F — поиск.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.code === "KeyF") {
+        e.preventDefault();
+        nav.go({ name: "find", q: "" });
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [nav]);
+
   const section = sectionOf(route);
   const name = account ? account.account.displayName || account.account.login || "Аккаунт" : null;
   const hasPlus = account?.plus?.hasPlus;
-  // «Сейчас играет» справа: открывается нажатием на трек в плеере.
+  // «Сейчас играет» справа: выезжает по нажатию на трек в плеере.
   const [npOpen, setNpOpen] = useState(false);
   const [npTab, setNpTab] = useState<NpTab>("queue");
   const [karaoke, setKaraoke] = useState(false);
-  const [accOpen, setAccOpen] = useState(false);
+  const [mini, setMiniState] = useState(() => localStorage.getItem("side_mini") === "1");
+  const setMini = (v: boolean) => {
+    setMiniState(v);
+    try {
+      localStorage.setItem("side_mini", v ? "1" : "0");
+    } catch {
+      /* не запомним */
+    }
+  };
+  const openEq = () => nav.go({ name: "settings", sec: "sound" });
 
-  const SECTIONS: { id: SectionId; label: string; home: Route }[] = [
-    { id: "likes", label: "Нравится", home: { name: "likes" } },
-    { id: "yandex", label: "Яндекс", home: { name: "home" } },
-    { id: "vk", label: "VK", home: { name: "vk", tab: "mine" } },
-    { id: "local", label: "Локально", home: { name: "downloads", tab: "all" } },
+  const SECTIONS: { id: SectionId; label: string; icon: string; home: Route }[] = [
+    { id: "home", label: "Главная", icon: "radio", home: { name: "home" } },
+    { id: "collection", label: "Коллекция", icon: "grid", home: { name: "collection" } },
+    { id: "library", label: "Медиатека", icon: "library", home: { name: "library" } },
   ];
 
   return (
     <NavContext.Provider value={nav}>
-      <div className={"shell2" + (npOpen ? " with-np" : "")}>
-        <header className="topbar">
+      <div className={"shell3" + (npOpen ? " with-np" : "") + (mini ? " side-mini" : "")}>
+        <aside className="side">
           <Garland />
-          <span className="top-pet">
-            <Cat size={34} pick />
-          </span>
-          <nav className="top-tabs">
+          {mini ? (
+            <span className="side-pet">
+              <Cat size={34} pick />
+            </span>
+          ) : (
+            <div className="side-top">
+              <button className={"side-ib" + (route.name === "settings" ? " on" : "")} onClick={() => nav.go({ name: "settings" })} title="Настройки">
+                <Icon name="settings" size={18} />
+              </button>
+              <span className="side-pet">
+                <Cat size={34} pick />
+              </span>
+              <button className={"side-ib" + (route.name === "find" ? " on" : "")} onClick={() => nav.go({ name: "find", q: "" })} title="Поиск (Ctrl+F)">
+                <Icon name="search" size={18} />
+              </button>
+            </div>
+          )}
+          <nav className="side-nav">
             {SECTIONS.map((x) => (
-              <button key={x.id} className={"top-tab" + (section === x.id ? " on" : "")} onClick={() => nav.go(x.home)}>
-                {x.label}
+              <button key={x.id} className={"side-item big" + (section === x.id ? " on" : "")} onClick={() => nav.go(x.home)} title={x.label}>
+                <Icon name={x.icon} size={18} />
+                {!mini && <span>{x.label}</span>}
               </button>
             ))}
           </nav>
-          <GlobalSearchBox />
-          <button className={"icon-btn" + (route.name === "settings" ? " on" : "")} onClick={() => nav.go({ name: "settings" })} title="Настройки">
-            <Icon name="settings" />
-          </button>
-          <div className="acc-menu">
-            <button className="icon-btn" onClick={() => setAccOpen(!accOpen)} title="Аккаунты">
-              <Icon name="user" />
-            </button>
-            {accOpen && (
-              <div className="acc-pop" onMouseLeave={() => setAccOpen(false)}>
-                <Accounts
-                  yandexName={name}
-                  hasPlus={!!hasPlus}
-                  yandexChecking={account === undefined}
-                  onYandexLogout={yandex.onLogout}
-                  onConnect={() => {
-                    setAccOpen(false);
-                    nav.go({ name: account ? "vk" : "home" });
-                  }}
-                />
-              </div>
+          <SidePlaylists yandexReady={!!account} mini={mini} />
+          <div className="side-bottom">
+            {mini && (
+              <>
+                <button className={"side-ib" + (route.name === "find" ? " on" : "")} onClick={() => nav.go({ name: "find", q: "" })} title="Поиск (Ctrl+F)">
+                  <Icon name="search" size={18} />
+                </button>
+                <button className={"side-ib" + (route.name === "settings" ? " on" : "")} onClick={() => nav.go({ name: "settings" })} title="Настройки">
+                  <Icon name="settings" size={18} />
+                </button>
+              </>
             )}
+            <button className="side-collapse" onClick={() => setMini(!mini)} title={mini ? "Развернуть панель" : "Свернуть панель"}>
+              <Icon name={mini ? "chevron" : "chevronLeft"} size={16} />
+              {!mini && <span>Свернуть панель</span>}
+            </button>
           </div>
-        </header>
+        </aside>
 
         <main className="content">
           {!online && (
             <div className="offline-banner">
               <Icon name="offline" size={16} /> Нет интернета — доступны скачанные и свои треки.{" "}
-              {route.name !== "downloads" && (
-                <button className="link" onClick={() => nav.go({ name: "downloads" })}>
-                  Открыть «Локально»
+              {route.name !== "library" && (
+                <button className="link" onClick={() => nav.go({ name: "library" })}>
+                  Открыть «Медиатеку»
                 </button>
               )}
             </div>
           )}
-          <SubTabs route={route} />
-          {nav.canBack && (
+          {nav.canBack && route.name !== "home" && (
             <button className="back-btn" onClick={nav.back} title="Назад">
               <Icon name="back" />
             </button>
           )}
-          {route.name === "downloads" ? (
+          {route.name === "home" ? (
+            <WaveHome yandexReady={!!account} />
+          ) : route.name === "stations" ? (
+            <YandexGate auth={yandex}>
+              <StationsPage />
+            </YandexGate>
+          ) : route.name === "collection" && !route.tab ? (
+            <CollectionHub yandexReady={!!account} />
+          ) : route.name === "library" ? (
+            <LibraryView yandexReady={!!account} />
+          ) : route.name === "downloads" ? (
             <LocalView tab={route.tab} />
           ) : route.name === "likes" ? (
             <LikesView yandexReady={!!account} />
           ) : route.name === "settings" ? (
-            <SettingsView yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
+            route.sec ? (
+              <SettingsView key={route.sec} start={route.sec} yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
+            ) : (
+              <SettingsHome yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
+            )
           ) : route.name === "find" ? (
-            <GlobalSearchView key={route.q} q={route.q} yandexReady={!!account} />
+            <SearchPage q={route.q} yandexReady={!!account} />
           ) : route.name === "vk" ? (
             <VkGate>
               <VkView tab={route.tab} />
@@ -314,11 +358,11 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
 
         {npOpen && (
           <aside className="np-panel">
-            <NowPlaying tab={npTab} setTab={setNpTab} onClose={() => setNpOpen(false)} onKaraoke={() => setKaraoke(true)} />
+            <NowPlaying tab={npTab} setTab={setNpTab} onClose={() => setNpOpen(false)} onKaraoke={() => setKaraoke(true)} onEq={openEq} />
           </aside>
         )}
 
-        <PlayerBar compact={npOpen} onTrack={() => setNpOpen(!npOpen)} onKaraoke={() => setKaraoke(true)} />
+        {!npOpen && <PlayerBar onTrack={() => setNpOpen(true)} onKaraoke={() => setKaraoke(true)} onQueue={() => { setNpTab("queue"); setNpOpen(true); }} onEq={openEq} />}
         {karaoke && <Karaoke onClose={() => setKaraoke(false)} />}
         <Snow />
         <UpdateToast />
@@ -327,45 +371,31 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
   );
 }
 
-/** Подразделы текущего раздела — тонкие вкладки над контентом. */
-function SubTabs({ route }: { route: Route }) {
-  const nav = useNav();
-  const sec = sectionOf(route);
-  const items: [string, boolean, Route][] =
-    sec === "yandex"
-      ? [
-          ["Главная", route.name === "home", { name: "home" }],
-          ["Нравится", route.name === "collection" && (route.tab ?? "tracks") === "tracks", { name: "collection", tab: "tracks" }],
-          ["Коллекция", route.name === "collection" && !!route.tab && route.tab !== "tracks", { name: "collection", tab: "playlists" }],
-          ["Чарт", route.name === "chart", { name: "chart" }],
-        ]
-      : sec === "vk"
-        ? [
-            ["Мои треки", route.name === "vk" && (route.tab ?? "mine") === "mine", { name: "vk", tab: "mine" }],
-            ["Плейлисты", route.name === "vk" && route.tab === "playlists", { name: "vk", tab: "playlists" }],
-            ["Подборки", route.name === "vk" && route.tab === "catalog", { name: "vk", tab: "catalog" }],
-          ]
-        : [];
-  if (!items.length) return null;
+/** Поиск по всем сервисам: поле сверху, результаты ниже. */
+function SearchPage({ q, yandexReady }: { q: string; yandexReady: boolean }) {
   return (
-    <div className="subtabs">
-      {items.map(([label, on, r]) => (
-        <button key={label} className={on ? "on" : ""} onClick={() => nav.go(r)}>
-          {label}
-        </button>
-      ))}
+    <div className="search-page">
+      <div className="search-top">
+        <GlobalSearchBox autoFocus />
+      </div>
+      {q.trim() ? (
+        <GlobalSearchView key={q} q={q} yandexReady={yandexReady} />
+      ) : (
+        <div className="page">
+          <div className="empty">Ищите треки, исполнителей и альбомы сразу в Яндекс Музыке, VK и своих файлах.</div>
+        </div>
+      )}
     </div>
   );
 }
 
-type SectionId = "likes" | "yandex" | "vk" | "local";
+type SectionId = "home" | "collection" | "library";
 
 function sectionOf(r: Route): SectionId | null {
   if (r.name === "settings" || r.name === "find") return null;
-  if (r.name === "likes") return "likes";
-  if (r.name === "downloads") return "local";
-  if (r.name === "vk" || r.name === "vkPlaylist") return "vk";
-  return "yandex";
+  if (r.name === "home" || r.name === "stations") return "home";
+  if (r.name === "library" || r.name === "likes" || r.name === "downloads") return "library";
+  return "collection";
 }
 
 function YandexRoute({ route, uid }: { route: Route; uid: string }) {
@@ -389,58 +419,3 @@ function YandexRoute({ route, uid }: { route: Route; uid: string }) {
   }
 }
 
-/** Блок внизу меню: котик и все подключённые сервисы, у каждого — свой «Выйти». */
-function Accounts({
-  yandexName,
-  hasPlus,
-  yandexChecking,
-  onYandexLogout,
-  onConnect,
-}: {
-  yandexName: string | null;
-  hasPlus: boolean;
-  yandexChecking: boolean;
-  onYandexLogout: () => void;
-  onConnect: () => void;
-}) {
-  const vk = useVk();
-  const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
-  const none = !yandexName && !vkName && !yandexChecking && vk.user !== undefined;
-  return (
-    <div className="account">
-      <span className="cat-login small">
-        <Cat size={44} pick />
-      </span>
-      <div className="acc-list">
-        {yandexName && (
-          <div className="acc-row">
-            <div className="grow">
-              <div className="acc-name">{yandexName}</div>
-              <div className={"acc-plus" + (hasPlus ? " on" : "")}>Яндекс · {hasPlus ? "Плюс активен" : "без Плюса — 30 сек"}</div>
-            </div>
-            <button className="link" onClick={onYandexLogout} title="Выйти из Яндекса">
-              Выйти
-            </button>
-          </div>
-        )}
-        {vkName && (
-          <div className="acc-row">
-            <div className="grow">
-              <div className="acc-name">{vkName}</div>
-              <div className="acc-plus on">VK Музыка</div>
-            </div>
-            <button className="link" onClick={vkLogout} title="Выйти из VK">
-              Выйти
-            </button>
-          </div>
-        )}
-        {none && (
-          <button className="link small" onClick={onConnect}>
-            Подключить музыку
-          </button>
-        )}
-        {(yandexChecking || vk.user === undefined) && !yandexName && !vkName && <div className="muted small">Проверяю вход…</div>}
-      </div>
-    </div>
-  );
-}

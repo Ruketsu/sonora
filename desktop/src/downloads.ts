@@ -38,6 +38,11 @@ export async function loadDownloads() {
   }
 }
 
+/** Все скачанные треки (для волны и «Медиатеки»). */
+export function getDownloadedList(): Track[] {
+  return [...state.done.values()].map((d) => d.track);
+}
+
 export function getDownloaded(id: string) {
   return state.done.get(id);
 }
