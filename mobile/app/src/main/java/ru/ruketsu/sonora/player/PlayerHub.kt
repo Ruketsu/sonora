@@ -102,7 +102,10 @@ object PlayerHub {
     private val urlCache = ConcurrentHashMap<String, Pair<String, Long>>()
     private var lastStarted: Track? = null
 
+    private var appContext: Context? = null
+
     fun init(context: Context) {
+        appContext = context.applicationContext
         val upstream = DefaultDataSource.Factory(context)
         val resolving = ResolvingDataSource.Factory(upstream) { spec ->
             if (spec.uri.scheme != "ym") return@Factory spec
@@ -174,7 +177,10 @@ object PlayerHub {
         }
         urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
         val url = try {
-            runBlocking { Ym.trackUrl(id) }
+            // Качество зависит от сети: на мобильной (лимитной) — своя настройка.
+            val p = AudioFx.prefs.value
+            val metered = appContext?.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+            runBlocking { Ym.trackUrl(id, if (metered) p.qualityMobile else p.quality) }
         } catch (e: Exception) {
             throw IOException(e.text(), e)
         }
@@ -202,6 +208,9 @@ object PlayerHub {
 
     // ---------- события плеера ----------
 
+    /** Трек, который запишем в историю, как только он начнёт играть. */
+    private var pendingHistory: Track? = null
+
     /** Повторы после сетевого сбоя: для какого трека и сколько уже было. */
     private var retryId: String? = null
     private var retries = 0
@@ -209,6 +218,13 @@ object PlayerHub {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
+            if (isPlaying) {
+                val h = pendingHistory
+                if (h != null && h.id == player.currentMediaItem?.mediaId) {
+                    pendingHistory = null
+                    Local.historyAdd(h)
+                }
+            }
             if (isPlaying) retries = 0
             _position.value = player.currentPosition
         }
@@ -235,7 +251,8 @@ object PlayerHub {
             _current.value?.let {
                 feedback("trackStarted", it, null)
                 lastStarted = it
-                Local.historyAdd(it)
+                // В историю — только когда трек реально заиграет (удалённый или недоступный не должен попадать).
+                pendingHistory = it
             }
             val nearEnd = player.currentMediaItemIndex >= player.mediaItemCount - 2
             if (_wave.value != null && nearEnd) extendWave()

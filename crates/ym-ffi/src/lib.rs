@@ -323,6 +323,10 @@ impl YmClient {
     pub async fn track_url(&self, id: String) -> Result<String, YmError> {
         Ok(self.inner.track_url(&id).await?)
     }
+    /// Ссылка на поток с битрейтом не выше `max_kbps` (0 — лучший).
+    pub async fn track_url_q(&self, id: String, max_kbps: u32) -> Result<String, YmError> {
+        Ok(self.inner.track_url_q(&id, max_kbps).await?)
+    }
     pub async fn lyrics(&self, id: String) -> R {
         js(self.inner.lyrics(&id).await)
     }

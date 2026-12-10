@@ -10,7 +10,17 @@ export interface AudioPrefs {
   preset: string;
   /** Усиление по полосам, дБ (−12…+12). */
   gains: number[];
+  /** Битрейт потока Яндекса, кбит/с: 0 — лучший, 192 — обычный, 128 — экономия. */
+  quality?: number;
+  /** На телефоне — отдельно для мобильной сети. */
+  qualityMobile?: number;
 }
+
+export const QUALITIES: { kbps: number; name: string; hint: string }[] = [
+  { kbps: 0, name: "Высокое", hint: "до 320 кбит/с" },
+  { kbps: 192, name: "Обычное", hint: "192 кбит/с" },
+  { kbps: 128, name: "Экономия", hint: "128 кбит/с — меньше трафика" },
+];
 
 export const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_PRESETS: Record<string, number[]> = {

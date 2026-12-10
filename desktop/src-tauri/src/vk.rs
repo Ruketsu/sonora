@@ -546,3 +546,53 @@ pub async fn import_tracks(
         import_yandex(&app, &st, title, items).await
     }
 }
+
+// ---------- вход по QR и коду из приложения VK ----------
+
+/// SVG с QR-кодом текста (рисуем сами, без внешних библиотек на фронтенде).
+fn qr_svg(text: &str) -> String {
+    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else { return String::new() };
+    let w = code.width();
+    let mut svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 {0} {0}' shape-rendering='crispEdges'><rect x='-4' y='-4' width='{0}' height='{0}' fill='#fff'/><path fill='#000' d='",
+        w + 8
+    );
+    for (i, c) in code.to_colors().iter().enumerate() {
+        if *c == qrcode::Color::Dark {
+            svg += &format!("M{} {}h1v1h-1z", i % w, i / w);
+        }
+    }
+    svg += "'/></svg>";
+    svg
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrStart {
+    /// Ссылка: на этом же компьютере её можно открыть в браузере, на телефоне — сканировать.
+    auth_url: String,
+    svg: String,
+    /// Состояние входа для проверки (передаётся обратно как есть).
+    login: String,
+}
+
+/// Начинает вход: VK выдаёт код входа, рисуем его QR-кодом.
+#[tauri::command]
+pub async fn vk_qr_start(vk: State<'_, VkState>) -> R<QrStart> {
+    let q = vk.client.qr_start().await.map_err(err)?;
+    let login = serde_json::to_string(&q).map_err(|e| e.to_string())?;
+    Ok(QrStart { svg: qr_svg(&q.auth_url), auth_url: q.auth_url, login })
+}
+
+/// Статус входа; `code` — 6 цифр из «Запроса входа с нового устройства» в приложении VK.
+#[tauri::command]
+pub async fn vk_qr_check(app: AppHandle, vk: State<'_, VkState>, login: String, code: Option<String>) -> R<vk_core::QrStatus> {
+    let q: vk_core::QrLogin = serde_json::from_str(&login).map_err(|e| e.to_string())?;
+    let st = vk.client.qr_check_code(&q, code.as_deref()).await.map_err(err)?;
+    if let vk_core::QrStatus::Done { token, user_id } = &st {
+        // Срок такого токена VK не сообщает: продлеваем, только если VK его отвергнет.
+        vk.save(token, *user_id, 0);
+        let _ = app.emit_to("main", "vk-login", ());
+    }
+    Ok(st)
+}

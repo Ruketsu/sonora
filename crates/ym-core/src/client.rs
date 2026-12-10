@@ -525,12 +525,21 @@ impl Client {
     /// Прямая ссылка на mp3 лучшего доступного качества.
     /// Без подписки Плюс API отдаёт только 30-секундный фрагмент.
     pub async fn track_url(&self, id: &str) -> Result<String> {
+        self.track_url_q(id, 0).await
+    }
+
+    /// Ссылка на поток с битрейтом не выше `max_kbps` (0 — лучший доступный).
+    /// Если ниже нет — самый низкий из доступных.
+    pub async fn track_url_q(&self, id: &str, max_kbps: u32) -> Result<String> {
         let tid = id.split(':').next().unwrap_or(id);
         let infos: Vec<DownloadInfo> = self.get(&format!("/tracks/{tid}/download-info"), &[]).await?;
-        let best = infos
-            .iter()
-            .filter(|i| i.codec == "mp3")
+        let fits = |i: &&DownloadInfo| max_kbps == 0 || i.bitrate_in_kbps as u32 <= max_kbps;
+        let mp3 = || infos.iter().filter(|i| i.codec == "mp3");
+        let best = mp3()
+            .filter(fits)
             .max_by_key(|i| (!i.preview, i.bitrate_in_kbps))
+            .or_else(|| mp3().min_by_key(|i| (i.preview, i.bitrate_in_kbps)).filter(|_| max_kbps > 0))
+            .or_else(|| mp3().max_by_key(|i| (!i.preview, i.bitrate_in_kbps)))
             .or_else(|| infos.iter().max_by_key(|i| (!i.preview, i.bitrate_in_kbps)))
             .ok_or_else(|| Error::Api("трек недоступен для прослушивания".into()))?;
 

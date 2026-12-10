@@ -426,6 +426,15 @@ private fun SoundCard() {
             valueRange = 0f..12f,
             steps = 11,
         )
+        Label("Качество потока Яндекса по Wi‑Fi")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fx.QUALITIES.forEach { (k, n) -> Chip(n, a.quality == k) { fx.set(a.copy(quality = k)) } }
+        }
+        Label("По мобильной сети")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fx.QUALITIES.forEach { (k, n) -> Chip(n, a.qualityMobile == k) { fx.set(a.copy(qualityMobile = k)) } }
+        }
+        Label("Высокое — до 320 кбит/с, обычное — 192, экономия — 128 (меньше трафика). Скачанные треки всегда в лучшем качестве.")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Эквалайзер", modifier = Modifier.weight(1f))
             androidx.compose.material3.Switch(checked = a.eqOn, onCheckedChange = { fx.set(a.copy(eqOn = it)) })

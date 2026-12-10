@@ -7,11 +7,12 @@ import { FilterInput } from "./components";
 import { useNav } from "./nav";
 import { useVk, vkLogout } from "./vk";
 import { setDiscordOn, useDiscordOn } from "./discord";
+import { HOTKEYS, setHotkeysOn, setMiniOn, toggleMini, useHotkeys, useMiniOn } from "./remote";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
 import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
-import { EQ_BANDS, EQ_PRESETS, setAudioPrefs, useAudioPrefs } from "./audioFx";
+import { EQ_BANDS, EQ_PRESETS, QUALITIES, setAudioPrefs, useAudioPrefs } from "./audioFx";
 import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
@@ -27,7 +28,7 @@ type UpdState =
 const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка код секретный" },
-  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты" },
+  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер" },
   { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
   { id: "downloads", title: "Загрузки", words: "загрузки скачивание автоскачивание лайки" },
   { id: "about", title: "О приложении", words: "версия обновление о приложении" },
@@ -455,9 +456,11 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
   );
 }
 
-/** Плавный переход и эквалайзер. */
+/** Плавный переход, качество, эквалайзер, горячие клавиши и мини-плеер. */
 function SoundCard({ sec }: { sec: SecProps }) {
   const a = useAudioPrefs();
+  const hk = useHotkeys();
+  const miniOn = useMiniOn();
   const fmt = (hz: number) => (hz >= 1000 ? `${hz / 1000}к` : String(hz));
   return (
     <section className="set-card" {...sec}>
@@ -476,6 +479,18 @@ function SoundCard({ sec }: { sec: SecProps }) {
         <span>{a.crossfade ? `${a.crossfade} с` : "выключен"}</span>
       </div>
       <p className="muted small">Конец трека плавно затихает, следующий плавно нарастает.</p>
+
+      <h3>Качество потока Яндекса</h3>
+      <div className="seg">
+        {QUALITIES.map((q) => (
+          <button key={q.kbps} className={(a.quality ?? 0) === q.kbps ? "on" : ""} onClick={() => setAudioPrefs({ quality: q.kbps })} title={q.hint}>
+            {q.name}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">
+        {QUALITIES.find((q) => q.kbps === (a.quality ?? 0))?.hint}. Скачанные треки всегда в лучшем качестве; на VK не влияет — там один битрейт.
+      </p>
 
       <h3>Эквалайзер</h3>
       <label className={"switch" + (a.eqOn ? " on" : "")}>
@@ -515,6 +530,33 @@ function SoundCard({ sec }: { sec: SecProps }) {
           </label>
         ))}
       </div>
+
+      <h3>Горячие клавиши и мини-плеер</h3>
+      <label className={"switch" + (hk !== "off" ? " on" : "")}>
+        <input type="checkbox" checked={hk !== "off"} onChange={() => setHotkeysOn(hk === "off")} /> Работают, даже когда Sonora свёрнута
+      </label>
+      <table className="hotkeys">
+        <tbody>
+          {HOTKEYS.map(([k, v]) => (
+            <tr key={k}>
+              <td>
+                <kbd>{k}</kbd>
+              </td>
+              <td className="muted">{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {hk.startsWith("busy:") && <p className="error-text small">Заняты другой программой: {hk.slice(5)}</p>}
+      <label className={"switch" + (miniOn ? " on" : "")}>
+        <input type="checkbox" checked={miniOn} onChange={() => setMiniOn(!miniOn)} /> Мини-плеер
+      </label>
+      <p className="muted small">Маленькое окно поверх остальных: обложка, трек и кнопки. Перетаскивается мышью.</p>
+      {miniOn && (
+        <button className="btn" onClick={toggleMini}>
+          Открыть мини-плеер
+        </button>
+      )}
     </section>
   );
 }

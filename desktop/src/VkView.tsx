@@ -2,7 +2,6 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { api, artistNames, errText, Track, VkItems, VkPlaylist, vkPlaylistCover, vkToTrack } from "./api";
 import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
 import { Async, Card, DownloadAll, ErrorBox, FilterInput, Icon, Loader, Section, TrackList, useAsync } from "./components";
-import { Cat } from "./Cat";
 import { useNav } from "./nav";
 import { isVkWave, playTracks, startOwnWave, startVkWave, toggle, usePlayer } from "./player";
 import { useVk, vkCheck, vkLoadMine } from "./vk";
@@ -10,28 +9,106 @@ import { useVk, vkCheck, vkLoadMine } from "./vk";
 type Tab = "mine" | "search" | "playlists" | "catalog";
 
 /** Вход в VK внутри раздела: QR, номер или пароль — только на странице VK ID. */
+/**
+ * Вход в VK: QR-код сразу на экране — сканируете приложением VK на телефоне,
+ * VK показывает «Запрос входа с нового устройства» и 6 цифр, их вводят здесь.
+ * Запасной путь — страница VK ID в отдельном окне.
+ */
 function VkLogin() {
   const vk = useVk();
   const [err, setErr] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ authUrl: string; svg: string; login: string } | null>(null);
+  const [status, setStatus] = useState("waiting");
+  const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const start = () => {
+    setErr(null);
+    setStatus("waiting");
+    setCode("");
+    api
+      .vkQrStart()
+      .then(setQr)
+      .catch((e) => setErr(errText(e)));
+  };
+  useEffect(start, []);
+
+  // Опрос статуса, пока ждём сканирования или кода.
+  useEffect(() => {
+    if (!qr) return;
+    const t = window.setInterval(() => {
+      if (checking) return;
+      api
+        .vkQrCheck(qr.login)
+        .then((s) => {
+          if (s.status === "done") return void vkCheck();
+          if (s.status === "expired") return start();
+          setStatus((cur) => (cur === "needCode" && s.status === "waiting" ? cur : s.status));
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qr, checking]);
+
+  const submit = async () => {
+    if (!qr) return;
+    setChecking(true);
+    setErr(null);
+    try {
+      const s = await api.vkQrCheck(qr.login, code);
+      if (s.status === "done") await vkCheck();
+      else if (s.status === "other") setErr(s.info ?? "VK не принял код");
+      else setErr("VK не принял код — проверьте цифры");
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
   return (
-    <div className="service-login">
-      <Cat size={140} pick />
+    <div className="service-login vk-login">
       <h2>VK Музыка</h2>
       <p className="muted">Войдите, чтобы слушать свои аудиозаписи, плейлисты, подборки и искать музыку.</p>
-      <button className="btn primary big" onClick={() => api.vkOpenLogin().catch((e) => setErr(errText(e)))}>
-        Войти через VK
-      </button>
+      <div className="vk-qr-row">
+        <div className="vk-qr">{qr ? <span dangerouslySetInnerHTML={{ __html: qr.svg }} /> : <span className="spin" />}</div>
+        <ol className="vk-steps">
+          <li>Откройте приложение VK на телефоне и наведите камеру или сканер QR на код.</li>
+          <li>VK покажет «Запрос входа с нового устройства» и 6 цифр.</li>
+          <li>
+            Введите их здесь:
+            <div className="toolbar">
+              <input
+                className="filter vk-code"
+                inputMode="numeric"
+                placeholder="6 цифр из VK"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onKeyDown={(e) => e.key === "Enter" && code.length === 6 && void submit()}
+              />
+              <button className="btn primary" disabled={code.length !== 6 || checking || !qr} onClick={() => void submit()}>
+                {checking ? "Проверяю…" : "Войти"}
+              </button>
+            </div>
+          </li>
+        </ol>
+      </div>
+      {status === "scanned" && <p className="muted small">Код отсканирован — подтвердите вход в приложении VK.</p>}
       {(err || vk.error) && (
         <p className="error-text">
           {err || vk.error}{" "}
-          <button className="link" onClick={() => void vkCheck()}>
-            Повторить
+          <button className="link" onClick={start}>
+            Новый код
           </button>
         </p>
       )}
       <p className="muted small">
-        Удобнее всего по QR-коду из приложения VK на телефоне. Пароль и коды вводятся только на странице VK — приложение
-        хранит лишь токен доступа на этом компьютере и само продлевает его раз в сутки.
+        Не получается?{" "}
+        <button className="link" onClick={() => api.vkOpenLogin().catch((e) => setErr(errText(e)))}>
+          Войти через страницу VK
+        </button>{" "}
+        · пароль Sonora не видит, на компьютере хранится только токен доступа.
       </p>
     </div>
   );

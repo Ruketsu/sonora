@@ -15,6 +15,7 @@ mod local;
 mod vk;
 mod stream;
 mod discord;
+mod hotkeys;
 use downloads::{Downloaded, Downloads};
 
 pub(crate) struct AppState {
@@ -333,8 +334,8 @@ async fn station_feedback(
 // ---------- аудио ----------
 
 #[tauri::command]
-async fn track_url(st: State<'_, AppState>, id: String) -> R<String> {
-    st.client.track_url(&id).await
+async fn track_url(st: State<'_, AppState>, id: String, max_kbps: Option<u32>) -> R<String> {
+    st.client.track_url_q(&id, max_kbps.unwrap_or(0)).await
 }
 
 #[tauri::command]
@@ -383,6 +384,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(hotkeys::plugin())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -431,7 +433,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             discord::discord_presence,
+            hotkeys::hotkeys_enable,
+            hotkeys::mini_toggle,
             vk::transfer_to_vk,
+            vk::vk_qr_start,
+            vk::vk_qr_check,
             vk::transfer_vk_to_yandex,
             vk::spotify_read,
             vk::import_tracks,

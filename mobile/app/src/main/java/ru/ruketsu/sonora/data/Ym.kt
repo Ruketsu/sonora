@@ -152,7 +152,7 @@ object Ym {
 
     // ---------- аудио ----------
 
-    suspend fun trackUrl(id: String): String = withContext(Dispatchers.IO) { client.trackUrl(id) }
+    suspend fun trackUrl(id: String, maxKbps: Int = 0): String = withContext(Dispatchers.IO) { client.trackUrlQ(id, maxKbps.toUInt()) }
     suspend fun lyrics(id: String): Lyrics? = call { lyrics(id) }
 }
 

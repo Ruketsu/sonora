@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Права главного окна",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "updater:default", "process:allow-restart", "core:webview:allow-set-webview-zoom"]
+  "windows": ["main", "mini"],
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "updater:default", "process:allow-restart", "core:webview:allow-set-webview-zoom", "core:window:allow-start-dragging"]
 }

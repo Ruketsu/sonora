@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import "./discord";
+import "./remote";
 import { listen } from "@tauri-apps/api/event";
 import { AccountStatus, api, errText } from "./api";
 import { Icon, Loader } from "./components";

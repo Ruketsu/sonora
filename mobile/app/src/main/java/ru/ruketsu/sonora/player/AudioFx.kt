@@ -19,6 +19,10 @@ data class AudioPrefs(
     val preset: String = "Обычный",
     /** Усиление по 10 полосам (32 Гц … 16 кГц), дБ. */
     val gains: List<Int> = List(10) { 0 },
+    /** Битрейт потока Яндекса по Wi‑Fi, кбит/с: 0 — лучший, 192 — обычный, 128 — экономия. */
+    val quality: Int = 0,
+    /** То же для мобильной сети. */
+    val qualityMobile: Int = 0,
 )
 
 /** Эквалайзер (системный, на звуковой сессии ExoPlayer) и плавные переходы. */
@@ -35,6 +39,7 @@ object AudioFx {
         "Тихо ночью" to listOf(-3, -2, -1, 0, 1, 1, 0, -1, -2, -3),
     )
     private const val KEY = "audio_prefs"
+    val QUALITIES = listOf(0 to "Высокое", 192 to "Обычное", 128 to "Экономия")
 
     private val _prefs = MutableStateFlow(AudioPrefs())
     val prefs: StateFlow<AudioPrefs> = _prefs

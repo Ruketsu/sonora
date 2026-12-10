@@ -129,6 +129,15 @@ audio.addEventListener("durationchange", () => {
   if (isFinite(audio.duration)) set({ duration: audio.duration });
 });
 audio.addEventListener("play", () => set({ playing: true }));
+// В историю — только когда звук реально пошёл: удалённый или недоступный трек туда не попадает.
+let historyFor: string | null = null;
+audio.addEventListener("playing", () => {
+  const t = currentTrack();
+  if (t && playing?.key === t.id && historyFor !== t.id) {
+    historyFor = t.id;
+    api.historyAdd(t.id, t).catch(() => {});
+  }
+});
 audio.addEventListener("pause", () => set({ playing: false }));
 audio.addEventListener("ended", () => void onEnded());
 audio.addEventListener("error", () => {
@@ -155,12 +164,12 @@ async function loadIndex(i: number, autoplay = true) {
       ? local
       : isVk(t)
         ? await api.vkFile(t.vkId ?? t.id.slice(3))
-        : await api.trackUrl(t.id);
+        : await api.trackUrl(t.id, fx.getAudioPrefs().quality ?? 0);
     if (my !== loadToken) return;
     set({ offline: !!local, position: 0 });
     audio.src = fx.streamSrc(raw);
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
-    api.historyAdd(t.id, t).catch(() => {});
+    historyFor = null;
     fx.trackStarted();
     if (autoplay) {
       await fx.beforePlay();

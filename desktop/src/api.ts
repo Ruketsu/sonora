@@ -332,7 +332,7 @@ export const api = {
     playedSeconds: number | null,
   ) => invoke<void>("station_feedback", { station, batchId, kind, trackId, playedSeconds }),
 
-  trackUrl: (id: string) => invoke<string>("track_url", { id }),
+  trackUrl: (id: string, maxKbps = 0) => invoke<string>("track_url", { id, maxKbps }),
   lyrics: (id: string) => invoke<Lyrics | null>("lyrics", { id }),
 
   downloadsList: () => invoke<Downloaded[]>("downloads_list"),
@@ -381,6 +381,8 @@ export const api = {
   transferToVk: (owner: string, kind: string) => invoke<TransferResult>("transfer_to_vk", { owner, kind }),
   transferVkToYandex: (ownerId: number, playlistId: number | null, accessKey: string | null | undefined, title: string) =>
     invoke<TransferResult>("transfer_vk_to_yandex", { ownerId, playlistId, accessKey: accessKey ?? null, title }),
+  vkQrStart: () => invoke<{ authUrl: string; svg: string; login: string }>("vk_qr_start"),
+  vkQrCheck: (login: string, code?: string) => invoke<{ status: string; info?: string }>("vk_qr_check", { login, code: code ?? null }),
   spotifyRead: (url: string) => invoke<{ title: string; items: Wanted[] }>("spotify_read", { url }),
   importTracks: (target: "yandex" | "vk", title: string, items: Wanted[]) => invoke<TransferResult>("import_tracks", { target, title, items }),
 };
