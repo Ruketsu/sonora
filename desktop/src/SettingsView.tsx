@@ -28,7 +28,7 @@ type UpdState =
 const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка код секретный" },
-  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер" },
+  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер волна по треку" },
   { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
   { id: "downloads", title: "Загрузки", words: "загрузки скачивание автоскачивание лайки" },
   { id: "about", title: "О приложении", words: "версия обновление о приложении" },
@@ -479,6 +479,15 @@ function SoundCard({ sec }: { sec: SecProps }) {
         <span>{a.crossfade ? `${a.crossfade} с` : "выключен"}</span>
       </div>
       <p className="muted small">Конец трека плавно затихает, следующий плавно нарастает.</p>
+
+      <h3>Моя волна по треку</h3>
+      <label className={"switch" + (a.autoWave !== false ? " on" : "")}>
+        <input type="checkbox" checked={a.autoWave !== false} onChange={() => setAudioPrefs({ autoWave: a.autoWave === false })} /> Продолжать волной,
+        когда треки закончились
+      </label>
+      <p className="muted small">
+        Как в Яндексе: включили трек из поиска — после него пойдут похожие. Работает для Яндекса и VK; «Назад» вернёт к прежним трекам.
+      </p>
 
       <h3>Качество потока Яндекса</h3>
       <div className="seg">

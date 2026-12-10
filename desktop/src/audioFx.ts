@@ -14,6 +14,8 @@ export interface AudioPrefs {
   quality?: number;
   /** На телефоне — отдельно для мобильной сети. */
   qualityMobile?: number;
+  /** Когда очередь закончилась — включать волну по последнему треку (как в Яндексе). По умолчанию да. */
+  autoWave?: boolean;
 }
 
 export const QUALITIES: { kbps: number; name: string; hint: string }[] = [

@@ -436,6 +436,11 @@ private fun SoundCard() {
         }
         Label("Высокое — до 320 кбит/с, обычное — 192, экономия — 128 (меньше трафика). Скачанные треки всегда в лучшем качестве.")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Моя волна по треку, когда треки закончились", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = a.autoWave, onCheckedChange = { fx.set(a.copy(autoWave = it)) })
+        }
+        Label("Как в Яндексе: включили трек из поиска — после него пойдут похожие (Яндекс и VK).")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Эквалайзер", modifier = Modifier.weight(1f))
             androidx.compose.material3.Switch(checked = a.eqOn, onCheckedChange = { fx.set(a.copy(eqOn = it)) })
         }

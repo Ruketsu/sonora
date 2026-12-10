@@ -23,6 +23,8 @@ data class AudioPrefs(
     val quality: Int = 0,
     /** То же для мобильной сети. */
     val qualityMobile: Int = 0,
+    /** Когда очередь закончилась — включать волну по последнему треку (как в Яндексе). */
+    val autoWave: Boolean = true,
 )
 
 /** Эквалайзер (системный, на звуковой сессии ExoPlayer) и плавные переходы. */

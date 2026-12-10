@@ -241,7 +241,8 @@ fun SearchScreen() {
             r.tracks?.results?.takeIf { it.isNotEmpty() }?.let { list ->
                 val shown = if (tab == "all") list.take(6) else list
                 item { SectionTitle("Треки") }
-                itemsIndexed(shown) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
+                // Из поиска играем только выбранный трек — дальше волна по нему, как в Яндексе.
+                itemsIndexed(shown) { _, t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
             }
             r.artists?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { SectionTitle("Исполнители"); CardRow(list) { ArtistCard(it) } } }
             r.albums?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { SectionTitle(if (tab == "podcast") "Подкасты" else "Альбомы"); CardRow(list) { AlbumCard(it) } } }

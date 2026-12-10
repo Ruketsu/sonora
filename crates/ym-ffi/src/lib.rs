@@ -420,6 +420,10 @@ impl VkClient {
     pub async fn mix(&self) -> R {
         vjs(self.inner.mix(10).await)
     }
+    /// Похожие на трек («owner_id») — для волны по треку VK.
+    pub async fn similar(&self, target: String) -> R {
+        vjs(self.inner.recommendations(20, Some(&target)).await.map(|r| r.items))
+    }
     /// Лучшее совпадение трека из другого сервиса (JSON Audio) или None.
     pub async fn find_match(&self, artist: String, title: String, duration_s: u32) -> Result<Option<String>, YmError> {
         let a = self.inner.find_match(&artist, &title, duration_s).await?;

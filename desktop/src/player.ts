@@ -148,6 +148,8 @@ audio.addEventListener("error", () => {
 // ---------- загрузка трека ----------
 
 let loadToken = 0;
+/** Сколько треков подряд не загрузилось — чтобы не пропускать бесконечно. */
+let failsInRow = 0;
 
 async function loadIndex(i: number, autoplay = true) {
   const t = state.queue[i];
@@ -155,6 +157,9 @@ async function loadIndex(i: number, autoplay = true) {
   const my = ++loadToken;
   finishPlay();
   audio.pause();
+  // Убираем старый файл: иначе, если новый не загрузится, «Играть» продолжит предыдущий трек.
+  audio.removeAttribute("src");
+  audio.load();
   set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null });
   updateMediaSession(t);
   try {
@@ -176,8 +181,17 @@ async function loadIndex(i: number, autoplay = true) {
       await audio.play();
     }
     sendWave("trackStarted", t, null);
+    failsInRow = 0;
   } catch (e) {
-    if (my === loadToken) set({ error: errText(e), playing: false });
+    if (my === loadToken) {
+      set({ error: errText(e), playing: false });
+      // Удалённый или недоступный трек пропускаем, но не бесконечно.
+      if (autoplay && ++failsInRow < Math.min(5, state.queue.length) && i + 1 < state.queue.length) {
+        set({ loading: false });
+        return void loadIndex(i + 1);
+      }
+      failsInRow = 0;
+    }
   } finally {
     if (my === loadToken) set({ loading: false });
   }
@@ -328,11 +342,23 @@ export function isMyWave(station?: string | null) {
 
 /** Играет ли сейчас волна VK: бесконечный поток рекомендаций VK, подгружается порциями. */
 let vkWave = false;
+/** Волна VK по треку: порции — похожие на последний трек очереди, а не VK Микс. */
+let vkSeeded = false;
 let extendingVk = false;
 
 async function mixBatch(): Promise<Track[]> {
   const recent = new Set(state.queue.slice(-300).map((t) => t.id));
   const out: Track[] = [];
+  if (vkSeeded) {
+    // Похожие на последние треки по очереди, пока не наберём порцию.
+    const seeds = state.queue.slice(-3).reverse().filter(isVk);
+    for (const s of seeds) {
+      const batch = (await api.vkSimilar(s.vkId ?? s.id.slice(3)).catch(() => [])).map(vkToTrack);
+      for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id)) out.push(t);
+      if (out.length >= 6) break;
+    }
+    if (out.length) return out.slice(0, 10);
+  }
   // VK отдаёт по 3–10 треков; берём пару порций, отбрасывая повторы.
   for (let i = 0; i < 3 && out.length < 6; i++) {
     const batch = (await api.vkMix()).map(vkToTrack);
@@ -345,6 +371,7 @@ export async function startVkWave() {
   try {
     set({ loading: true, error: null });
     vkWave = false;
+    vkSeeded = false;
     const tracks = await mixBatch();
     if (!tracks.length) throw new Error("VK не прислал треки для волны");
     set({ queue: tracks, wave: null, own: { title: "Волна VK" }, shuffle: false, repeat: "off" });
@@ -368,6 +395,45 @@ async function extendVkWave() {
   }
 }
 
+/**
+ * Моя волна по треку: когда очередь доиграла, продолжаем похожими на последний трек.
+ * Прежняя очередь остаётся — «Назад» вернёт к ней. Яндекс — станция track:<id>, VK — похожие из VK.
+ */
+export async function startTrackWave(t: Track) {
+  const title = "Моя волна · " + t.title;
+  const keep = state.queue.slice(0, state.index + 1);
+  try {
+    set({ loading: true, error: null });
+    if (isLocal(t)) {
+      audio.pause();
+      set({ loading: false });
+      return;
+    }
+    let tracks: Track[];
+    if (isVk(t)) {
+      vkWave = false;
+      vkSeeded = true;
+      set({ queue: keep });
+      tracks = await mixBatch();
+      if (!tracks.length) throw new Error("VK не нашёл похожих треков");
+      set({ queue: [...keep, ...tracks], wave: null, own: { title } });
+      vkWave = true;
+    } else {
+      vkWave = false;
+      const station = "track:" + t.id;
+      const r = await api.stationTracks(station, t.id);
+      tracks = r.sequence.map((s) => s.track).filter((x) => x.id !== t.id);
+      if (!tracks.length) throw new Error("Яндекс не нашёл похожих треков");
+      set({ queue: [...keep, ...tracks], wave: { station, batchId: r.batchId, title }, own: null });
+      api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
+    }
+    await loadIndex(keep.length);
+  } catch (e) {
+    audio.pause();
+    set({ error: errText(e), loading: false });
+  }
+}
+
 export function isVkWave() {
   return vkWave && !!state.own;
 }
@@ -379,6 +445,7 @@ export async function startWave(station?: string, title?: string) {
   }
   title ??= "Моя волна";
   vkWave = false;
+  vkSeeded = false;
   try {
     set({ loading: true, error: null });
     const r = await api.stationTracks(station, null);
@@ -414,6 +481,8 @@ async function extendWave() {
 
 export function toggle() {
   if (state.index < 0) return void startWave();
+  // Трек не загрузился (или ещё грузится) — пробуем загрузить его заново, а не играть прошлый.
+  if (!audio.getAttribute("src")) return void (state.loading ? undefined : loadIndex(state.index));
   if (audio.paused) void fx.beforePlay().then(() => audio.play()).catch((e) => set({ error: errText(e) }));
   else audio.pause();
 }
@@ -432,6 +501,8 @@ export function next(manual = true) {
   if (i >= state.queue.length) {
     if (state.repeat === "all") i = 0;
     else {
+      // Очередь кончилась — как в Яндексе, продолжаем волной по последнему треку.
+      if (cur && !state.wave && !state.own && fx.getAudioPrefs().autoWave !== false) return void startTrackWave(cur);
       audio.pause();
       return;
     }

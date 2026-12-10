@@ -335,6 +335,9 @@ object Vk {
     suspend fun catalog(): List<VkCatalogBlock> = decode(call { catalog() })
     suspend fun mix(): List<Track> = decode<List<VkAudio>>(call { mix() }).map { it.toTrack() }
 
+    /** Похожие на трек VK (id вида «vk:owner_id»). */
+    suspend fun similar(id: String): List<Track> = decode<List<VkAudio>>(call { similar(id.removePrefix("vk:")) }).map { it.toTrack() }
+
     private fun parse(id: String): Pair<Long, Long> {
         val (o, i) = id.removePrefix("vk:").split("_")
         return o.toLong() to i.toLong()

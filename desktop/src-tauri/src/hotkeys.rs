@@ -47,8 +47,9 @@ pub fn hotkeys_enable(app: AppHandle, enabled: bool) -> Vec<String> {
 }
 
 /// Показывает или закрывает мини-плеер: маленькое окно поверх остальных в правом нижнем углу.
+/// Асинхронная: на Windows создание окна в синхронной команде намертво вешает программу.
 #[tauri::command]
-pub fn mini_toggle(app: AppHandle) -> Result<bool, String> {
+pub async fn mini_toggle(app: AppHandle) -> Result<bool, String> {
     if let Some(w) = app.get_webview_window("mini") {
         let _ = w.close();
         let _ = app.emit_to("main", "mini-open", false);

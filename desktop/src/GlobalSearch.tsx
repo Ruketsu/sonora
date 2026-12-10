@@ -64,12 +64,12 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
             </button>
           }
         >
-          <Async state={ya}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+          <Async state={ya}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
         </Section>
       )}
       {vk.user && (
         <Section title="VK Музыка">
-          <Async state={vkRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+          <Async state={vkRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
         </Section>
       )}
       <Section title="Локально">

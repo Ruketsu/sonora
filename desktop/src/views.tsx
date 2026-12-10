@@ -301,7 +301,7 @@ export function SearchView({ q }: { q?: string }) {
                 )}
                 {r.tracks && r.tracks.results.length > 0 && (
                   <Section title="Треки">
-                    <TrackList tracks={tab === "all" ? r.tracks.results.slice(0, 8) : r.tracks.results} />
+                    <TrackList tracks={tab === "all" ? r.tracks.results.slice(0, 8) : r.tracks.results} single />
                   </Section>
                 )}
                 {r.artists && r.artists.results.length > 0 && (

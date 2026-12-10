@@ -232,7 +232,11 @@ object PlayerHub {
         override fun onPlaybackStateChanged(state: Int) {
             _buffering.value = state == Player.STATE_BUFFERING
             if (state == Player.STATE_READY) _duration.value = player.duration.coerceAtLeast(0)
-            if (state == Player.STATE_ENDED) finishListening(completed = true) // доиграли последний трек
+            if (state == Player.STATE_ENDED) {
+                finishListening(completed = true) // доиграли последний трек
+                // Очередь кончилась — как в Яндексе, продолжаем волной по последнему треку.
+                _current.value?.let { if (canTrackWave()) startTrackWave(it) }
+            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) = syncQueue()
@@ -345,11 +349,20 @@ object PlayerHub {
 
     /** Играет ли волна VK: бесконечные рекомендации VK, подгружаются порциями по 3–10. */
     private var vkWave = false
+    /** Волна VK по треку: порции — похожие на последние треки очереди, а не VK Микс. */
+    private var vkSeeded = false
     const val VK_WAVE = "Волна VK"
 
     private suspend fun mixBatch(): List<Track> {
         val recent = _queue.value.takeLast(300).map { it.id }.toSet()
         val out = mutableListOf<Track>()
+        if (vkSeeded) {
+            for (s in _queue.value.takeLast(3).reversed().filter { it.id.startsWith("vk:") }) {
+                for (t in runCatching { Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id }) out += t
+                if (out.size >= 6) break
+            }
+            if (out.isNotEmpty()) return out.take(10)
+        }
         repeat(3) {
             if (out.size >= 6) return@repeat
             for (t in Vk.mix()) if (t.id !in recent && out.none { it.id == t.id }) out += t
@@ -363,6 +376,7 @@ object PlayerHub {
                 _error.value = null
                 _buffering.value = true
                 vkWave = false
+                vkSeeded = false
                 val list = mixBatch()
                 if (list.isEmpty()) throw IllegalStateException("VK не прислал треки для волны")
                 _wave.value = null
@@ -387,6 +401,56 @@ object PlayerHub {
             runCatching {
                 val more = mixBatch()
                 if (vkWave) player.addMediaItems(more.map(::mediaItem))
+            }
+        }
+    }
+
+    // ---------- Моя волна по треку ----------
+
+    private fun canTrackWave() = _wave.value == null && _own.value == null && AudioFx.prefs.value.autoWave &&
+        player.repeatMode == Player.REPEAT_MODE_OFF
+
+    /**
+     * Очередь доиграла — продолжаем похожими на последний трек. Прежние треки остаются
+     * в очереди («Назад» вернёт к ним). Яндекс — станция track:<id>, VK — похожие из VK.
+     */
+    fun startTrackWave(t: Track) {
+        if (t.id.startsWith("local:")) return
+        val title = "Моя волна · " + t.title
+        scope.launch {
+            try {
+                _error.value = null
+                _buffering.value = true
+                val list: List<Track>
+                if (t.id.startsWith("vk:")) {
+                    vkWave = false
+                    vkSeeded = true
+                    list = mixBatch()
+                    if (list.isEmpty()) throw IllegalStateException("VK не нашёл похожих треков")
+                    _wave.value = null
+                    _own.value = title
+                    vkWave = true
+                } else {
+                    vkWave = false
+                    val station = "track:" + t.id
+                    val r = Ym.stationTracks(station, t.id)
+                    list = r.sequence.map { it.track }.filter { it.playable && it.id != t.id }
+                    if (list.isEmpty()) throw IllegalStateException("Яндекс не нашёл похожих треков")
+                    _wave.value = WaveSource(station, r.batchId, title)
+                    _own.value = null
+                    runCatching { Ym.stationFeedback(station, r.batchId, "radioStarted", null, null) }
+                }
+                // Убираем то, что стояло после текущего, и дописываем волну.
+                val cur = player.currentMediaItemIndex
+                if (player.mediaItemCount > cur + 1) player.removeMediaItems(cur + 1, player.mediaItemCount)
+                player.shuffleModeEnabled = false
+                player.addMediaItems(list.map(::mediaItem))
+                player.seekTo(cur + 1, 0)
+                player.prepare()
+                player.play()
+            } catch (e: Exception) {
+                _error.value = e.text()
+                _buffering.value = false
             }
         }
     }
@@ -420,6 +484,7 @@ object PlayerHub {
 
     fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {
         vkWave = false
+        vkSeeded = false
         scope.launch {
             try {
                 _error.value = null
@@ -541,6 +606,7 @@ object PlayerHub {
     fun next() {
         _current.value?.let { feedback("skip", it, player.currentPosition / 1000.0) }
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+        else _current.value?.let { if (canTrackWave()) startTrackWave(it) }
     }
 
     fun prev() {

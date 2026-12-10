@@ -550,7 +550,8 @@ private fun VkSearch() {
             LoadBox(res) { list ->
                 Column {
                     if (list.isEmpty()) Empty("Ничего не нашлось")
-                    list.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(list, i) }) }
+                    // Из поиска — только выбранный трек, дальше волна по нему.
+                    list.forEach { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 }
             }
         }

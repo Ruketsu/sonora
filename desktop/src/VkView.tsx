@@ -212,7 +212,7 @@ function Search() {
           </button>
         )}
       </div>
-      {!query ? <div className="empty">Начните вводить запрос</div> : <Async state={res}>{(r) => r && <TrackList tracks={r} showAlbum={false} />}</Async>}
+      {!query ? <div className="empty">Начните вводить запрос</div> : <Async state={res}>{(r) => r && <TrackList tracks={r} showAlbum={false} single />}</Async>}
     </>
   );
 }

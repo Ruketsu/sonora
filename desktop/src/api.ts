@@ -350,6 +350,7 @@ export const api = {
     invoke<VkItems<VkAudio>>("vk_playlist", { ownerId, playlistId, accessKey: accessKey ?? null }),
   vkCatalog: () => invoke<VkCatalogBlock[]>("vk_catalog"),
   vkMix: () => invoke<VkAudio[]>("vk_mix"),
+  vkSimilar: (target: string) => invoke<VkAudio[]>("vk_similar", { target }),
   vkAdd: (ownerId: number, id: number, accessKey?: string | null) =>
     invoke<number>("vk_add", { ownerId, id, accessKey: accessKey ?? null }),
   vkDelete: (ownerId: number, id: number) => invoke<number>("vk_delete", { ownerId, id }),

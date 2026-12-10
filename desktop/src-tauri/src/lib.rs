@@ -507,6 +507,7 @@ pub fn run() {
             vk::vk_playlist,
             vk::vk_catalog,
             vk::vk_mix,
+            vk::vk_similar,
             vk::vk_add,
             vk::vk_delete,
             vk::vk_file,

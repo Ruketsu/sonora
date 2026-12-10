@@ -315,6 +315,12 @@ pub async fn vk_mix(app: AppHandle, vk: State<'_, VkState>) -> R<Vec<Audio>> {
     vk_call!(app, vk, vk.client.mix(10))
 }
 
+/// Похожие на трек («owner_id») — для волны по треку VK.
+#[tauri::command]
+pub async fn vk_similar(app: AppHandle, vk: State<'_, VkState>, target: String) -> R<Vec<Audio>> {
+    vk_call!(app, vk, async { vk.client.recommendations(20, Some(&target)).await.map(|r| r.items) })
+}
+
 #[tauri::command]
 pub async fn vk_catalog(app: AppHandle, vk: State<'_, VkState>) -> R<Vec<CatalogBlock>> {
     vk_call!(app, vk, vk.client.catalog())

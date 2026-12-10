@@ -157,12 +157,16 @@ img {
   width: 24px;
   height: 24px;
 }
+/* «1» — внутри петли значка повтора, по центру, не налезает на стрелки */
 .repeat .dot {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  font-size: 9px;
-  font-weight: 700;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
 }
 
 /* ---------- каркас ---------- */

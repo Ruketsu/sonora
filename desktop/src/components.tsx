@@ -154,10 +154,13 @@ export function TrackList({
   showAlbum = true,
   numbered = false,
   onRemove,
+  single = false,
 }: {
   tracks: Track[];
   showAlbum?: boolean;
   numbered?: boolean;
+  /** Результаты поиска: играть только выбранный трек, дальше — волна по нему (как в Яндексе). */
+  single?: boolean;
   onRemove?: (index: number) => void;
 }) {
   const p = usePlayer();
@@ -177,7 +180,7 @@ export function TrackList({
           <div
             key={t.id + ":" + i}
             className={"track" + (active ? " active" : "") + (off ? " off" : "")}
-            onDoubleClick={() => !off && playTracks(tracks, i)}
+            onDoubleClick={() => !off && (single ? playTracks([t]) : playTracks(tracks, i))}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({ i, x: e.clientX, y: e.clientY });
@@ -186,7 +189,7 @@ export function TrackList({
             <button
               className="track-num"
               disabled={off}
-              onClick={() => (active ? toggle() : playTracks(tracks, i))}
+              onClick={() => (active ? toggle() : (single ? playTracks([t]) : playTracks(tracks, i)))}
               title={active && p.playing ? "Пауза" : "Играть"}
             >
               <span className="n">{numbered ? i + 1 : ""}</span>
