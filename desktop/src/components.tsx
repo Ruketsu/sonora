@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, errText, fmtTime, isLocal, isVk, Playlist, Track } from "./api";
-import { coverOf, download, removeDownload, useDownloads } from "./downloads";
+import { cancelDownloads, coverOf, download, removeDownload, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer } from "./player";
 
@@ -231,7 +231,7 @@ export function TrackList({
                 <Icon name="heart" size={18} filled={isLiked(t)} />
               </button>
             )}
-            <DlMark status={isLocal(t) || dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} />
+            <DlMark status={isLocal(t) || dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} onCancel={() => cancelDownloads([t.id])} />
             <div className="track-dur">{fmtTime((t.durationMs ?? 0) / 1000)}</div>
             <button className="icon-btn" onClick={(e) => setMenu({ i, x: e.clientX, y: e.clientY })}>
               <Icon name="more" size={18} />
@@ -253,17 +253,30 @@ export function TrackList({
 }
 
 /** Значок состояния загрузки трека в строке списка. */
-function DlMark({ status }: { status?: "done" | "queued" | "loading" | "error" }) {
+function DlMark({ status, onCancel }: { status?: "done" | "queued" | "loading" | "error"; onCancel?: () => void }) {
   if (!status) return <span className="dl-mark" />;
-  const title = { done: "Скачан", queued: "В очереди", loading: "Скачивается", error: "Ошибка загрузки" }[status];
+  const busy = status === "queued" || status === "loading";
+  const title = { done: "Скачан", queued: "В очереди — нажмите, чтобы отменить", loading: "Скачивается — нажмите, чтобы отменить", error: "Ошибка загрузки" }[status];
   return (
-    <span className={"dl-mark " + status} title={title}>
+    <span
+      className={"dl-mark " + status + (busy ? " cancelable" : "")}
+      title={title}
+      onClick={
+        busy && onCancel
+          ? (e) => {
+              e.stopPropagation();
+              onCancel();
+            }
+          : undefined
+      }
+    >
       {status === "loading" ? <span className="spin tiny" /> : <Icon name={status === "done" ? "check" : status === "error" ? "close" : "download"} size={14} />}
+      {busy && <span className="dl-x"><Icon name="close" size={12} /></span>}
     </span>
   );
 }
 
-/** Кнопка «Скачать всё» для альбома/плейлиста/лайков с прогрессом. */
+/** Кнопка «Скачать все треки» для альбома/плейлиста/лайков: прогресс и отмена. Стоит справа, подальше от «Слушать». */
 export function DownloadAll({ tracks }: { tracks: Track[] }) {
   const dl = useDownloads();
   const playable = tracks.filter((t) => t.available !== false);
@@ -273,15 +286,22 @@ export function DownloadAll({ tracks }: { tracks: Track[] }) {
     return s === "queued" || s === "loading";
   }).length;
   const all = playable.length > 0 && done === playable.length;
+  if (active > 0)
+    return (
+      <button className="btn dl-all" onClick={() => cancelDownloads(playable.map((t) => t.id))} title="Прервать скачивание этих треков">
+        <span className="spin tiny" />
+        Скачано {done} из {playable.length} · Отменить
+      </button>
+    );
   return (
     <button
-      className={"btn" + (all ? " ok" : "")}
-      disabled={!playable.length || all || active > 0}
+      className={"btn dl-all" + (all ? " ok" : "")}
+      disabled={!playable.length || all}
       onClick={() => download(playable)}
       title={all ? "Все треки скачаны" : "Скачать для прослушивания без интернета"}
     >
       <Icon name={all ? "check" : "download"} size={18} />
-      {all ? "Скачано" : active > 0 ? `Скачивание ${done}/${playable.length}` : done > 0 ? `Скачать (${done}/${playable.length})` : "Скачать"}
+      {all ? "Все треки скачаны" : done > 0 ? `Скачать все треки (${done}/${playable.length})` : "Скачать все треки"}
     </button>
   );
 }
@@ -356,6 +376,8 @@ function TrackMenu({
           {!isLocal(track) &&
             (dl.done.has(track.id) ? (
               <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
+            ) : dl.pending.get(track.id) === "queued" || dl.pending.get(track.id) === "loading" ? (
+              <button onClick={act(() => cancelDownloads([track.id]))}>Отменить скачивание</button>
             ) : (
               <button onClick={act(() => download([track]))}>Скачать</button>
             ))}
@@ -393,5 +415,53 @@ function TrackMenu({
         </>
       )}
     </div>
+  );
+}
+
+/** Поле фильтра/поиска с крестиком «×» (появляется, когда есть текст; Esc тоже очищает). */
+export function FilterInput({
+  value,
+  onChange,
+  placeholder,
+  className = "filter",
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <span className={"filter-wrap " + className}>
+      <input
+        ref={ref}
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.preventDefault();
+            onChange("");
+          }
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="filter-clear"
+          title="Очистить"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      )}
+    </span>
   );
 }

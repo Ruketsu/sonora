@@ -304,7 +304,7 @@ internal fun LikedTracks() {
                         DownloadAllButton(tracks)
                         Text("  ${tracks.size} треков", color = Muted)
                     }
-                    OutlinedTextField(filter, { filter = it }, placeholder = { Text("Фильтр") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(filter, { filter = it }, placeholder = { Text("Фильтр") }, trailingIcon = { if (filter.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { filter = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }
             itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
@@ -319,10 +319,13 @@ private fun MyPlaylists() {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var create by remember { mutableStateOf(false) }
+    var spotify by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
+    if (spotify) SpotifyImportDialog(defaultVk = false) { spotify = false }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SectionTitle("Мои плейлисты") {
+                TextButton(onClick = { spotify = true }) { Text("Из Spotify") }
                 TextButton(onClick = { create = true }) { Icon(Icons.Default.Add, null); Text("Создать") }
             }
             LoadBox(mine) { if (it.isEmpty()) Empty("Своих плейлистов пока нет") else CardRow(it) { p -> PlaylistCard(p) } }
@@ -392,6 +395,7 @@ private fun StationsBlock(forYou: List<StationInfo>) {
         value = q,
         onValueChange = { q = it },
         placeholder = { Text(if (all.data != null) "Поиск по ${all.data.size} станциям" else "Поиск станции") },
+        trailingIcon = { if (q.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { q = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     )

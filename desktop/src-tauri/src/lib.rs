@@ -14,6 +14,7 @@ mod downloads;
 mod local;
 mod vk;
 mod stream;
+mod discord;
 use downloads::{Downloaded, Downloads};
 
 pub(crate) struct AppState {
@@ -423,12 +424,17 @@ pub fn run() {
             local::allow_folders(app.handle(), &saved);
             let _ = app.asset_protocol_scope().allow_directory(data.join("covers"), true);
             app.manage(local::LocalState { store, covers: data.join("covers") });
+            app.manage(discord::DiscordState::default());
             app.manage(vk::VkState::load(config, data.join("vk_cache")));
             let _ = app.asset_protocol_scope().allow_directory(data.join("vk_cache"), true);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            discord::discord_presence,
             vk::transfer_to_vk,
+            vk::transfer_vk_to_yandex,
+            vk::spotify_read,
+            vk::import_tracks,
             account,
             login_with_token,
             open_login_window,

@@ -193,9 +193,11 @@ export interface Summary {
   topTracks: { key: string; plays: number }[];
 }
 
+/** Трек для поиска совпадения: импорт CSV/M3U и перенос плейлистов (с длительностью — точнее). */
 export interface Wanted {
   artist: string;
   title: string;
+  durationMs?: number;
 }
 
 export function toSmartItem(t: Track, downloaded: boolean): SmartItem {
@@ -377,6 +379,10 @@ export const api = {
   getSetting: (name: string) => invoke<string | null>("get_setting", { name }),
   setSetting: (name: string, value: string) => invoke<void>("set_setting", { name, value }),
   transferToVk: (owner: string, kind: string) => invoke<TransferResult>("transfer_to_vk", { owner, kind }),
+  transferVkToYandex: (ownerId: number, playlistId: number | null, accessKey: string | null | undefined, title: string) =>
+    invoke<TransferResult>("transfer_vk_to_yandex", { ownerId, playlistId, accessKey: accessKey ?? null, title }),
+  spotifyRead: (url: string) => invoke<{ title: string; items: Wanted[] }>("spotify_read", { url }),
+  importTracks: (target: "yandex" | "vk", title: string, items: Wanted[]) => invoke<TransferResult>("import_tracks", { target, title, items }),
 };
 
 

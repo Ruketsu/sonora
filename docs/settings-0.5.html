@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки Sonora — макет 0.5</title>
+<style>
+  :root {
+    --bg: #0f0e14; --bg2: #16141e; --bg3: #1f1c2a; --line: #2a2638;
+    --text: #ecebf2; --muted: #8f8ba3; --accent: #8b6cff; --accent2: #3fd0c9; --danger: #ff5c7a;
+    font-family: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif; font-size: 14px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #08070c; color: var(--text); padding: 32px 16px 64px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lead { color: var(--muted); margin: 0 0 28px; max-width: 900px; line-height: 1.5; }
+  .variant { margin: 0 auto 56px; max-width: 1440px; }
+  .variant > h2 { font-size: 20px; margin: 0 0 4px; }
+  .variant > h2 b { color: var(--accent); }
+  .variant > p { color: var(--muted); margin: 0 0 18px; max-width: 900px; line-height: 1.5; }
+  .row { display: flex; gap: 32px; align-items: flex-start; flex-wrap: wrap; }
+  .cap { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 8px; }
+
+  /* ---------- окно ПК ---------- */
+  .pc { width: 980px; max-width: 100%; height: 640px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .pc-top { height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--bg2); flex: none; }
+  .pc-top .cat { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #5b3fd9); }
+  .pc-top .tabs { display: flex; gap: 4px; }
+  .pc-top .tabs span { padding: 6px 12px; border-radius: 16px; color: var(--muted); }
+  .pc-top .search { margin-left: auto; width: 240px; height: 32px; border-radius: 16px; background: var(--bg3); border: 1px solid var(--line); color: var(--muted); display: flex; align-items: center; padding: 0 12px; font-size: 13px; }
+  .pc-top .gear { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; color: #fff; }
+  .pc-body { flex: 1; display: flex; min-height: 0; }
+
+  /* меню разделов слева */
+  .side { width: 220px; flex: none; border-right: 1px solid var(--line); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .side .ttl { font-size: 20px; font-weight: 700; padding: 4px 10px 12px; }
+  .side .item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; color: var(--muted); }
+  .side .item i { font-style: normal; width: 20px; text-align: center; }
+  .side .item.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+  .side .find { height: 32px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); color: var(--muted); display: flex; align-items: center; padding: 0 10px; font-size: 13px; margin: 0 0 12px; }
+  .main { flex: 1; overflow: hidden; padding: 22px 28px; }
+  .main h3 { margin: 0 0 4px; font-size: 22px; }
+  .main .sub { color: var(--muted); margin: 0 0 18px; }
+
+  /* строки настроек */
+  .group { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 14px; overflow: hidden; }
+  .group .gh { padding: 12px 16px 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .line { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .group .gh + .line { border-top: none; }
+  .line .t { flex: 1; }
+  .line .t b { display: block; font-weight: 600; }
+  .line .t small { color: var(--muted); font-size: 12px; }
+  .val { color: var(--muted); }
+  .chev { color: var(--muted); }
+  .sw { width: 40px; height: 22px; border-radius: 11px; background: var(--bg3); border: 1px solid var(--line); position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); }
+  .sw.on { background: var(--accent); border-color: var(--accent); }
+  .sw.on::after { left: 20px; background: #fff; }
+  .seg { display: inline-flex; background: var(--bg3); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg span { padding: 5px 10px; border-radius: 8px; color: var(--muted); font-size: 13px; }
+  .seg span.on { background: var(--bg); color: var(--text); }
+  .slider { width: 180px; height: 4px; border-radius: 2px; background: var(--bg3); position: relative; flex: none; }
+  .slider::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--p, 50%); background: var(--accent); border-radius: 2px; }
+  .slider::after { content: ""; position: absolute; left: var(--p, 50%); top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; }
+  .themes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 4px 16px 14px; }
+  .th { height: 54px; border-radius: 10px; border: 2px solid transparent; position: relative; overflow: hidden; }
+  .th.on { border-color: var(--accent); }
+  .th span { position: absolute; left: 6px; bottom: 4px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; }
+  .dots { display: flex; gap: 8px; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; }
+  .dot.on { border-color: #fff; }
+  .acc { display: flex; align-items: center; gap: 12px; }
+  .ava { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .btn { padding: 6px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg3); color: var(--text); font-size: 13px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: color-mix(in srgb, var(--accent2) 20%, transparent); color: var(--accent2); }
+
+  /* ---------- телефон ---------- */
+  .phone { width: 340px; height: 700px; background: var(--bg); border: 1px solid var(--line); border-radius: 36px; overflow: hidden; position: relative; flex: none; }
+  .phone .status { height: 30px; display: flex; justify-content: space-between; padding: 8px 22px 0; font-size: 12px; color: var(--muted); }
+  .phone .bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px 12px; }
+  .phone .bar .back { color: var(--muted); font-size: 18px; }
+  .phone .bar h4 { margin: 0; font-size: 22px; }
+  .phone .scroll { padding: 0 12px; height: 560px; overflow: hidden; }
+  .phone .group { border-radius: 16px; }
+  .phone .line { padding: 12px 14px; }
+  .phone .pill { position: absolute; left: 12px; right: 12px; bottom: 14px; height: 58px; border-radius: 29px; background: var(--bg2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-around; color: var(--muted); font-size: 11px; }
+  .phone .pill .c { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #5b3fd9); }
+  .phone .find { height: 38px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--line); color: var(--muted); display: flex; align-items: center; padding: 0 12px; margin: 0 0 12px; font-size: 13px; }
+  .ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; font-size: 15px; }
+
+  /* вариант B: вкладки-чипы сверху */
+  .chips { display: flex; gap: 6px; padding: 0 0 14px; flex-wrap: wrap; }
+  .chips span { padding: 6px 12px; border-radius: 16px; background: var(--bg3); color: var(--muted); font-size: 13px; }
+  .chips span.on { background: var(--accent); color: #fff; }
+  .phone .chips { flex-wrap: nowrap; overflow: hidden; padding: 0 0 12px; }
+
+  .note { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 340px; }
+</style>
+</head>
+<body>
+
+<h1>Настройки — макет 0.5</h1>
+<p class="lead">Два варианта новой страницы настроек. Разделы одинаковые: <b>Оформление, Питомец, Звук, Аккаунты, Загрузки, О приложении</b>. Внутри — единый стиль: строки «подпись — переключатель/значение», группы, поиск по настройкам. В «Аккаунты» переезжают входы и выходы Яндекса и VK, там же — Discord. Цвета и шрифт — как в Sonora.</p>
+
+<!-- ================= ВАРИАНТ A ================= -->
+<section class="variant">
+  <h2>Вариант <b>A</b> — меню разделов</h2>
+  <p>ПК: слева список разделов, справа содержимое выбранного (как настройки Windows или Discord). Телефон: сначала список разделов с иконками, нажатие открывает раздел отдельным экраном (как настройки Android).</p>
+  <div class="row">
+    <div>
+      <p class="cap">ПК · раздел «Оформление»</p>
+      <div class="pc">
+        <div class="pc-top"><div class="cat"></div><div class="tabs"><span>Нравится</span><span>Яндекс</span><span>VK</span><span>Локально</span></div><div class="search">🔍 Поиск по всем сервисам</div><div class="gear">⚙</div></div>
+        <div class="pc-body">
+          <div class="side">
+            <div class="ttl">Настройки</div>
+            <div class="find">🔍 Найти настройку</div>
+            <div class="item on"><i>🎨</i>Оформление</div>
+            <div class="item"><i>🐱</i>Питомец</div>
+            <div class="item"><i>🎚</i>Звук</div>
+            <div class="item"><i>👤</i>Аккаунты</div>
+            <div class="item"><i>⬇</i>Загрузки</div>
+            <div class="item"><i>ℹ</i>О приложении</div>
+          </div>
+          <div class="main">
+            <h3>Оформление</h3>
+            <p class="sub">Тема, цвет акцента и размер интерфейса</p>
+            <div class="group">
+              <div class="gh">Тема</div>
+              <div class="themes">
+                <div class="th on" style="background:#16141e"><span>Тёмная</span></div>
+                <div class="th" style="background:#ecebf2"><span>Светлая</span></div>
+                <div class="th" style="background:#000"><span>OLED</span></div>
+                <div class="th" style="background:linear-gradient(135deg,#0f3d2b,#8a1c1c)"><span>Новогодняя</span></div>
+                <div class="th" style="background:linear-gradient(135deg,#3a1f33,#f2a7c3)"><span>Сакура</span></div>
+                <div class="th" style="background:linear-gradient(135deg,#1b2733,#4b6a85)"><span>Дождь</span></div>
+              </div>
+              <div class="line"><div class="t"><b>Анимация темы</b><small>Снег, лепестки, дождь</small></div><div class="sw on"></div></div>
+            </div>
+            <div class="group">
+              <div class="line"><div class="t"><b>Акцент</b></div>
+                <div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div><div class="dot" style="background:#ff5fa2"></div><div class="dot" style="background:#ff8a3d"></div><div class="dot" style="background:#36c26b"></div><div class="dot" style="background:#ff4f6a"></div></div></div>
+              <div class="line"><div class="t"><b>Размер интерфейса</b></div><div class="seg"><span class="on">Авто</span><span>90%</span><span>100%</span><span>110%</span><span>125%</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="cap">Телефон · список разделов</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div class="bar"><span class="back">←</span><h4>Настройки</h4></div>
+        <div class="scroll">
+          <div class="find">🔍 Найти настройку</div>
+          <div class="group">
+            <div class="line"><div class="ico" style="background:#2b2340">🎨</div><div class="t"><b>Оформление</b><small>Тёмная · фиолетовый</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#2b2340">🐱</div><div class="t"><b>Питомец</b><small>Котик · без шапки</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#1f3033">🎚</div><div class="t"><b>Звук</b><small>Переход 6 с · эквалайзер «Рок»</small></div><span class="chev">›</span></div>
+          </div>
+          <div class="group">
+            <div class="line"><div class="ico" style="background:#33231f">👤</div><div class="t"><b>Аккаунты</b><small>Яндекс, VK</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#1f2a33">⬇</div><div class="t"><b>Загрузки</b><small>Автоскачивание: только Wi‑Fi</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#262433">ℹ</div><div class="t"><b>О приложении</b><small>Версия 0.5.0 · обновлений нет</small></div><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="pill"><span>Нравится</span><span>Яндекс</span><div class="c"></div><span>VK</span><span>Локально</span></div>
+      </div>
+    </div>
+
+    <div>
+      <p class="cap">Телефон · раздел «Аккаунты»</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div class="bar"><span class="back">←</span><h4>Аккаунты</h4></div>
+        <div class="scroll">
+          <div class="group">
+            <div class="gh">Яндекс Музыка</div>
+            <div class="line"><div class="ava" style="background:#e5394a">Я</div><div class="t"><b>Ruketsu</b><small>Плюс активен</small></div><span class="btn">Выйти</span></div>
+          </div>
+          <div class="group">
+            <div class="gh">VK Музыка</div>
+            <div class="line"><div class="ava" style="background:#2787f5">VK</div><div class="t"><b>Не подключено</b><small>Вход через приложение VK</small></div><span class="btn primary">Войти</span></div>
+          </div>
+          <div class="group">
+            <div class="gh">Discord (только ПК)</div>
+            <div class="line"><div class="t"><b>Статус «Слушает…»</b><small>Настраивается на компьютере</small></div><span class="tag">ПК</span></div>
+          </div>
+        </div>
+        <div class="pill"><span>Нравится</span><span>Яндекс</span><div class="c"></div><span>VK</span><span>Локально</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ВАРИАНТ B ================= -->
+<section class="variant">
+  <h2>Вариант <b>B</b> — одна страница с вкладками-чипами</h2>
+  <p>Все настройки на одной прокручиваемой странице, сверху чипы разделов — нажатие прокручивает к разделу, а при прокрутке подсвечивается текущий. Ближе к тому, что есть сейчас, но в новом едином стиле. На ПК контент по центру, широкий.</p>
+  <div class="row">
+    <div>
+      <p class="cap">ПК · прокручено к «Звук»</p>
+      <div class="pc">
+        <div class="pc-top"><div class="cat"></div><div class="tabs"><span>Нравится</span><span>Яндекс</span><span>VK</span><span>Локально</span></div><div class="search">🔍 Поиск по всем сервисам</div><div class="gear">⚙</div></div>
+        <div class="main" style="padding:22px 120px">
+          <h3>Настройки</h3>
+          <div class="chips" style="margin-top:12px"><span>Оформление</span><span>Питомец</span><span class="on">Звук</span><span>Аккаунты</span><span>Загрузки</span><span>О приложении</span><span style="margin-left:auto;background:var(--bg3)">🔍 Найти</span></div>
+          <div class="group">
+            <div class="gh">Звук</div>
+            <div class="line"><div class="t"><b>Плавный переход между треками</b><small>Конец трека затихает, следующий нарастает</small></div><div class="slider" style="--p:50%"></div><span class="val">6 с</span></div>
+            <div class="line"><div class="t"><b>Эквалайзер</b><small>Пресет «Рок»</small></div><div class="sw on"></div></div>
+            <div class="line" style="align-items:flex-end;gap:10px;padding-bottom:16px">
+              <div style="display:flex;gap:14px;align-items:flex-end;height:90px">
+                <div style="width:6px;height:70%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:62%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:56%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:48%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:44%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:44%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:52%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:60%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:68%;background:var(--accent);border-radius:3px"></div><div style="width:6px;height:68%;background:var(--accent);border-radius:3px"></div>
+              </div>
+              <div class="chips" style="padding:0 0 0 24px"><span>Обычный</span><span>Больше баса</span><span class="on">Рок</span><span>Вокал</span><span>Электроника</span><span>Ещё…</span></div>
+            </div>
+          </div>
+          <div class="group">
+            <div class="gh">Аккаунты</div>
+            <div class="line"><div class="ava" style="background:#e5394a">Я</div><div class="t"><b>Яндекс Музыка · Ruketsu</b><small>Плюс активен</small></div><span class="btn">Выйти</span></div>
+            <div class="line"><div class="ava" style="background:#2787f5">VK</div><div class="t"><b>VK Музыка</b><small>Не подключено</small></div><span class="btn primary">Войти</span></div>
+            <div class="line"><div class="ava" style="background:#5865f2">D</div><div class="t"><b>Discord — статус «Слушает…»</b><small>Показывать трек в профиле, пока открыт Discord</small></div><div class="sw"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="cap">Телефон · начало страницы</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div class="bar"><span class="back">←</span><h4>Настройки</h4></div>
+        <div class="scroll">
+          <div class="chips"><span class="on">Оформление</span><span>Питомец</span><span>Звук</span><span>Аккаунты</span><span>Загрузки</span></div>
+          <div class="group">
+            <div class="gh">Оформление</div>
+            <div class="themes" style="grid-template-columns:repeat(3,1fr)">
+              <div class="th on" style="background:#16141e"><span>Тёмная</span></div>
+              <div class="th" style="background:#ecebf2"><span>Светлая</span></div>
+              <div class="th" style="background:#000"><span>OLED</span></div>
+              <div class="th" style="background:linear-gradient(135deg,#0f3d2b,#8a1c1c)"><span>Новогодняя</span></div>
+              <div class="th" style="background:linear-gradient(135deg,#3a1f33,#f2a7c3)"><span>Сакура</span></div>
+              <div class="th" style="background:linear-gradient(135deg,#1b2733,#4b6a85)"><span>Дождь</span></div>
+            </div>
+            <div class="line"><div class="t"><b>Анимация темы</b></div><div class="sw on"></div></div>
+            <div class="line"><div class="t"><b>Акцент</b></div><div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div><div class="dot" style="background:#ff5fa2"></div></div></div>
+            <div class="line"><div class="t"><b>Размер</b></div><span class="val">Авто ›</span></div>
+          </div>
+          <div class="group">
+            <div class="gh">Питомец</div>
+            <div class="line"><div class="ava" style="background:linear-gradient(135deg,var(--accent),#5b3fd9)">🐱</div><div class="t"><b>Котик</b><small>Фиолетовый · без шапки</small></div><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="pill"><span>Нравится</span><span>Яндекс</span><div class="c"></div><span>VK</span><span>Локально</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ВАРИАНТ C ================= -->
+<section class="variant">
+  <h2>Вариант <b>C</b> — плитки разделов</h2>
+  <p>Каждый раздел — карточка, а на ней сразу главные переключатели: тему, переход или выход из аккаунта можно поменять, не заходя внутрь. «Все настройки ›» открывает раздел целиком. На ПК — сетка 3×2, на телефоне — карточки в столбик.</p>
+  <div class="row">
+    <div>
+      <p class="cap">ПК</p>
+      <div class="pc">
+        <div class="pc-top"><div class="cat"></div><div class="tabs"><span>Нравится</span><span>Яндекс</span><span>VK</span><span>Локально</span></div><div class="search">🔍 Поиск по всем сервисам</div><div class="gear">⚙</div></div>
+        <div class="main" style="padding:22px 28px">
+          <div style="display:flex;align-items:center;margin-bottom:16px"><h3 style="margin:0">Настройки</h3><div class="find" style="margin:0 0 0 auto;width:220px;height:32px;border-radius:10px;background:var(--bg3);border:1px solid var(--line);color:var(--muted);display:flex;align-items:center;padding:0 10px;font-size:13px">🔍 Найти настройку</div></div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#2b2340">🎨</div><div class="t"><b>Оформление</b><small>Тёмная · фиолетовый</small></div></div>
+              <div style="padding:0 16px 10px"><div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div><div class="dot" style="background:#ff5fa2"></div><div class="dot" style="background:#ff8a3d"></div></div></div>
+              <div class="line"><div class="t"><b>Анимация темы</b></div><div class="sw on"></div></div>
+              <div class="line" style="color:var(--accent)">Все настройки ›</div></div>
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#2b2340">🐱</div><div class="t"><b>Питомец</b><small>Котик · без шапки</small></div></div>
+              <div style="height:62px;display:grid;place-items:center;font-size:40px">🐱</div>
+              <div class="line" style="color:var(--accent)">Сменить питомца ›</div></div>
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#1f3033">🎚</div><div class="t"><b>Звук</b><small>Эквалайзер «Рок»</small></div></div>
+              <div class="line"><div class="t"><b>Переход</b></div><div class="slider" style="--p:50%;width:90px"></div><span class="val">6 с</span></div>
+              <div class="line"><div class="t"><b>Эквалайзер</b></div><div class="sw on"></div></div>
+              <div class="line" style="color:var(--accent)">Все настройки ›</div></div>
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#33231f">👤</div><div class="t"><b>Аккаунты</b></div></div>
+              <div class="line"><div class="ava" style="background:#e5394a;width:28px;height:28px;font-size:12px">Я</div><div class="t"><b>Ruketsu</b></div><span class="btn">Выйти</span></div>
+              <div class="line"><div class="ava" style="background:#2787f5;width:28px;height:28px;font-size:11px">VK</div><div class="t"><b>Не подключено</b></div><span class="btn primary">Войти</span></div></div>
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#1f2a33">⬇</div><div class="t"><b>Загрузки</b><small>12 треков · 84 МБ</small></div></div>
+              <div class="line"><div class="t"><b>Автоскачивание лайков</b></div><div class="sw"></div></div>
+              <div class="line" style="color:var(--accent)">Все настройки ›</div></div>
+            <div class="group" style="margin:0"><div class="line" style="border:none"><div class="ico" style="background:#262433">ℹ</div><div class="t"><b>О приложении</b><small>Версия 0.5.0</small></div></div>
+              <div class="line"><div class="t"><b>Обновлений нет</b><small>проверено 10 мин назад</small></div><span class="btn">Проверить</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="cap">Телефон</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div class="bar"><span class="back">←</span><h4>Настройки</h4></div>
+        <div class="scroll">
+          <div class="group"><div class="line" style="border:none"><div class="ico" style="background:#2b2340">🎨</div><div class="t"><b>Оформление</b><small>Тёмная · фиолетовый</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div><div class="dot" style="background:#ff5fa2"></div><div class="dot" style="background:#ff8a3d"></div><div class="dot" style="background:#36c26b"></div></div></div></div>
+          <div class="group"><div class="line" style="border:none"><div class="ico" style="background:#1f3033">🎚</div><div class="t"><b>Звук</b><small>Эквалайзер «Рок»</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="t"><b>Переход</b></div><div class="slider" style="--p:50%;width:110px"></div><span class="val">6 с</span></div></div>
+          <div class="group"><div class="line" style="border:none"><div class="ico" style="background:#33231f">👤</div><div class="t"><b>Аккаунты</b><small>Яндекс ✓ · VK —</small></div><span class="chev">›</span></div></div>
+          <div class="group"><div class="line" style="border:none"><div class="ico" style="background:#1f2a33">⬇</div><div class="t"><b>Загрузки</b><small>Только Wi‑Fi</small></div><span class="chev">›</span></div></div>
+        </div>
+        <div class="pill"><span>Нравится</span><span>Яндекс</span><div class="c"></div><span>VK</span><span>Локально</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ВАРИАНТ D ================= -->
+<section class="variant">
+  <h2>Вариант <b>D</b> — быстрые переключатели + список</h2>
+  <p>Сверху крупные кнопки-плитки для того, что меняют часто (как шторка Android): анимация темы, эквалайзер, переход, автоскачивание, таймер сна. Ниже — полный список разделов строками. Нажатие на плитку включает/выключает, долгое нажатие открывает настройку.</p>
+  <div class="row">
+    <div>
+      <p class="cap">ПК</p>
+      <div class="pc">
+        <div class="pc-top"><div class="cat"></div><div class="tabs"><span>Нравится</span><span>Яндекс</span><span>VK</span><span>Локально</span></div><div class="search">🔍 Поиск по всем сервисам</div><div class="gear">⚙</div></div>
+        <div class="main" style="padding:22px 120px">
+          <h3>Настройки</h3>
+          <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0 18px">
+            <div style="background:var(--accent);border-radius:16px;padding:14px;color:#fff"><div style="font-size:20px">❄</div><b style="display:block;margin-top:8px">Анимация</b><small style="opacity:.8">Снег</small></div>
+            <div style="background:var(--accent);border-radius:16px;padding:14px;color:#fff"><div style="font-size:20px">🎚</div><b style="display:block;margin-top:8px">Эквалайзер</b><small style="opacity:.8">Рок</small></div>
+            <div style="background:var(--accent);border-radius:16px;padding:14px;color:#fff"><div style="font-size:20px">〰</div><b style="display:block;margin-top:8px">Переход</b><small style="opacity:.8">6 с</small></div>
+            <div style="background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:14px"><div style="font-size:20px">⬇</div><b style="display:block;margin-top:8px">Автоскачивание</b><small style="color:var(--muted)">Выкл</small></div>
+            <div style="background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:14px"><div style="font-size:20px">🌙</div><b style="display:block;margin-top:8px">Таймер сна</b><small style="color:var(--muted)">Выкл</small></div>
+          </div>
+          <div class="group">
+            <div class="line"><div class="ico" style="background:#2b2340">🎨</div><div class="t"><b>Оформление</b><small>Тема, акцент, размер</small></div><span class="val">Тёмная ›</span></div>
+            <div class="line"><div class="ico" style="background:#2b2340">🐱</div><div class="t"><b>Питомец</b><small>Вид, цвет, эмоция, шапка</small></div><span class="val">Котик ›</span></div>
+            <div class="line"><div class="ico" style="background:#1f3033">🎚</div><div class="t"><b>Звук</b><small>Переход и полосы эквалайзера</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#33231f">👤</div><div class="t"><b>Аккаунты</b><small>Яндекс, VK, Discord</small></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#262433">ℹ</div><div class="t"><b>О приложении</b><small>Версия 0.5.0 · обновления</small></div><span class="chev">›</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="cap">Телефон</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div class="bar"><span class="back">←</span><h4>Настройки</h4></div>
+        <div class="scroll">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+            <div style="background:var(--accent);border-radius:18px;padding:12px;color:#fff"><b>❄ Анимация</b><br><small style="opacity:.8">Снег</small></div>
+            <div style="background:var(--accent);border-radius:18px;padding:12px;color:#fff"><b>🎚 Эквалайзер</b><br><small style="opacity:.8">Рок</small></div>
+            <div style="background:var(--accent);border-radius:18px;padding:12px;color:#fff"><b>〰 Переход</b><br><small style="opacity:.8">6 с</small></div>
+            <div style="background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:12px"><b>⬇ Автоскач.</b><br><small style="color:var(--muted)">Выкл</small></div>
+          </div>
+          <div class="group">
+            <div class="line"><div class="ico" style="background:#2b2340">🎨</div><div class="t"><b>Оформление</b></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#2b2340">🐱</div><div class="t"><b>Питомец</b></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#1f3033">🎚</div><div class="t"><b>Звук</b></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#33231f">👤</div><div class="t"><b>Аккаунты</b></div><span class="chev">›</span></div>
+            <div class="line"><div class="ico" style="background:#262433">ℹ</div><div class="t"><b>О приложении</b></div><span class="chev">›</span></div>
+          </div>
+        </div>
+        <div class="pill"><span>Нравится</span><span>Яндекс</span><div class="c"></div><span>VK</span><span>Локально</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ВАРИАНТ E ================= -->
+<section class="variant">
+  <h2>Вариант <b>E</b> — панель поверх приложения</h2>
+  <p>Настройки — не отдельная страница, а выезжающая панель: на ПК справа (музыка и раздел остаются видны слева), на телефоне — шторка снизу, которую можно смахнуть. Внутри — как в варианте B: чипы разделов и строки.</p>
+  <div class="row">
+    <div>
+      <p class="cap">ПК</p>
+      <div class="pc" style="position:relative">
+        <div class="pc-top"><div class="cat"></div><div class="tabs"><span>Нравится</span><span style="color:var(--text)">Яндекс</span><span>VK</span><span>Локально</span></div><div class="search">🔍 Поиск по всем сервисам</div><div class="gear">⚙</div></div>
+        <div style="flex:1;padding:22px 28px;opacity:.35">
+          <div style="height:130px;border-radius:16px;background:linear-gradient(135deg,#3b2a7a,#1a1530)"></div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px"><div style="height:90px;border-radius:12px;background:#5a2638"></div><div style="height:90px;border-radius:12px;background:#24533f"></div><div style="height:90px;border-radius:12px;background:#2a3d6b"></div><div style="height:90px;border-radius:12px;background:#5a4a24"></div></div>
+        </div>
+        <div style="position:absolute;top:52px;right:0;bottom:0;width:400px;background:var(--bg2);border-left:1px solid var(--line);box-shadow:-20px 0 40px #0008;padding:18px">
+          <div style="display:flex;align-items:center;margin-bottom:10px"><h3 style="margin:0;font-size:18px">Настройки</h3><span style="margin-left:auto;color:var(--muted);font-size:18px">✕</span></div>
+          <div class="chips"><span class="on">Оформление</span><span>Звук</span><span>Аккаунты</span><span>Ещё</span></div>
+          <div class="group">
+            <div class="themes" style="grid-template-columns:repeat(3,1fr);padding-top:12px">
+              <div class="th on" style="background:#16141e"><span>Тёмная</span></div><div class="th" style="background:#ecebf2"><span>Светлая</span></div><div class="th" style="background:#000"><span>OLED</span></div>
+            </div>
+            <div class="line"><div class="t"><b>Анимация темы</b></div><div class="sw on"></div></div>
+            <div class="line"><div class="t"><b>Акцент</b></div><div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div><div class="dot" style="background:#ff5fa2"></div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="cap">Телефон · шторка снизу</p>
+      <div class="phone">
+        <div class="status"><span>12:30</span><span>● ● ▮</span></div>
+        <div style="padding:10px 16px;opacity:.35"><div style="height:150px;border-radius:16px;background:linear-gradient(135deg,#3b2a7a,#1a1530)"></div></div>
+        <div style="position:absolute;left:0;right:0;bottom:0;height:520px;background:var(--bg2);border-radius:26px 26px 0 0;border-top:1px solid var(--line);padding:10px 12px">
+          <div style="width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px"></div>
+          <div class="chips"><span class="on">Оформление</span><span>Звук</span><span>Аккаунты</span><span>Ещё</span></div>
+          <div class="group" style="background:var(--bg)">
+            <div class="themes" style="grid-template-columns:repeat(3,1fr);padding-top:12px">
+              <div class="th on" style="background:#16141e"><span>Тёмная</span></div><div class="th" style="background:#ecebf2"><span>Светлая</span></div><div class="th" style="background:#000"><span>OLED</span></div>
+            </div>
+            <div class="line"><div class="t"><b>Анимация темы</b></div><div class="sw on"></div></div>
+            <div class="line"><div class="t"><b>Акцент</b></div><div class="dots"><div class="dot on" style="background:#8b6cff"></div><div class="dot" style="background:#4f8cff"></div><div class="dot" style="background:#22b8b0"></div></div></div>
+            <div class="line"><div class="t"><b>Размер</b></div><span class="val">Авто ›</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<p class="lead">Варианты можно смешивать: например, B со строкой быстрых переключателей из D сверху, или B внутри панели E. Детали (порядок разделов, что куда переезжает) поправлю после выбора.</p>
+
+</body>
+</html>

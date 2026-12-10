@@ -129,7 +129,7 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
         }
     }
 
-    transfer?.let { (title, list) -> TransferDialog(title, list) { transfer = null } }
+    transfer?.let { (title, list) -> TransferDialog(title, "VK", { p -> ru.ruketsu.sonora.data.Vk.transfer(title, list, p) }) { transfer = null } }
 
     rename?.let { current ->
         AlertDialog(
@@ -264,45 +264,110 @@ fun ArtistScreen(id: String) {
 @Suppress("unused")
 private val keepShape = CircleShape
 
-/** Перенос плейлиста Яндекса в новый плейлист VK с прогрессом. */
+/**
+ * Перенос в другой сервис с прогрессом: `run` ищет треки и создаёт плейлист,
+ * сообщая (сделано, всего, найдено). `target` — куда переносим («VK», «Яндекс»).
+ */
 @Composable
-private fun TransferDialog(title: String, tracks: List<ru.ruketsu.sonora.data.Track>, onClose: () -> Unit) {
+internal fun TransferDialog(
+    title: String,
+    target: String,
+    run: suspend ((Int, Int, Int) -> Unit) -> ru.ruketsu.sonora.data.TransferResult,
+    onClose: () -> Unit,
+) {
     var done by remember { mutableStateOf(0) }
+    var total by remember { mutableStateOf(0) }
     var found by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<ru.ruketsu.sonora.data.Vk.TransferResult?>(null) }
+    var result by remember { mutableStateOf<ru.ruketsu.sonora.data.TransferResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val busy = result == null && error == null
     LaunchedEffect(Unit) {
         try {
-            result = ru.ruketsu.sonora.data.Vk.transfer(title, tracks) { d, _, f -> done = d; found = f }
+            result = run { d, t, f -> done = d; total = t; found = f }
         } catch (e: Exception) {
             error = e.message ?: "Ошибка переноса"
         }
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("Перенос в VK") },
+        title = { Text("Перенос в $target") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("«$title»", color = Muted)
                 val r = result
                 when {
                     r != null -> {
-                        Text(if (r.added > 0) "Готово: в VK создан плейлист «$title», перенесено ${r.added} из ${r.total}." else "Ни одного трека не нашлось в VK — плейлист не создан.")
+                        Text(if (r.added > 0) "Готово: в $target создан плейлист «$title», перенесено ${r.added} из ${r.total}." else "Ни одного трека не нашлось в $target — плейлист не создан.")
                         if (r.missing.isNotEmpty()) {
-                            Text("Не нашлось в VK (${r.missing.size}):", color = Muted)
+                            Text("Не нашлось в $target (${r.missing.size}):", color = Muted)
                             Text(r.missing.take(30).joinToString("\n") + if (r.missing.size > 30) "\n…" else "", fontSize = 12.sp)
                         }
                     }
                     error != null -> Text(error!!, color = androidx.compose.ui.graphics.Color(0xFFE5484D))
                     else -> {
-                        Text("Ищу треки в VK: $done из ${tracks.size} · найдено $found")
-                        androidx.compose.material3.LinearProgressIndicator(progress = { if (tracks.isEmpty()) 0f else done.toFloat() / tracks.size }, modifier = Modifier.fillMaxWidth())
-                        Text("VK ограничивает частоту запросов, поэтому большой плейлист переносится несколько минут.", color = Muted, fontSize = 12.sp)
+                        Text("Ищу треки в $target: $done из ${if (total > 0) total else "…"} · найдено $found")
+                        androidx.compose.material3.LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                        Text("Сервисы ограничивают частоту запросов, поэтому большой плейлист переносится несколько минут.", color = Muted, fontSize = 12.sp)
                     }
                 }
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose, enabled = !busy) { Text("Закрыть") } },
+    )
+}
+
+/** Импорт публичного плейлиста или альбома Spotify по ссылке — в Яндекс или VK. */
+@Composable
+internal fun SpotifyImportDialog(defaultVk: Boolean, onClose: () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var list by remember { mutableStateOf<ru.ruketsu.sonora.data.SpotifyList?>(null) }
+    var toVk by remember { mutableStateOf(defaultVk) }
+    var go by remember { mutableStateOf(false) }
+    val l = list
+    if (go && l != null) {
+        TransferDialog(l.title, if (toVk) "VK" else "Яндекс", { p ->
+            if (toVk) ru.ruketsu.sonora.data.Vk.importTo(l.title, l.items, p) else Ym.importTo(l.title, l.items, p)
+        }, onClose)
+        return
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("Импорт из Spotify") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Вставьте ссылку на публичный плейлист или альбом Spotify. Входить в Spotify не нужно; берутся первые 100 треков.", color = Muted, fontSize = 13.sp)
+                androidx.compose.material3.OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it; list = null },
+                    placeholder = { Text("https://open.spotify.com/playlist/…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            runCatching { Ym.spotifyRead(url) }.onSuccess { list = it }.onFailure { error = it.message }
+                            busy = false
+                        }
+                    },
+                    enabled = url.isNotBlank() && !busy,
+                ) { Text(if (busy) "Читаю…" else "Найти") }
+                l?.let {
+                    Text("«${it.title}» — ${it.items.size} треков. Куда перенести?")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.FilterChip(!toVk, { toVk = false }, { Text("Яндекс") })
+                        androidx.compose.material3.FilterChip(toVk, { toVk = true }, { Text("VK") })
+                    }
+                }
+                error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFE5484D), fontSize = 13.sp) }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { go = true }, enabled = l != null && l.items.isNotEmpty()) { Text("Перенести") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onClose, enabled = !busy) { Text("Отмена") } },
     )
 }

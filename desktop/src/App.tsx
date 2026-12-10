@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import "./discord";
 import { listen } from "@tauri-apps/api/event";
 import { AccountStatus, api, errText } from "./api";
 import { Icon, Loader } from "./components";
@@ -292,7 +293,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
           ) : route.name === "likes" ? (
             <LikesView yandexReady={!!account} />
           ) : route.name === "settings" ? (
-            <SettingsView />
+            <SettingsView yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
           ) : route.name === "find" ? (
             <GlobalSearchView key={route.q} q={route.q} yandexReady={!!account} />
           ) : route.name === "vk" ? (

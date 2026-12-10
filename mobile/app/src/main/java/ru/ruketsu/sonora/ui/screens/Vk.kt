@@ -1,5 +1,8 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.data.Ym
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
@@ -488,6 +491,7 @@ private fun VkWaveCard() {
 
 @Composable
 private fun VkMine() {
+    var transfer by remember { mutableStateOf(false) }
     val mine by Vk.mine.collectAsState()
     val mineError by Vk.mineError.collectAsState()
     var filter by rememberSaveable { mutableStateOf("") }
@@ -498,9 +502,15 @@ private fun VkMine() {
         item {
             VkWaveCard()
             OwnWaveCard("Своя волна VK", "По вашим ${all?.size ?: "…"} аудиозаписям", all.orEmpty())
-            Row(Modifier.padding(16.dp, 4.dp, 16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
+                Spacer(Modifier.weight(1f))
                 DownloadAllButton(shown)
+            }
+            TextButton(onClick = { transfer = true }, enabled = all.orEmpty().isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) { Text("Перенести в Яндекс") }
+            if (transfer) {
+                val items = Vk.wanted(all.orEmpty())
+                TransferDialog("Мои аудиозаписи VK", "Яндекс", { p -> Ym.importTo("Мои аудиозаписи VK", items, p) }) { transfer = false }
             }
             SortAndFilter(sort, { sort = it }, filter, { filter = it })
         }
@@ -529,6 +539,8 @@ private fun VkSearch() {
                 value = text,
                 onValueChange = { text = it },
                 label = { Text("Треки и исполнители в VK") },
+                leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Search, null) },
+                trailingIcon = { if (text.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { text = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             )
@@ -549,7 +561,10 @@ private fun VkSearch() {
 private fun VkPlaylists() {
     val nav = LocalNav.current
     val res = rememberLoad(Unit) { Vk.playlists() }
+    var spotify by remember { mutableStateOf(false) }
+    if (spotify) SpotifyImportDialog(defaultVk = true) { spotify = false }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+        TextButton(onClick = { spotify = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Импорт из Spotify") }
         LoadBox(res) { list ->
             if (list.isEmpty()) Empty("Плейлистов пока нет")
             Box(Modifier.padding(horizontal = 16.dp)) {
@@ -596,6 +611,7 @@ private fun VkCatalog() {
 fun VkPlaylistScreen(owner: Long, id: Long, key: String?, title: String) {
     val nav = LocalNav.current
     val res = rememberLoad(owner, id) { Vk.playlist(owner, id, key) }
+    var transfer by remember { mutableStateOf(false) }
     VkGate {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -608,9 +624,15 @@ fun VkPlaylistScreen(owner: Long, id: Long, key: String?, title: String) {
                 LoadBox(res) { list ->
                     Column {
                         OwnWaveCard("Волна: $title", "Своя волна по этому плейлисту", list)
-                        Row(Modifier.padding(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { PlayerHub.playTracks(list) }, enabled = list.isNotEmpty()) { Text("Слушать") }
+                            Spacer(Modifier.weight(1f))
                             DownloadAllButton(list)
+                        }
+                        TextButton(onClick = { transfer = true }, enabled = list.isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) { Text("Перенести в Яндекс") }
+                        if (transfer) {
+                            val items = Vk.wanted(list)
+                            TransferDialog(title, "Яндекс", { p -> Ym.importTo(title, items, p) }) { transfer = false }
                         }
                         list.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(list, i) }) }
                     }

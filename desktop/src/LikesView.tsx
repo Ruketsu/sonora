@@ -15,7 +15,7 @@ import {
   Wanted,
 } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
-import { Async, DownloadAll, Icon, Loader, TrackList, useAsync } from "./components";
+import { Async, DownloadAll, FilterInput, Icon, Loader, TrackList, useAsync } from "./components";
 import { getDownloaded, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
@@ -287,7 +287,7 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
           {shown.length} · {fmtTime(totalMs / 1000)}
         </span>
         <span className="grow" />
-        <input className="filter" placeholder="Поиск в лайках" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <FilterInput placeholder="Поиск в лайках" value={filter} onChange={setFilter} />
         <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} title="Сортировка">
           <option value="added">Сначала новые</option>
           <option value="artist">По исполнителю</option>

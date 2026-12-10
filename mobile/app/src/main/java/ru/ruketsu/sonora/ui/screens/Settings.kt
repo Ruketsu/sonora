@@ -1,5 +1,7 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,22 +61,167 @@ import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.PixelCat
 import ru.ruketsu.sonora.ui.Prefs
 
-/** Настройки: оформление, питомец, загрузки, обновления. */
+/** Раздел настроек: id, название и слова для поиска. */
+private data class SetSection(val id: String, val title: String, val words: String)
+
+private val SECTIONS = listOf(
+    SetSection("look", "Оформление", "тема цвет акцент размер масштаб анимация снег светлая тёмная oled"),
+    SetSection("pet", "Питомец", "котик питомец стиль цвет эмоция шапка код секретный"),
+    SetSection("sound", "Звук", "звук переход кроссфейд эквалайзер пресет бас частоты"),
+    SetSection("accounts", "Аккаунты", "аккаунт вход выход яндекс vk вк плюс"),
+    SetSection("downloads", "Загрузки", "загрузки скачивание автоскачивание лайки wi-fi"),
+    SetSection("about", "О приложении", "версия обновление о приложении"),
+)
+
+/** Настройки: быстрые плитки сверху, прилипающие чипы разделов, поиск, разделы одной страницей. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen() {
     val nav = LocalNav.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-            Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    val scope = rememberCoroutineScope()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val shown = SECTIONS.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.words.contains(q) }
+    // Над разделами: шапка, (плитки), чипы — 3 элемента или 2 при поиске.
+    val head = if (q.isEmpty()) 3 else 2
+    val active by remember(shown, head) {
+        androidx.compose.runtime.derivedStateOf { shown.getOrNull((list.firstVisibleItemIndex - head + if (list.firstVisibleItemScrollOffset > 200) 1 else 0).coerceAtLeast(0))?.id }
+    }
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), state = list) {
+        item {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+                    Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Найти настройку") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Очистить") } },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
         }
-        AppearanceCard()
-        CatCard()
-        SoundCard()
-        DownloadsCard()
-        UpdatesCard()
+        if (q.isEmpty()) item { QuickTiles() }
+        stickyHeader {
+            androidx.compose.foundation.lazy.LazyRow(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(shown.size) { i ->
+                    val sct = shown[i]
+                    Chip(sct.title, active == sct.id) { scope.launch { list.animateScrollToItem(head + i) } }
+                }
+            }
+        }
+        if (shown.isEmpty()) item { Label("Ничего не нашлось") }
+        shown.forEach { sct ->
+            item(key = sct.id) {
+                when (sct.id) {
+                    "look" -> AppearanceCard()
+                    "pet" -> CatCard()
+                    "sound" -> SoundCard()
+                    "accounts" -> AccountsCard()
+                    "downloads" -> DownloadsCard()
+                    "about" -> UpdatesCard()
+                }
+            }
+        }
         // Запас снизу: последняя строка не должна прятаться под нижней панелью.
-        androidx.compose.foundation.layout.Spacer(Modifier.height(96.dp))
+        item { androidx.compose.foundation.layout.Spacer(Modifier.height(96.dp)) }
+    }
+}
+
+/** Быстрые переключатели: анимация темы, эквалайзер, переход, автоскачивание. */
+@Composable
+private fun QuickTiles() {
+    val ui by Prefs.ui.collectAsState()
+    val audio by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
+    val mode by AutoDownload.mode.collectAsState()
+    val fx = Prefs.theme(ui.theme).fx != null
+    var lastFade by remember { mutableStateOf(6) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile("❄", "Анимация", if (!fx) "Нет в теме" else if (ui.snow) "Вкл" else "Выкл", fx && ui.snow, fx, Modifier.weight(1f)) {
+                Prefs.setUi(ui.copy(snow = !ui.snow))
+            }
+            QuickTile("🎚", "Эквалайзер", if (audio.eqOn) audio.preset else "Выкл", audio.eqOn, true, Modifier.weight(1f)) {
+                ru.ruketsu.sonora.player.AudioFx.set(audio.copy(eqOn = !audio.eqOn))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile("〰", "Переход", if (audio.crossfade > 0) "${audio.crossfade} с" else "Выкл", audio.crossfade > 0, true, Modifier.weight(1f)) {
+                if (audio.crossfade > 0) lastFade = audio.crossfade
+                ru.ruketsu.sonora.player.AudioFx.set(audio.copy(crossfade = if (audio.crossfade > 0) 0 else lastFade))
+            }
+            QuickTile("⬇", "Автоскачивание", mode.label, mode != AutoDownload.Mode.Off, true, Modifier.weight(1f)) {
+                AutoDownload.setMode(if (mode == AutoDownload.Mode.Off) AutoDownload.Mode.Wifi else AutoDownload.Mode.Off, PlayerHub.liked.value)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(icon: String, title: String, sub: String, on: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp))
+            .background(if (on) Accent else Bg2)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(14.dp),
+    ) {
+        Text(icon, fontSize = 18.sp)
+        Text(title, fontWeight = FontWeight.Bold, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f), modifier = Modifier.padding(top = 6.dp))
+        Text(sub, fontSize = 12.sp, color = if (on) Color.White.copy(alpha = 0.8f) else Muted)
+    }
+}
+
+/** Аккаунты: Яндекс и VK — вход и выход в одном месте. */
+@Composable
+private fun AccountsCard() {
+    val nav = LocalNav.current
+    val ya by ru.ruketsu.sonora.data.YandexSession.account.collectAsState()
+    val vk by ru.ruketsu.sonora.data.Vk.user.collectAsState()
+    Card("Аккаунты") {
+        val yName = ya?.account?.displayName ?: ya?.account?.login
+        AccountRow(
+            badge = "Я", color = Color(0xFFE5394A),
+            title = yName ?: "Яндекс Музыка",
+            sub = if (ya == null) "Не подключено" else if (ya?.plus?.hasPlus == true) "Плюс активен" else "Без Плюса — 30 секунд трека",
+            loggedIn = ya != null,
+            onLogin = { nav.navigate(ru.ruketsu.sonora.ui.Routes.YANDEX) },
+            onLogout = { ru.ruketsu.sonora.data.YandexSession.logout() },
+        )
+        val vName = vk?.let { "${it.first_name} ${it.last_name}".trim() }
+        AccountRow(
+            badge = "VK", color = Color(0xFF2787F5),
+            title = vName ?: "VK Музыка",
+            sub = if (vName != null) "Подключено" else "Не подключено",
+            loggedIn = vName != null,
+            onLogin = { nav.navigate(ru.ruketsu.sonora.ui.Routes.VK) },
+            onLogout = { ru.ruketsu.sonora.data.Vk.logout() },
+        )
+        Label("🔒 Пароли Sonora не видит: на телефоне хранится только токен доступа.")
+    }
+}
+
+@Composable
+private fun AccountRow(badge: String, color: Color, title: String, sub: String, loggedIn: Boolean, onLogin: () -> Unit, onLogout: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Text(badge, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (badge.length > 1) 12.sp else 15.sp)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        if (loggedIn) androidx.compose.material3.OutlinedButton(onClick = onLogout) { Text("Выйти") }
+        else androidx.compose.material3.Button(onClick = onLogin) { Text("Войти") }
     }
 }
 
@@ -231,7 +378,7 @@ private fun UpdatesCard() {
     var update by remember { mutableStateOf<Updater.Update?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var busy by remember { mutableStateOf(false) }
-    Card("Обновления") {
+    Card("О приложении") {
         Label("Версия ${BuildConfig.VERSION_NAME}")
         val u = update
         if (u == null) {

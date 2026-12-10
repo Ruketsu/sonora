@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 use vk_core::{auth_url, hls, token_info_from_url, Audio, AudioPlaylist, CatalogBlock, Items, VkClient, VkUser};
 
 use crate::downloads::Downloaded;
+use ym_core::import::Wanted;
 use crate::AppState;
 
 pub struct VkState {
@@ -429,7 +430,57 @@ pub struct TransferResult {
     missing: Vec<String>,
 }
 
-/// Ищет каждый трек плейлиста Яндекса в VK и складывает найденное в новый плейлист VK.
+fn progress(app: &AppHandle, done: usize, total: usize, found: usize) {
+    let _ = app.emit_to("main", "transfer-progress", TransferProgress { done, total, found });
+}
+
+/// Ищет каждый трек в VK и складывает найденное в новый плейлист VK `title`.
+async fn import_vk(app: &AppHandle, vk: &VkState, title: String, items: Vec<Wanted>) -> R<TransferResult> {
+    let total = items.len();
+    let mut ids = Vec::new();
+    let mut missing = Vec::new();
+    for (i, w) in items.iter().enumerate() {
+        let found: Option<Audio> = vk_call!(app, vk, vk.client.find_match(&w.artist, &w.title, (w.duration_ms / 1000) as u32)).unwrap_or(None);
+        match found {
+            Some(a) => ids.push(format!("{}_{}", a.owner_id, a.id)),
+            None => missing.push(format!("{} — {}", w.artist, w.title)),
+        }
+        progress(app, i + 1, total, ids.len());
+        // VK ограничивает частоту запросов (~3 в секунду).
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+    if !ids.is_empty() {
+        let created: AudioPlaylist = vk_call!(app, vk, vk.client.create_playlist(&title))?;
+        let _: () = vk_call!(app, vk, vk.client.add_to_playlist(created.id, &ids))?;
+    }
+    Ok(TransferResult { title, total, added: ids.len(), missing })
+}
+
+/// Ищет каждый трек в Яндекс Музыке и складывает найденное в новый плейлист Яндекса `title`.
+async fn import_yandex(app: &AppHandle, st: &crate::AppState, title: String, items: Vec<Wanted>) -> R<TransferResult> {
+    let total = items.len();
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    for (i, w) in items.iter().enumerate() {
+        match st.client.find_match(w).await {
+            Ok(Some(t)) => found.push(t),
+            _ => missing.push(format!("{} — {}", w.artist, w.title)),
+        }
+        progress(app, i + 1, total, found.len());
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+    if !found.is_empty() {
+        let pl = st.client.create_playlist(&title).await.map_err(|e| e.to_string())?;
+        st.client.playlist_add_tracks(&pl.kind, &found).await.map_err(|e| e.to_string())?;
+    }
+    Ok(TransferResult { title, total, added: found.len(), missing })
+}
+
+fn wanted_from_vk(list: &[Audio]) -> Vec<Wanted> {
+    list.iter().map(|a| Wanted { artist: a.artist.split(',').next().unwrap_or(&a.artist).trim().to_owned(), title: a.title.clone(), duration_ms: a.duration as u64 * 1000 }).collect()
+}
+
+/// Плейлист Яндекса → новый плейлист VK.
 #[tauri::command]
 pub async fn transfer_to_vk(
     app: AppHandle,
@@ -439,26 +490,59 @@ pub async fn transfer_to_vk(
     kind: String,
 ) -> R<TransferResult> {
     let pl = st.client.playlist(&owner, &kind).await.map_err(|e| e.to_string())?;
-    let tracks: Vec<_> = pl.tracks.into_iter().filter_map(|i| i.track).collect();
-    let total = tracks.len();
-    let mut ids = Vec::new();
-    let mut missing = Vec::new();
-    for (i, t) in tracks.iter().enumerate() {
-        let artist = t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
-        let first = t.artists.first().map(|a| a.name.as_str()).unwrap_or("");
-        let dur = t.duration_ms.unwrap_or(0) / 1000;
-        let found: Option<Audio> = vk_call!(app, vk, vk.client.find_match(first, &t.title, dur as u32)).unwrap_or(None);
-        match found {
-            Some(a) => ids.push(format!("{}_{}", a.owner_id, a.id)),
-            None => missing.push(format!("{artist} — {}", t.title)),
-        }
-        let _ = app.emit_to("main", "transfer-progress", TransferProgress { done: i + 1, total, found: ids.len() });
-        // VK ограничивает частоту запросов (~3 в секунду).
-        tokio::time::sleep(Duration::from_millis(350)).await;
+    let items = pl
+        .tracks
+        .into_iter()
+        .filter_map(|i| i.track)
+        .map(|t| Wanted { artist: t.artists.first().map(|a| a.name.clone()).unwrap_or_default(), title: t.title, duration_ms: t.duration_ms.unwrap_or(0) })
+        .collect();
+    import_vk(&app, &vk, pl.title, items).await
+}
+
+/// Плейлист VK (или «Мои аудиозаписи», если `playlist_id` не задан) → новый плейлист Яндекса.
+#[tauri::command]
+pub async fn transfer_vk_to_yandex(
+    app: AppHandle,
+    st: State<'_, crate::AppState>,
+    vk: State<'_, VkState>,
+    owner_id: i64,
+    playlist_id: Option<i64>,
+    access_key: Option<String>,
+    title: String,
+) -> R<TransferResult> {
+    let list: Vec<Audio> = match playlist_id {
+        Some(pid) => vk_call!(app, vk, vk.client.playlist_audios(owner_id, pid, access_key.as_deref()))?.items,
+        None => vk_call!(app, vk, vk.client.all_my_audios(10000))?,
+    };
+    import_yandex(&app, &st, title, wanted_from_vk(&list)).await
+}
+
+#[derive(Serialize)]
+pub struct SpotifyList {
+    title: String,
+    items: Vec<Wanted>,
+}
+
+/// Публичный плейлист или альбом Spotify по ссылке (без входа, до 100 треков).
+#[tauri::command]
+pub async fn spotify_read(vk: State<'_, VkState>, url: String) -> R<SpotifyList> {
+    let (title, items) = ym_core::import::spotify_tracks(vk.client.http(), &url).await.map_err(|e| e.to_string())?;
+    Ok(SpotifyList { title, items })
+}
+
+/// Список треков (из Spotify) → новый плейлист в Яндексе или VK.
+#[tauri::command]
+pub async fn import_tracks(
+    app: AppHandle,
+    st: State<'_, crate::AppState>,
+    vk: State<'_, VkState>,
+    target: String,
+    title: String,
+    items: Vec<Wanted>,
+) -> R<TransferResult> {
+    if target == "vk" {
+        import_vk(&app, &vk, title, items).await
+    } else {
+        import_yandex(&app, &st, title, items).await
     }
-    if !ids.is_empty() {
-        let created: AudioPlaylist = vk_call!(app, vk, vk.client.create_playlist(&pl.title))?;
-        let _: () = vk_call!(app, vk, vk.client.add_to_playlist(created.id, &ids))?;
-    }
-    Ok(TransferResult { title: pl.title, total, added: ids.len(), missing })
 }

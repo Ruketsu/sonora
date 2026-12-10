@@ -81,22 +81,33 @@ object Downloads {
             val s = _pending.value[t.id]
             if (s == DlStatus.Queued || s == DlStatus.Loading) continue
             _pending.update { it + (t.id to DlStatus.Queued) }
-            scope.launch {
+            jobs[t.id] = scope.launch {
                 limit.withPermit {
                     if (_pending.value[t.id] != DlStatus.Queued) return@withPermit // отменено
                     _pending.update { it + (t.id to DlStatus.Loading) }
                     try {
                         val d = fetch(t)
+                        if (cancelled.remove(t.id)) {
+                            // Отменили, пока качалось: файл не нужен.
+                            File(d.file).delete()
+                            d.cover?.let { File(it).delete() }
+                            return@withPermit
+                        }
                         synchronized(this@Downloads) {
                             _done.update { it + (t.id to d) }
                             save()
                         }
                         _pending.update { it - t.id }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        cancelled.remove(t.id)
+                        throw e
                     } catch (e: Exception) {
+                        if (cancelled.remove(t.id)) return@withPermit
                         _pending.update { it + (t.id to DlStatus.Error) }
                         _lastError.value = e.text()
                     }
                 }
+                jobs.remove(t.id)
             }
         }
     }
@@ -131,6 +142,21 @@ object Downloads {
             if (runCatching { Ym.client.downloadUrl(url, dest.absolutePath) }.isSuccess) cover = dest.absolutePath
         }
         return Downloaded(t, path, cover, File(path).length(), System.currentTimeMillis() / 1000, null)
+    }
+
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val cancelled = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /** Прервать скачивание треков: ждущие убираем сразу, начатые останавливаем и удаляем недокачанное. */
+    fun cancel(ids: Collection<String>) {
+        for (id in ids) {
+            val s = _pending.value[id] ?: continue
+            if (s == DlStatus.Loading) {
+                cancelled.add(id)
+                jobs.remove(id)?.cancel()
+            }
+            if (s == DlStatus.Queued || s == DlStatus.Loading) _pending.update { it - id }
+        }
     }
 
     fun cancelQueued() {

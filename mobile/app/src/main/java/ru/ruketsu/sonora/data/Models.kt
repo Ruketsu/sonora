@@ -142,8 +142,9 @@ data class Summary(
     val topTracks: List<TrackStat> = emptyList(),
 )
 
+/** Трек для поиска совпадения: импорт CSV/M3U и перенос плейлистов между сервисами. */
 @Serializable
-data class Wanted(val artist: String = "", val title: String = "")
+data class Wanted(val artist: String = "", val title: String = "", val durationMs: Long = 0)
 
 /** Строка экспорта: поля SmartItem + location (путь к файлу или ссылка). */
 @Serializable
@@ -234,6 +235,12 @@ data class Account(
 
 @Serializable
 data class Plus(val hasPlus: Boolean = false)
+
+@Serializable
+data class SpotifyList(val title: String = "", val items: List<Wanted> = emptyList())
+
+/** Итог переноса: сколько было, сколько перенесено, что не нашлось. */
+data class TransferResult(val total: Int, val added: Int, val missing: List<String>)
 
 @Serializable
 data class AccountStatus(val account: Account = Account(), val plus: Plus? = null)

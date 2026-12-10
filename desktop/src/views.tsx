@@ -14,9 +14,9 @@ import {
   playlistTracks,
   Track,
 } from "./api";
-import { Async, Card, DownloadAll, Icon, Section, TrackList, useAsync } from "./components";
+import { Async, Card, DownloadAll, FilterInput, Icon, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
-import { TransferDialog } from "./TransferDialog";
+import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
 import { useVk } from "./vk";
 import { clearWaveFilters, isMyWave, playTracks, startOwnWave, startWave, toggle, toggleWaveFilter, usePlayer } from "./player";
 
@@ -376,12 +376,7 @@ function LikedTracks() {
             <div className="toolbar">
               <PlayAll tracks={shown} />
               <DownloadAll tracks={tracks} />
-              <input
-                className="filter"
-                placeholder="Фильтр"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              />
+              <FilterInput placeholder="Фильтр" value={filter} onChange={setFilter} />
               <span className="muted">
                 {tracks.length} треков · {fmtTime(totalDuration(tracks))}
               </span>
@@ -398,6 +393,7 @@ function MyPlaylists() {
   const mine = useAsync(api.myPlaylists, []);
   const liked = useAsync(api.likedPlaylists, []);
   const nav = useNav();
+  const [spotify, setSpotify] = useState(false);
   const create = async () => {
     const title = prompt("Название плейлиста");
     if (!title) return;
@@ -413,13 +409,19 @@ function MyPlaylists() {
       <Section
         title="Мои плейлисты"
         action={
-          <button className="btn" onClick={create}>
-            <Icon name="plus" size={16} /> Создать
-          </button>
+          <>
+            <button className="btn" onClick={() => setSpotify(true)} title="Перенести публичный плейлист Spotify по ссылке">
+              Импорт из Spotify
+            </button>
+            <button className="btn" onClick={create}>
+              <Icon name="plus" size={16} /> Создать
+            </button>
+          </>
         }
       >
         <Async state={mine}>{(d) => <PlaylistGrid lists={d} />}</Async>
       </Section>
+      {spotify && <SpotifyImportDialog defaultTarget="yandex" onClose={() => setSpotify(false)} />}
       <Section title="Понравившиеся">
         <Async state={liked}>{(d) => <PlaylistGrid lists={d} />}</Async>
       </Section>
@@ -492,7 +494,7 @@ export function PlaylistView({ owner, kind, myUid }: { owner: string; kind: stri
                         Перенести в VK
                       </button>
                     )}
-                    {transfer && <TransferDialog owner={owner} kind={kind} title={pl.title} onClose={() => setTransfer(false)} />}
+                    {transfer && <TransferDialog title={pl.title} target="VK" run={() => api.transferToVk(owner, kind)} onClose={() => setTransfer(false)} />}
                     {mine ? (
                       <>
                         <button className="btn" onClick={rename}>
@@ -731,11 +733,11 @@ function StationsSection({ forYou }: { forYou: StationInfo[] }) {
     <Section
       title="Станции"
       action={
-        <input
+        <FilterInput
           className="filter station-search"
           placeholder={total ? `Поиск по ${total} станциям` : "Поиск станции"}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={setQ}
         />
       }
     >

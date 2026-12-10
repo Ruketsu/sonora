@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.filled.Clear
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -165,6 +166,7 @@ internal fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, o
         filter,
         onFilter,
         placeholder = { Text("Фильтр") },
+        trailingIcon = { if (filter.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onFilter("") }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     )

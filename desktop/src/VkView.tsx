@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { api, artistNames, errText, Track, vkPlaylistCover, vkToTrack } from "./api";
-import { Async, Card, DownloadAll, ErrorBox, Icon, Loader, Section, TrackList, useAsync } from "./components";
+import { api, artistNames, errText, Track, VkItems, VkPlaylist, vkPlaylistCover, vkToTrack } from "./api";
+import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
+import { Async, Card, DownloadAll, ErrorBox, FilterInput, Icon, Loader, Section, TrackList, useAsync } from "./components";
 import { Cat } from "./Cat";
 import { useNav } from "./nav";
 import { isVkWave, playTracks, startOwnWave, startVkWave, toggle, usePlayer } from "./player";
@@ -59,6 +60,7 @@ type Sort = "added" | "artist" | "title" | "duration";
 function Mine() {
   const vk = useVk();
   const [filter, setFilter] = useState("");
+  const [transfer, setTransfer] = useState(false);
   const [sort, setSort] = useState<Sort>("added");
   const all = vk.mine;
   const shown = useMemo(() => {
@@ -86,7 +88,7 @@ function Mine() {
         </button>
       </div>
       <div className="toolbar">
-        <input className="filter" placeholder="Фильтр по названию и исполнителю" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <FilterInput placeholder="Фильтр по названию и исполнителю" value={filter} onChange={setFilter} />
         <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
           <option value="added">Недавно добавленные</option>
           <option value="artist">По исполнителю</option>
@@ -96,8 +98,19 @@ function Mine() {
         <button className="btn" onClick={() => playTracks(shown, 0)} disabled={!shown.length}>
           <Icon name="play" size={18} /> Играть
         </button>
+        <button className="btn" onClick={() => setTransfer(true)} disabled={!shown.length} title="Перенести все аудиозаписи в новый плейлист Яндекс Музыки">
+          Перенести в Яндекс
+        </button>
         <DownloadAll tracks={shown} />
       </div>
+      {transfer && (
+        <TransferDialog
+          title="Мои аудиозаписи VK"
+          target="Яндекс"
+          run={() => api.transferVkToYandex(0, null, null, "Мои аудиозаписи VK")}
+          onClose={() => setTransfer(false)}
+        />
+      )}
       <TrackList tracks={shown} showAlbum={false} />
     </>
   );
@@ -130,6 +143,21 @@ function Search() {
 function Playlists() {
   const nav = useNav();
   const res = useAsync(() => api.vkPlaylists(), []);
+  const [spotify, setSpotify] = useState(false);
+  return (
+    <>
+      <div className="toolbar">
+        <button className="btn" onClick={() => setSpotify(true)} title="Перенести публичный плейлист Spotify по ссылке">
+          Импорт из Spotify
+        </button>
+      </div>
+      {spotify && <SpotifyImportDialog defaultTarget="vk" onClose={() => setSpotify(false)} />}
+      <PlaylistsGrid res={res} onOpen={(p) => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title })} />
+    </>
+  );
+}
+
+function PlaylistsGrid({ res, onOpen }: { res: ReturnType<typeof useAsync<VkItems<VkPlaylist>>>; onOpen: (p: VkPlaylist) => void }) {
   return (
     <Async state={res}>
       {(r) =>
@@ -141,7 +169,7 @@ function Playlists() {
                 image={vkPlaylistCover(p)}
                 title={p.title}
                 subtitle={`${p.count} треков`}
-                onClick={() => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title })}
+                onClick={() => onOpen(p)}
               />
             ))}
           </div>
@@ -205,6 +233,7 @@ function Catalog() {
 
 export function VkPlaylistView({ ownerId, id, accessKey, title }: { ownerId: number; id: number; accessKey?: string | null; title: string }) {
   const res = useAsync(() => api.vkPlaylist(ownerId, id, accessKey).then((r) => r.items.map(vkToTrack)), [ownerId, id]);
+  const [transfer, setTransfer] = useState(false);
   return (
     <div className="page">
       <h1 className="page-title">{title}</h1>
@@ -218,8 +247,14 @@ export function VkPlaylistView({ ownerId, id, accessKey, title }: { ownerId: num
               <button className="btn" onClick={() => startOwnWave(`Волна: ${title}`, tracks)} disabled={!tracks.length}>
                 <Icon name="wave" size={18} /> Своя волна
               </button>
+              <button className="btn" onClick={() => setTransfer(true)} disabled={!tracks.length} title="Найти треки в Яндекс Музыке и сохранить в новый плейлист">
+                Перенести в Яндекс
+              </button>
               <DownloadAll tracks={tracks} />
             </div>
+            {transfer && (
+              <TransferDialog title={title} target="Яндекс" run={() => api.transferVkToYandex(ownerId, id, accessKey, title)} onClose={() => setTransfer(false)} />
+            )}
             <TrackList tracks={tracks} showAlbum={false} />
           </>
         )}

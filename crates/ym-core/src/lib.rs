@@ -2,6 +2,7 @@
 //! прямые ссылки на аудио и тексты песен. Без UI — используется и на ПК, и на телефоне.
 
 mod client;
+pub mod import;
 mod error;
 mod models;
 

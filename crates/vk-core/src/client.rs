@@ -436,7 +436,22 @@ impl VkClient {
     /// Добавить в «Мои аудио» (аналог лайка).
     /// Поиск трека из другого сервиса: лучшее совпадение по названию, артисту и длительности.
     pub async fn find_match(&self, artist: &str, title: &str, duration_s: u32) -> Result<Option<Audio>> {
-        let q = format!("{artist} {title}");
+        // Без приписок вроде « - Remastered» и «(feat. …)»: они сбивают поиск.
+        let clean: String = {
+            let t = title.split(" - ").next().unwrap_or(title);
+            let mut out = String::new();
+            let mut depth = 0i32;
+            for c in t.chars() {
+                match c {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth = (depth - 1).max(0),
+                    _ if depth > 0 => {}
+                    _ => out.push(c),
+                }
+            }
+            out.trim().to_owned()
+        };
+        let q = format!("{artist} {}", if clean.is_empty() { title } else { &clean });
         let found = self.search(&q, 15, 0).await?;
         Ok(crate::transfer::best(&found.items, artist, title, duration_s).cloned())
     }

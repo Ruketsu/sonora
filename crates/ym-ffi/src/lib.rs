@@ -230,6 +230,26 @@ impl YmClient {
     pub async fn delete_playlist(&self, kind: String) -> Result<(), YmError> {
         Ok(self.inner.delete_playlist(&kind).await?)
     }
+    /// Лучшее совпадение трека из другого сервиса (`wanted_json` — {"artist","title","durationMs"}); JSON трека или None.
+    pub async fn find_match(&self, wanted_json: String) -> Result<Option<String>, YmError> {
+        let w: ym_core::import::Wanted = serde_json::from_str(&wanted_json).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        let t = self.inner.find_match(&w).await?;
+        Ok(t.map(|t| serde_json::to_string(&t).unwrap_or_default()))
+    }
+
+    /// Добавляет треки (JSON-массив) в конец своего плейлиста одним изменением.
+    pub async fn playlist_add_tracks(&self, kind: String, tracks_json: String) -> Result<(), YmError> {
+        let list: Vec<ym_core::Track> = serde_json::from_str(&tracks_json).map_err(|e| YmError::Other { msg: e.to_string() })?;
+        Ok(self.inner.playlist_add_tracks(&kind, &list).await?)
+    }
+
+    /// Публичный плейлист или альбом Spotify по ссылке: JSON {"title","items":[Wanted]}.
+    pub async fn spotify_read(&self, url: String) -> R {
+        let http = reqwest::Client::new();
+        let (title, items) = ym_core::import::spotify_tracks(&http, &url).await?;
+        Ok(serde_json::json!({ "title": title, "items": items }).to_string())
+    }
+
     /// `track_json` — трек в том же JSON-формате, что отдают остальные методы.
     pub async fn playlist_add_track(&self, kind: String, track_json: String) -> R {
         let track: ym_core::Track =

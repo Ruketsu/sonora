@@ -80,7 +80,7 @@ impl Client {
         self.session.read().unwrap().token.clone()
     }
 
-    fn uid(&self) -> Result<String> {
+    pub(crate) fn uid(&self) -> Result<String> {
         let s = self.session.read().unwrap();
         if s.token.is_none() {
             return Err(Error::NoToken);
@@ -123,11 +123,11 @@ impl Client {
         serde_json::from_value(result).map_err(|e| Error::Parse(e.to_string()))
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str, q: &[(&str, String)]) -> Result<T> {
+    pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str, q: &[(&str, String)]) -> Result<T> {
         self.send(self.http.get(format!("{BASE}{path}")).query(q)).await
     }
 
-    async fn post_form<T: DeserializeOwned>(&self, path: &str, form: &[(&str, String)]) -> Result<T> {
+    pub(crate) async fn post_form<T: DeserializeOwned>(&self, path: &str, form: &[(&str, String)]) -> Result<T> {
         self.send(self.http.post(format!("{BASE}{path}")).form(form)).await
     }
 

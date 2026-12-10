@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, artistNames, errText, fmtSize, fmtTime, LocalTrack, localToTrack, Track } from "./api";
-import { Icon, Loader, TrackList } from "./components";
+import { FilterInput, Icon, Loader, TrackList } from "./components";
 import { cancelQueued, removeAllDownloads, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
@@ -135,7 +135,7 @@ export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
         >
           <Icon name="shuffle" size={18} /> Вперемешку
         </button>
-        <input className="filter" placeholder="Фильтр" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <FilterInput placeholder="Фильтр" value={filter} onChange={setFilter} />
         <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} title="Сортировка">
           <option value="added">Сначала новые</option>
           <option value="artist">По исполнителю</option>

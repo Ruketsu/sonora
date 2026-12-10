@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { api, errText } from "./api";
+import { FilterInput } from "./components";
+import { useNav } from "./nav";
+import { useVk, vkLogout } from "./vk";
+import { setDiscordOn, useDiscordOn } from "./discord";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
@@ -19,12 +23,56 @@ type UpdState =
   | { kind: "installing" }
   | { kind: "error"; text: string };
 
-export function SettingsView() {
+/** Разделы страницы: id, название и слова для поиска по настройкам. */
+const SECTIONS: { id: string; title: string; words: string }[] = [
+  { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
+  { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка код секретный" },
+  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты" },
+  { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
+  { id: "downloads", title: "Загрузки", words: "загрузки скачивание автоскачивание лайки" },
+  { id: "about", title: "О приложении", words: "версия обновление о приложении" },
+];
+
+export interface YandexAccountInfo {
+  name: string | null;
+  plus: boolean;
+  checking: boolean;
+  onLogout: () => void;
+}
+
+export function SettingsView({ yandex }: { yandex: YandexAccountInfo }) {
   const cat = useCatPrefs();
   const ui = useUiPrefs();
+  const audio = useAudioPrefs();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState("look");
+  const refs = useRef<Record<string, HTMLElement | null>>({});
+  const lastFade = useRef(6);
+  const q = query.trim().toLowerCase();
+  const shown = SECTIONS.filter((x) => !q || x.title.toLowerCase().includes(q) || x.words.includes(q));
+  const visible = (id: string) => shown.some((x) => x.id === id);
   const [version, setVersion] = useState("");
   const [auto, setAuto] = useState(false);
   const [upd, setUpd] = useState<UpdState>({ kind: "idle" });
+
+  // Подсветка чипа раздела, который сейчас на экране.
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (es) => {
+        const top = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (top) setActive(top.target.id.replace("set-", ""));
+      },
+      { rootMargin: "-120px 0px -55% 0px" },
+    );
+    Object.values(refs.current).forEach((el) => el && io.observe(el));
+    return () => io.disconnect();
+  }, [q]);
+
+  const jump = (id: string) => {
+    setActive(id);
+    refs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const sec = (id: string) => ({ id: `set-${id}`, ref: (el: HTMLElement | null) => void (refs.current[id] = el) });
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
@@ -79,9 +127,53 @@ export function SettingsView() {
 
   return (
     <div className="page settings">
-      <h1 className="page-title">Настройки</h1>
+      <div className="set-head">
+        <h1 className="page-title">Настройки</h1>
+        <FilterInput className="filter set-find" placeholder="Найти настройку" value={query} onChange={setQuery} />
+      </div>
 
-      <section className="set-card">
+      {!q && (
+        <div className="quick">
+          <QuickTile
+            icon="❄"
+            title="Анимация"
+            sub={themeDef(ui.theme).fx ? (ui.snow !== false ? "Вкл" : "Выкл") : "Нет в этой теме"}
+            on={!!themeDef(ui.theme).fx && ui.snow !== false}
+            disabled={!themeDef(ui.theme).fx}
+            onClick={() => setUiPrefs({ snow: ui.snow === false })}
+          />
+          <QuickTile
+            icon="🎚"
+            title="Эквалайзер"
+            sub={audio.eqOn ? audio.preset : "Выкл"}
+            on={audio.eqOn}
+            onClick={() => setAudioPrefs({ eqOn: !audio.eqOn })}
+          />
+          <QuickTile
+            icon="〰"
+            title="Переход"
+            sub={audio.crossfade ? `${audio.crossfade} с` : "Выкл"}
+            on={audio.crossfade > 0}
+            onClick={() => {
+              if (audio.crossfade) lastFade.current = audio.crossfade;
+              setAudioPrefs({ crossfade: audio.crossfade ? 0 : lastFade.current || 6 });
+            }}
+          />
+          <QuickTile icon="⬇" title="Автоскачивание" sub={auto ? "Новые лайки" : "Выкл"} on={auto} onClick={() => void toggleAuto()} />
+        </div>
+      )}
+
+      <nav className="set-chips">
+        {shown.map((x) => (
+          <button key={x.id} className={"chip" + (active === x.id ? " on" : "")} onClick={() => jump(x.id)}>
+            {x.title}
+          </button>
+        ))}
+        {!shown.length && <span className="muted">Ничего не нашлось</span>}
+      </nav>
+
+      {visible("look") && (
+      <section className="set-card" {...sec("look")}>
         <h2>Оформление</h2>
         <h3>Тема</h3>
         <div className="theme-grid">
@@ -134,8 +226,10 @@ export function SettingsView() {
           ))}
         </div>
       </section>
+      )}
 
-      <section className="set-card">
+      {visible("pet") && (
+      <section className="set-card" {...sec("pet")}>
         <h2>Питомец</h2>
         <div className="cat-preview">
           <Cat size={140} pick />
@@ -180,21 +274,27 @@ export function SettingsView() {
           </div>
         ))}
         <SecretCode />
-        <p className="muted small">Питомец живёт внизу меню и встречает там, где сервис ещё не подключён.</p>
+        <p className="muted small">Питомец живёт в шапке и встречает там, где сервис ещё не подключён.</p>
       </section>
+      )}
 
-      <SoundCard />
+      {visible("sound") && <SoundCard sec={sec("sound")} />}
 
-      <section className="set-card">
+      {visible("accounts") && <AccountsCard sec={sec("accounts")} yandex={yandex} />}
+
+      {visible("downloads") && (
+      <section className="set-card" {...sec("downloads")}>
         <h2>Загрузки</h2>
         <label className={"switch" + (auto ? " on" : "")}>
           <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых лайков
         </label>
         <p className="muted small">Скачиваются только лайки, появившиеся после включения, — в том числе поставленные на телефоне.</p>
       </section>
+      )}
 
-      <section className="set-card">
-        <h2>Обновления</h2>
+      {visible("about") && (
+      <section className="set-card" {...sec("about")}>
+        <h2>О приложении</h2>
         <p>
           Версия <b>{version || "…"}</b>
         </p>
@@ -239,7 +339,14 @@ export function SettingsView() {
           </div>
         )}
         {upd.kind === "found" && upd.update.body && <pre className="changelog">{upd.update.body}</pre>}
+        <p className="muted small">
+          Sonora — открытый проект:{" "}
+          <a href="https://github.com/Ruketsu/sonora" target="_blank" rel="noreferrer">
+            github.com/Ruketsu/sonora
+          </a>
+        </p>
       </section>
+      )}
     </div>
   );
 }
@@ -273,12 +380,87 @@ function SecretCode() {
   );
 }
 
+type SecProps = { id: string; ref: (el: HTMLElement | null) => void };
+
+/** Крупная плитка быстрого переключателя. */
+function QuickTile({ icon, title, sub, on, disabled, onClick }: { icon: string; title: string; sub: string; on: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button className={"quick-tile" + (on ? " on" : "")} disabled={disabled} onClick={onClick}>
+      <span className="quick-ico">{icon}</span>
+      <b>{title}</b>
+      <small>{sub}</small>
+    </button>
+  );
+}
+
+/** Аккаунты: Яндекс и VK — вход и выход в одном месте. */
+function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInfo }) {
+  const nav = useNav();
+  const vk = useVk();
+  const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
+  const discord = useDiscordOn();
+  const row = (badge: ReactNode, title: ReactNode, sub: ReactNode, action: ReactNode) => (
+    <div className="acc-line">
+      {badge}
+      <div className="grow">
+        <b>{title}</b>
+        <small className="muted">{sub}</small>
+      </div>
+      {action}
+    </div>
+  );
+  return (
+    <section className="set-card" {...sec}>
+      <h2>Аккаунты</h2>
+      {row(
+        <span className="acc-badge ya">Я</span>,
+        yandex.name ?? "Яндекс Музыка",
+        yandex.checking ? "Проверяю вход…" : yandex.name ? (yandex.plus ? "Плюс активен" : "Без Плюса — 30 секунд трека") : "Не подключено",
+        yandex.name ? (
+          <button className="btn" onClick={yandex.onLogout}>
+            Выйти
+          </button>
+        ) : (
+          <button className="btn primary" onClick={() => nav.go({ name: "home" })} disabled={yandex.checking}>
+            Войти
+          </button>
+        ),
+      )}
+      {row(
+        <span className="acc-badge vk">VK</span>,
+        vkName ?? "VK Музыка",
+        vk.user === undefined ? "Проверяю вход…" : vkName ? "Подключено" : "Не подключено",
+        vkName ? (
+          <button className="btn" onClick={vkLogout}>
+            Выйти
+          </button>
+        ) : (
+          <button className="btn primary" onClick={() => nav.go({ name: "vk", tab: "mine" })}>
+            Войти
+          </button>
+        ),
+      )}
+      {row(
+        <span className="acc-badge ds">D</span>,
+        "Статус в Discord",
+        "«Слушает: трек — исполнитель» в профиле, пока на компьютере открыт Discord",
+        <label className={"switch" + (discord ? " on" : "")}>
+          <input type="checkbox" checked={discord} onChange={() => setDiscordOn(!discord)} />
+        </label>,
+      )}
+      <p className="muted small">
+        🔒 Пароли Sonora не видит: вход идёт на страницах Яндекса и VK, на этом компьютере хранится только токен доступа.
+      </p>
+    </section>
+  );
+}
+
 /** Плавный переход и эквалайзер. */
-function SoundCard() {
+function SoundCard({ sec }: { sec: SecProps }) {
   const a = useAudioPrefs();
   const fmt = (hz: number) => (hz >= 1000 ? `${hz / 1000}к` : String(hz));
   return (
-    <section className="set-card">
+    <section className="set-card" {...sec}>
       <h2>Звук</h2>
       <h3>Плавный переход между треками</h3>
       <div className="toolbar">

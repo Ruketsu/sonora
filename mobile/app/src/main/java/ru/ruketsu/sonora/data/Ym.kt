@@ -99,6 +99,27 @@ object Ym {
     suspend fun myPlaylists(): List<Playlist> = call { myPlaylists() }
     suspend fun playlist(owner: String, kind: String): Playlist = call { playlist(owner, kind) }
     suspend fun createPlaylist(title: String): Playlist = call { createPlaylist(title) }
+
+    /** Публичный плейлист или альбом Spotify по ссылке (без входа, до 100 треков). */
+    suspend fun spotifyRead(url: String): SpotifyList = call { spotifyRead(url) }
+
+    /** Ищет каждый трек в Яндекс Музыке и складывает найденное в новый плейлист `title`. */
+    suspend fun importTo(title: String, items: List<Wanted>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
+        val found = mutableListOf<Track>()
+        val missing = mutableListOf<String>()
+        items.forEachIndexed { i, w ->
+            val t = runCatching { withContext(Dispatchers.IO) { client.findMatch(json.encodeToString(w)) } }.getOrNull()
+                ?.let { runCatching { json.decodeFromString<Track>(it) }.getOrNull() }
+            if (t != null) found += t else missing += "${w.artist} — ${w.title}"
+            progress(i + 1, items.size, found.size)
+            kotlinx.coroutines.delay(120)
+        }
+        if (found.isNotEmpty()) {
+            val pl = createPlaylist(title)
+            withContext(Dispatchers.IO) { client.playlistAddTracks(pl.kind, json.encodeToString(found)) }
+        }
+        return TransferResult(items.size, found.size, missing)
+    }
     suspend fun renamePlaylist(kind: String, title: String): Playlist = call { renamePlaylist(kind, title) }
     suspend fun deletePlaylist(kind: String) = withContext(Dispatchers.IO) { client.deletePlaylist(kind) }
     suspend fun playlistAddTrack(kind: String, track: Track): Playlist =

@@ -63,6 +63,8 @@ export function coverOf(t: Track, size = 200): string | undefined {
 const PARALLEL = 3;
 const queue: Track[] = [];
 let running = 0;
+/** Отменённые во время скачивания: файл удалим, как только загрузка закончится. */
+const cancelled = new Set<string>();
 
 function setPending(id: string, s: DlStatus | null) {
   const p = new Map(state.pending);
@@ -79,12 +81,17 @@ function pump() {
     api
       .downloadTrack(t)
       .then((d) => {
+        if (cancelled.delete(t.id)) {
+          void api.deleteDownload(t.id).catch(() => {});
+          return;
+        }
         const done = new Map(state.done);
         done.set(t.id, d);
         set({ done });
         setPending(t.id, null);
       })
       .catch((e) => {
+        if (cancelled.delete(t.id)) return;
         setPending(t.id, "error");
         set({ lastError: errText(e) });
       })
@@ -105,6 +112,19 @@ export function download(tracks: Track[]) {
     setPending(t.id, "queued");
   }
   pump();
+}
+
+/** Прервать скачивание треков: из очереди убираем сразу, начатые — отбрасываем по окончании. */
+export function cancelDownloads(ids: string[]) {
+  const set_ = new Set(ids);
+  for (let i = queue.length - 1; i >= 0; i--) if (set_.has(queue[i].id)) queue.splice(i, 1);
+  const p = new Map(state.pending);
+  for (const id of ids) {
+    const s = p.get(id);
+    if (s === "loading") cancelled.add(id);
+    if (s === "queued" || s === "loading") p.delete(id);
+  }
+  set({ pending: p });
 }
 
 export function cancelQueued() {

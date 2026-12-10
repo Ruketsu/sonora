@@ -282,7 +282,10 @@ fun TrackRow(
                     t.isLocal -> Icon(Icons.Default.Folder, "Свой файл", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     done.containsKey(t.id) -> Icon(Icons.Default.CheckCircle, "Скачан", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     pending[t.id] == DlStatus.Loading || pending[t.id] == DlStatus.Queued ->
-                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Accent2)
+                        // Нажатие на кружок прерывает скачивание этого трека.
+                        Box(Modifier.size(22.dp).clickable { Downloads.cancel(listOf(t.id)) }, contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Accent2)
+                        }
                     pending[t.id] == DlStatus.Error -> Icon(Icons.Default.ErrorOutline, "Ошибка загрузки", tint = Danger, modifier = Modifier.size(14.dp))
                 }
                 if (t.contentWarning == "explicit") Text("E ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -321,8 +324,11 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
         DropdownMenuItem({ Text("Добавить в очередь") }, { PlayerHub.addToQueue(t); onDismiss() })
         // Для своих файлов действия сервиса не имеют смысла.
         if (!t.isLocal) {
+            val dlState = Downloads.pending.value[t.id]
             if (done.containsKey(t.id)) {
                 DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
+            } else if (dlState == DlStatus.Queued || dlState == DlStatus.Loading) {
+                DropdownMenuItem({ Text("Отменить скачивание") }, { Downloads.cancel(listOf(t.id)); onDismiss() })
             } else {
                 DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
             }
@@ -395,15 +401,23 @@ fun DownloadAllButton(tracks: List<Track>) {
     val got = playable.count { done.containsKey(it.id) }
     val active = playable.count { pending[it.id] == DlStatus.Queued || pending[it.id] == DlStatus.Loading }
     val all = playable.isNotEmpty() && got == playable.size
-    OutlinedButton(onClick = { Downloads.download(playable) }, enabled = playable.isNotEmpty() && !all && active == 0) {
+    if (active > 0) {
+        // Идёт скачивание — кнопка прерывает его.
+        OutlinedButton(onClick = { Downloads.cancel(playable.map { it.id }) }) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("$got из ${playable.size} · Отменить")
+        }
+        return
+    }
+    OutlinedButton(onClick = { Downloads.download(playable) }, enabled = playable.isNotEmpty() && !all) {
         Icon(if (all) Icons.Default.CheckCircle else Icons.Default.Download, null, Modifier.size(18.dp), tint = if (all) Accent2 else MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(6.dp))
         Text(
             when {
-                all -> "Скачано"
-                active > 0 -> "$got/${playable.size}"
-                got > 0 -> "Скачать ($got/${playable.size})"
-                else -> "Скачать"
+                all -> "Все треки скачаны"
+                got > 0 -> "Скачать все треки ($got/${playable.size})"
+                else -> "Скачать все треки"
             },
         )
     }

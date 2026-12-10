@@ -33,6 +33,7 @@ pub fn score(a: &Audio, artist: &str, title: &str, duration_s: u32) -> Option<i3
     if !artist_ok {
         return None;
     }
+    let exact = vt == tt && va == ta;
     let mut s = 100;
     if vt == tt {
         s += 30;
@@ -43,9 +44,14 @@ pub fn score(a: &Audio, artist: &str, title: &str, duration_s: u32) -> Option<i3
     if duration_s > 0 && a.duration > 0 {
         let d = (duration_s as i32 - a.duration as i32).abs();
         if d > 15 {
-            return None;
+            // Другая версия того же трека — только при точном совпадении артиста и названия.
+            if !exact {
+                return None;
+            }
+            s -= 60;
+        } else {
+            s -= d * 3;
         }
-        s -= d * 3;
     }
     Some(s)
 }
@@ -79,7 +85,8 @@ mod tests {
     #[test]
     fn rejects_wrong_track_or_length() {
         assert!(score(&audio("A", "Other song", 200), "A", "Song", 200).is_none());
-        assert!(score(&audio("A", "Song", 300), "A", "Song", 200).is_none());
+        assert!(score(&audio("A feat. B", "Song (Live)", 300), "A", "Song", 200).is_some());
+        assert!(score(&audio("Ab", "Song", 300), "A", "Song", 200).is_none());
         assert!(score(&audio("B", "Song", 200), "A", "Song", 200).is_none());
     }
 
