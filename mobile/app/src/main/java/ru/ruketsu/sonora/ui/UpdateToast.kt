@@ -56,7 +56,7 @@ fun UpdateToast(modifier: Modifier = Modifier) {
         delay(20_000) // не мешаем запуску
         while (true) {
             val last = prefs.getLong("update_checked_at", 0)
-            if (System.currentTimeMillis() - last >= EVERY_MS) {
+            if (prefs.getBoolean("update_auto", true) && System.currentTimeMillis() - last >= EVERY_MS) {
                 val u = runCatching { Updater.check(BuildConfig.VERSION_NAME) }.getOrNull()
                 prefs.edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
                 if (u != null && prefs.getString("update_dismissed", null) != u.version) {

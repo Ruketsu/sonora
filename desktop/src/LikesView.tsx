@@ -7,6 +7,7 @@ import {
   errText,
   fmtTime,
   isVk,
+  localToTrack,
   Rules,
   SortBy,
   Summary,
@@ -16,7 +17,7 @@ import {
 } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { Async, DownloadAll, FilterInput, Icon, Loader, TrackList, useAsync } from "./components";
-import { getDownloaded, useDownloads } from "./downloads";
+import { download, getDownloaded, getDownloadedList, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 import { useVk } from "./vk";
@@ -44,12 +45,8 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
   const vk = useVk();
   const vkReady = !!vk.user;
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
-  // «Треки» — чистый список, «Обзор» — волна, сводка, подборки. Запоминаем последнюю.
-  const [view, setViewState] = useState<"tracks" | "overview">(() => (localStorage.getItem("likes_view") === "overview" ? "overview" : "tracks"));
-  const setView = (v: "tracks" | "overview") => {
-    setViewState(v);
-    localStorage.setItem("likes_view", v);
-  };
+  // Разделы бывшего «Обзора» открываются из меню ⋮ поверх списка.
+  const [sub, setSub] = useState<null | "wave" | "forgotten" | "never" | "smart">(null);
   const [source, setSource] = useState<Source>("all");
 
   // Яндекс + VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
@@ -67,14 +64,6 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
     <div className="page">
       <div className="likes-head">
         <h1 className="page-title">Мне нравится</h1>
-        <div className="seg">
-          <button className={view === "tracks" ? "on" : ""} onClick={() => setView("tracks")}>
-            Треки
-          </button>
-          <button className={view === "overview" ? "on" : ""} onClick={() => setView("overview")}>
-            Обзор
-          </button>
-        </div>
         <select className="select" value={source} onChange={(e) => setSource(e.target.value as Source)} title="Сервис">
           <option value="all">Все сервисы · {merged.ya.length + merged.vkOnly.length}</option>
           {yandexReady && <option value="yandex">Яндекс Музыка · {merged.ya.length}</option>}
@@ -102,57 +91,20 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
         <Async state={likes}>{() => null}</Async>
       ) : loading && !all.length ? (
         <Loader />
-      ) : view === "tracks" ? (
-        <AllLikes all={all} reload={likes.reload} />
+      ) : sub ? (
+        <>
+          <button className="link back-link" onClick={() => setSub(null)}>
+            ← Мне нравится
+          </button>
+          {sub === "wave" ? <WaveHero all={all} /> : sub === "smart" ? <SmartPlaylists all={all} /> : <PresetList all={all} preset={sub} />}
+        </>
       ) : (
-        <Overview all={all} glued={source === "all" ? merged.glued : 0} />
+        <>
+          {source === "all" && merged.glued > 0 && <p className="muted small">Одинаковые треки из Яндекса и VK склеены: {merged.glued}</p>}
+          <AllLikes all={all} reload={likes.reload} onOpen={setSub} />
+        </>
       )}
     </div>
-  );
-}
-
-/** «Обзор»: волна со шкалой, сводка с переходами, умные плейлисты. */
-function Overview({ all, glued }: { all: Track[]; glued: number }) {
-  const [open, setOpen] = useState<null | "forgotten" | "never" | "stats">(null);
-  const counts = useAsync(async () => {
-    const presets = await api.smartPresets();
-    const items = itemsOf(all);
-    const [f, n, sum] = await Promise.all([api.smartApply(items, presets[0]), api.smartApply(items, presets[1]), api.listenStats(items)]);
-    return { forgotten: f.length, never: n.length, hours: sum.totalMs / 3_600_000, week: sum.playsWeek };
-  }, [all]);
-  if (open) {
-    return (
-      <>
-        <button className="link back-link" onClick={() => setOpen(null)}>
-          ← Обзор
-        </button>
-        {open === "stats" ? <Stats all={all} /> : <PresetList all={all} preset={open} />}
-      </>
-    );
-  }
-  const c = counts.data;
-  const hours = c ? (c.hours >= 10 ? Math.round(c.hours).toString() : c.hours.toFixed(1)) : "…";
-  return (
-    <>
-      <WaveHero all={all} />
-      <div className="ov-cards">
-        <button className="ov-card" onClick={() => setOpen("forgotten")}>
-          <b>{c?.forgotten ?? "…"}</b>
-          <span>давно не слушал →</span>
-        </button>
-        <button className="ov-card" onClick={() => setOpen("never")}>
-          <b>{c?.never ?? "…"}</b>
-          <span>ещё не слушал →</span>
-        </button>
-        <button className="ov-card" onClick={() => setOpen("stats")}>
-          <b>{hours} ч</b>
-          <span>музыки · статистика →</span>
-        </button>
-      </div>
-      {glued > 0 && <p className="muted small">Одинаковые треки из Яндекса и VK склеены: {glued}</p>}
-      <h2 className="ov-h">Умные плейлисты</h2>
-      <SmartPlaylists all={all} />
-    </>
   );
 }
 
@@ -200,7 +152,8 @@ function WaveHero({ all }: { all: Track[] }) {
 
 // ---------- все лайки: фильтр, сортировка, экспорт/импорт, автоскачивание ----------
 
-function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
+function AllLikes({ all, reload, onOpen }: { all: Track[]; reload: () => void; onOpen: (s: "wave" | "forgotten" | "never" | "smart") => void }) {
+  const p = usePlayer();
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<Sort>("added");
   const [auto, setAuto] = useState(false);
@@ -280,8 +233,16 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
         <button className="btn primary" disabled={!shown.length} onClick={() => playTracks(shown, 0)}>
           <Icon name="play" size={18} /> Слушать
         </button>
-        <button className="btn" disabled={!shown.length} onClick={() => playTracks([...shown].sort(() => Math.random() - 0.5), 0)} title="Вперемешку">
+        <button className="round-act" disabled={!shown.length} onClick={() => playTracks([...shown].sort(() => Math.random() - 0.5), 0)} title="Вперемешку">
           <Icon name="shuffle" size={18} />
+        </button>
+        <button
+          className={"round-act" + (p.own?.title === "Волна по лайкам" ? " ok" : "")}
+          disabled={!all.length}
+          onClick={async () => startOwnWave("Волна по лайкам", all, Number(await api.getSetting(NOVELTY_KEY).catch(() => null)) || 0)}
+          title="Волна по лайкам"
+        >
+          <Icon name="wave" size={18} />
         </button>
         <span className="muted small">
           {shown.length} · {fmtTime(totalMs / 1000)}
@@ -300,7 +261,11 @@ function AllLikes({ all, reload }: { all: Track[]; reload: () => void }) {
           </button>
           {more && (
             <div className="more-pop" onMouseLeave={() => setMore(false)}>
-              <DownloadAll tracks={all} />
+              <button onClick={() => { setMore(false); onOpen("wave"); }}>Волна: доля нового…</button>
+              <button onClick={() => { setMore(false); onOpen("forgotten"); }}>Давно не слушал</button>
+              <button onClick={() => { setMore(false); onOpen("never"); }}>Ещё не слушал</button>
+              <button onClick={() => { setMore(false); onOpen("smart"); }}>Умные плейлисты</button>
+              <button onClick={() => { setMore(false); download(all.filter((t) => t.available !== false)); setMsg(`Скачиваю ${all.length} треков`); }}>Скачать все лайки</button>
               <label className={"switch" + (auto ? " on" : "")} title="Новые лайки сразу скачиваются для офлайна">
                 <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых
               </label>
@@ -642,6 +607,25 @@ function RulesEditor({ initial, onSave, onClose }: { initial: Rules; onSave: (r:
 }
 
 // ---------- статистика ----------
+
+/** Статистика прослушиваний — отдельная страница из Медиатеки (лайки, скачанное и свои файлы). */
+export function StatsPage({ yandexReady }: { yandexReady: boolean }) {
+  const vk = useVk();
+  const dl = useDownloads();
+  const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
+  const files = useAsync(() => api.localScan().then((l) => l.map(localToTrack)), []);
+  const all = useMemo(() => {
+    const seen = new Set<string>();
+    return [...(likes.data ?? []), ...(vk.mine ?? []), ...getDownloadedList(), ...(files.data ?? [])].filter((t) => !seen.has(t.id) && !!seen.add(t.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [likes.data, vk.mine, dl.done, files.data]);
+  return (
+    <div className="page">
+      <h1 className="page-title">Статистика</h1>
+      {yandexReady && !likes.data ? <Loader /> : <Stats all={all} />}
+    </div>
+  );
+}
 
 function Stats({ all }: { all: Track[] }) {
   const s = useAsync<Summary>(() => api.listenStats(itemsOf(all)), [all]);

@@ -80,6 +80,8 @@ import ru.ruketsu.sonora.ui.Bg3
 import ru.ruketsu.sonora.ui.CardRow
 import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.DownloadAllButton
+import ru.ruketsu.sonora.ui.ListActions
+import ru.ruketsu.sonora.ui.ActionIcon
 import ru.ruketsu.sonora.ui.Empty
 import ru.ruketsu.sonora.ui.ErrorBox
 import ru.ruketsu.sonora.ui.LoadBox
@@ -502,12 +504,9 @@ private fun VkMine() {
         item {
             VkWaveCard()
             OwnWaveCard("Своя волна VK", "По вашим ${all?.size ?: "…"} аудиозаписям", all.orEmpty())
-            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
-                Spacer(Modifier.weight(1f))
-                DownloadAllButton(shown)
+            Box(Modifier.padding(16.dp, 4.dp, 16.dp, 4.dp)) {
+                ListActions(shown, more = if (all.orEmpty().isNotEmpty()) listOf("Перенести в Яндекс" to { transfer = true }) else emptyList())
             }
-            TextButton(onClick = { transfer = true }, enabled = all.orEmpty().isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) { Text("Перенести в Яндекс") }
             if (transfer) {
                 val items = Vk.wanted(all.orEmpty())
                 TransferDialog("Мои аудиозаписи VK", "Яндекс", { p -> Ym.importTo("Мои аудиозаписи VK", items, p) }) { transfer = false }
@@ -625,12 +624,9 @@ fun VkPlaylistScreen(owner: Long, id: Long, key: String?, title: String) {
                 LoadBox(res) { list ->
                     Column {
                         OwnWaveCard("Волна: $title", "Своя волна по этому плейлисту", list)
-                        Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = { PlayerHub.playTracks(list) }, enabled = list.isNotEmpty()) { Text("Слушать") }
-                            Spacer(Modifier.weight(1f))
-                            DownloadAllButton(list)
+                        Box(Modifier.padding(16.dp, 4.dp)) {
+                            ListActions(list, more = if (list.isNotEmpty()) listOf("Перенести в Яндекс" to { transfer = true }) else emptyList())
                         }
-                        TextButton(onClick = { transfer = true }, enabled = list.isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) { Text("Перенести в Яндекс") }
                         if (transfer) {
                             val items = Vk.wanted(list)
                             TransferDialog(title, "Яндекс", { p -> Ym.importTo(title, items, p) }) { transfer = false }

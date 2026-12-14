@@ -82,6 +82,8 @@ import ru.ruketsu.sonora.ui.Bg3
 import ru.ruketsu.sonora.ui.CardRow
 import ru.ruketsu.sonora.ui.CoverImage
 import ru.ruketsu.sonora.ui.DownloadAllButton
+import ru.ruketsu.sonora.ui.ListActions
+import ru.ruketsu.sonora.ui.ActionIcon
 import ru.ruketsu.sonora.ui.Empty
 import ru.ruketsu.sonora.ui.LoadBox
 import ru.ruketsu.sonora.ui.LocalNav
@@ -300,11 +302,7 @@ internal fun LikedTracks() {
             item { OwnWaveCard("Волна по лайкам Яндекса", "Только ваши лайки в Яндекс Музыке", tracks) }
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlayButtons(shown)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DownloadAllButton(tracks)
-                        Text("  ${tracks.size} треков", color = Muted)
-                    }
+                    ListActions(shown) { Text("${tracks.size} тр.", color = Muted) }
                     OutlinedTextField(filter, { filter = it }, placeholder = { Text("Фильтр") }, trailingIcon = { if (filter.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { filter = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }

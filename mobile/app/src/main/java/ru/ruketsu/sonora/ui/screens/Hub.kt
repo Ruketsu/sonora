@@ -510,8 +510,25 @@ fun LibraryScreen() {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val services = listOfNotNull(if (yaReady) "Яндекс" else null, if (vkUser != null) "VK" else null).joinToString(", ").ifEmpty { "нет сервисов" }
                 LibCard("Мне нравится", "${liked.size} треков · $services", Icons.Default.Favorite, listOf(Color(0xFF8A2E5A), Color(0xFF4B2A8A)), liked) { nav.navigate(Routes.LIKES) }
-                LibCard("Скачанное", "${downloaded.size} треков · без интернета", Icons.Default.Download, listOf(Color(0xFF1F6B5F), Color(0xFF24455F)), downloaded) { nav.navigate(Routes.local(1)) }
-                LibCard("Мои файлы", files?.let { "${own.size} треков на телефоне" } ?: "ищу файлы…", Icons.Default.MusicNote, listOf(Color(0xFF7A5A1C), Color(0xFF4A3A1E)), own) { nav.navigate(Routes.local(2)) }
+                LibCard(
+                    "На устройстве",
+                    "${downloaded.size} скачано · " + (files?.let { "${own.size} своих файлов" } ?: "ищу файлы…"),
+                    Icons.Default.Download, listOf(Color(0xFF1F6B5F), Color(0xFF24455F)), downloaded + own,
+                ) { nav.navigate(Routes.local(0)) }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Bg2).clickable { nav.navigate(Routes.STATS) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF3B2D6B)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.GraphicEq, null, tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Статистика", fontWeight = FontWeight.Bold)
+                        Text("Сколько слушали, топ исполнителей и треков", color = Muted, fontSize = 12.sp)
+                    }
+                    Text("›", color = Muted, fontSize = 22.sp)
+                }
             }
         }
         if (history.isNotEmpty()) {
@@ -547,16 +564,16 @@ private fun LibCard(title: String, sub: String, icon: ImageVector, colors: List<
 // ---------- Поиск по всем сервисам ----------
 
 @Composable
-fun GlobalSearchScreen() {
+fun GlobalSearchScreen(initial: String = "") {
     val account by YandexSession.account.collectAsState()
     val vkUser by Vk.user.collectAsState()
     val files by Local.files.collectAsState()
     val done by Downloads.done.collectAsState()
-    var text by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf(initial) }
+    var query by rememberSaveable { mutableStateOf(initial) }
     var src by rememberSaveable { mutableStateOf("all") }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (initial.isBlank()) runCatching { focus.requestFocus() } }
     LaunchedEffect(text) {
         delay(450)
         query = text.trim()

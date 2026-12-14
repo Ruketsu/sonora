@@ -1,5 +1,12 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Clear
 import android.Manifest
 import android.content.pm.PackageManager
@@ -177,6 +184,71 @@ internal fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, o
     }
 }
 
+/** Шапка страницы: «назад» (если есть куда), заголовок, значки справа. */
+@Composable
+internal fun PageBar(title: String, back: Boolean = true, actions: @Composable () -> Unit = {}) {
+    val nav = LocalNav.current
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+        else Spacer(Modifier.width(12.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+    }
+}
+
+/** Поле поиска по списку, которое появляется по значку лупы. */
+@Composable
+internal fun ListSearch(filter: String, onFilter: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    OutlinedTextField(
+        filter,
+        onFilter,
+        placeholder = { Text("Найти в списке") },
+        leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = { IconButton(onClick = { onFilter(""); onClose() }) { Icon(Icons.Default.Close, "Закрыть поиск") } },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
+    )
+}
+
+/** Сортировка значком: меню с галочкой у текущей. */
+@Composable
+internal fun SortButton(sort: Sort, onSort: (Sort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ru.ruketsu.sonora.ui.ActionIcon(Icons.AutoMirrored.Filled.Sort, "Сортировка: ${sort.label}", tint = if (sort != Sort.Added) Accent else MaterialTheme.colorScheme.onSurface) { open = true }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            Sort.entries.forEach { s ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(s.label, color = if (s == sort) Accent else Color.Unspecified) },
+                    leadingIcon = { if (s == sort) Icon(Icons.Default.Check, null, tint = Accent) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; onSort(s) },
+                )
+            }
+        }
+    }
+}
+
+/** Чипы выбора (источник, раздел). */
+@Composable
+internal fun PickChips(items: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items.size) { i ->
+            val on = i == selected
+            Text(
+                items[i],
+                color = if (on) Color.White else Muted,
+                fontWeight = if (on) FontWeight.SemiBold else null,
+                fontSize = 13.sp,
+                maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Accent else Bg2).clickable { onPick(i) }.padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun SourceChip(label: String, on: Boolean) {
     Text(
@@ -294,34 +366,42 @@ fun LocalScreen(initialTab: Int = 0) {
     val size = downloaded.sumOf { it.size }
     val inQueue = pending.values.count { it == DlStatus.Queued || it == DlStatus.Loading }
 
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val ownWave by PlayerHub.own.collectAsState()
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SectionHeader(
-                "Локально",
-                "Скачано ${downloaded.size} (${fmtSize(size)}), своих файлов ${files?.size ?: "…"}" + (if (inQueue > 0) " · в очереди $inQueue" else ""),
-            ) {
-                IconButton(onClick = { showFolders = !showFolders }) { Icon(Icons.Default.Folder, "Папки", tint = if (showFolders) Accent else Muted) }
+            PageBar("На устройстве") {
+                ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Search, "Найти в списке", tint = if (searching) Accent else MaterialTheme.colorScheme.onSurface) { searching = !searching; if (!searching) filter = "" }
             }
-            OwnWaveCard("Волна по локальным", "Работает без интернета — по истории, лайкам и похожести", all)
-            if (showFolders) FoldersPanel(folders, scanning, ::addFolder, inQueue > 0, downloaded.isNotEmpty()) { askClear = true }
-            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
-                listOf("Все (${all.size})", "Скачанные (${downloaded.size})", "Мои файлы (${own.size})").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp, maxLines = 1, softWrap = false) })
+            StorageCard(downloaded.size, size, files?.size, inQueue)
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                ru.ruketsu.sonora.ui.ListActions(
+                    shown,
+                    download = false,
+                    more = buildList {
+                        add((if (showFolders) "Скрыть папки" else "Папки со своей музыкой") to { showFolders = !showFolders })
+                        add("Пересканировать папки" to { Local.rescan() })
+                        if (inQueue > 0) add("Остановить скачивание" to { Downloads.cancelQueued() })
+                        if (downloaded.isNotEmpty()) add("Удалить всё скачанное" to { askClear = true })
+                    },
+                ) {
+                    ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.GraphicEq, "Волна по локальным", enabled = all.isNotEmpty(), tint = if (ownWave == "Волна по локальным") Accent else MaterialTheme.colorScheme.onSurface) {
+                        PlayerHub.startOwnWave("Волна по локальным", all)
+                    }
+                    SortButton(sort) { sort = it }
                 }
             }
-            Row(Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
-                OutlinedButton(onClick = { PlayerHub.playTracks(shown.shuffled()) }, enabled = shown.isNotEmpty()) { Text("Вперемешку") }
-            }
-            SortAndFilter(sort, { sort = it }, filter, { filter = it })
+            PickChips(listOf("Все · ${all.size}", "Скачанное · ${downloaded.size}", "Мои файлы · ${own.size}"), tab) { tab = it }
+            if (showFolders) FoldersPanel(folders, scanning, ::addFolder, inQueue > 0, downloaded.isNotEmpty()) { askClear = true }
+            if (searching) ListSearch(filter, { filter = it }) { searching = false }
         }
         if (files == null && scanning) {
             item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator(color = Accent) } }
         } else if (shown.isEmpty()) {
             item {
                 Empty(
-                    if (tab == 2) "Своих файлов пока нет. Нажмите на значок папки вверху и добавьте папку с музыкой."
-                    else "Пока пусто. Скачайте треки кнопкой «Скачать» или добавьте папку со своей музыкой.",
+                    if (tab == 2) "Своих файлов пока нет. В меню ⋮ → «Папки со своей музыкой» добавьте папку."
+                    else "Пока пусто. Скачайте треки значком ⬇ на странице плейлиста или добавьте папку со своей музыкой через меню ⋮.",
                 )
             }
         }
@@ -336,6 +416,26 @@ fun LocalScreen(initialTab: Int = 0) {
             text = { Text("Будет освобождено ${fmtSize(size)}. Свои файлы не затрагиваются.") },
             confirmButton = { TextButton(onClick = { askClear = false; Downloads.removeAll() }) { Text("Удалить") } },
             dismissButton = { TextButton(onClick = { askClear = false }) { Text("Отмена") } },
+        )
+    }
+}
+
+/** Сколько занято скачанным и сколько свободно на телефоне. */
+@Composable
+private fun StorageCard(count: Int, bytes: Long, ownFiles: Int?, inQueue: Int) {
+    val free = remember { runCatching { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Bg2).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Скачано $count · ${fmtSize(bytes)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (free > 0) Text("свободно ${fmtSize(free)}", color = Muted, fontSize = 12.sp)
+        }
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Bg3)) {
+            val k = if (free + bytes > 0) (bytes.toFloat() / (free + bytes)).coerceIn(0.02f, 1f) else 0f
+            Box(Modifier.fillMaxWidth(k).height(6.dp).background(Accent2))
+        }
+        Text(
+            listOfNotNull(ownFiles?.let { "своих файлов $it" }, if (inQueue > 0) "в очереди $inQueue" else null).joinToString(" · ").ifEmpty { "работает без интернета" },
+            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
         )
     }
 }

@@ -249,7 +249,10 @@ fun PlayerScreen(onClose: () -> Unit) {
             )
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val coverMode = track != null && pane == Pane.Cover
+        // С обложкой блок «обложка + кнопки» стоит по центру экрана, а не прижат к низу.
+        if (coverMode) Spacer(Modifier.weight(1f))
+        Box(if (coverMode) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
                 track == null -> Text("Ничего не играет", color = Muted)
                 pane == Pane.Lyrics -> LyricsPane(track.id, pos)
@@ -268,7 +271,13 @@ fun PlayerScreen(onClose: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable {
-                            track.artists.firstOrNull()?.takeIf { it.id.isNotBlank() }?.let { onClose(); nav.navigate(Routes.artist(it.id)) }
+                            val a = track.artists.firstOrNull()
+                            when {
+                                a == null || a.name.isBlank() -> {}
+                                a.id.isNotBlank() && !track.isLocal && track.source != "vk" -> { onClose(); nav.navigate(Routes.artist(a.id)) }
+                                // У VK и своих файлов нет страницы исполнителя — ищем его по имени.
+                                else -> { onClose(); nav.navigate(Routes.search(a.name)) }
+                            }
                         },
                     )
                 }
@@ -311,7 +320,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                     else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза", tint = Bg, modifier = Modifier.size(40.dp))
                 }
                 IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Default.SkipNext, "Дальше", Modifier.size(36.dp)) }
-                IconButton(onClick = { PlayerHub.cycleRepeat() }, enabled = wave == null && own == null) {
+                IconButton(onClick = { PlayerHub.cycleRepeat() }) {
                     Icon(
                         if (repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         "Повтор",
@@ -330,6 +339,8 @@ fun PlayerScreen(onClose: () -> Unit) {
             PaneButton(Icons.Default.GraphicEq, "Эквалайзер", eqOn) { onClose(); nav.navigate(Routes.EQ) }
             PaneButton(Icons.Default.Mic, "Караоке", false) { karaoke = true }
         }
+        if (coverMode) Spacer(Modifier.weight(0.7f))
+        Spacer(Modifier.height(12.dp))
     }
 
     if (sleepDialog) SleepDialog(sleep) { sleepDialog = false }
@@ -566,21 +577,18 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long, dur: Long) {
             val text = line.text.ifBlank { "♪" }
             val base = Modifier.fillMaxWidth().clickable { PlayerHub.seekTo(line.ms) }.padding(vertical = 8.dp)
             if (i == cur) {
+                // Заливка идёт по символам в порядке чтения: при переносе строки
+                // сначала закрашивается первая строка, потом вторая, а не все сразу.
                 val dim = Color.White.copy(alpha = 0.35f)
+                val sung = (text.length * fill).toInt().coerceIn(0, text.length)
+                val shown = androidx.compose.ui.text.buildAnnotatedString {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)); append(text.substring(0, sung)); pop()
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = dim)); append(text.substring(sung)); pop()
+                }
                 Text(
-                    text,
-                    style = TextStyle(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.White,
-                            fill to Color.White,
-                            (fill + 0.001f).coerceAtMost(1f) to dim,
-                            1f to dim,
-                        ),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 40.sp,
-                    ),
-                    modifier = base.wrapContentWidth(Alignment.Start),
+                    shown,
+                    style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 40.sp),
+                    modifier = base,
                 )
             } else {
                 Text(

@@ -322,7 +322,21 @@ impl VkClient {
 
     // ---------- вызов методов ----------
 
+    /// Вызов метода; при «слишком много запросов в секунду» (код 6) ждёт и повторяет.
     pub async fn call<T: DeserializeOwned>(&self, method: &str, params: &[(&str, String)]) -> Result<T> {
+        let mut attempt = 0u64;
+        loop {
+            match self.call_once(method, params).await {
+                Err(Error::Api(m)) if m.ends_with("(код 6)") && attempt < 5 => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(700 * attempt)).await;
+                }
+                r => return r,
+            }
+        }
+    }
+
+    async fn call_once<T: DeserializeOwned>(&self, method: &str, params: &[(&str, String)]) -> Result<T> {
         let token = self.token().ok_or_else(|| Error::Auth("не выполнен вход в VK".into()))?;
         let mut q: Vec<(&str, String)> = vec![("access_token", token), ("v", V.into())];
         q.extend(params.iter().cloned());
@@ -452,14 +466,59 @@ impl VkClient {
             out.trim().to_owned()
         };
         let q = format!("{artist} {}", if clean.is_empty() { title } else { &clean });
-        let found = self.search(&q, 15, 0).await?;
-        Ok(crate::transfer::best(&found.items, artist, title, duration_s).cloned())
+        let found = self.search(&q, 20, 0).await?;
+        if let Some(a) = crate::transfer::best(&found.items, artist, title, duration_s) {
+            return Ok(Some(a.clone()));
+        }
+        // Запасной поиск: только по названию (артист у VK бывает записан иначе — латиницей, через «x» и т. п.).
+        let t = if clean.is_empty() { title } else { &clean };
+        if t.chars().count() >= 3 {
+            let found = self.search(t, 30, 0).await?;
+            if let Some(a) = crate::transfer::best(&found.items, artist, title, duration_s) {
+                return Ok(Some(a.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// Новый плейлист в «Моей музыке».
     pub async fn create_playlist(&self, title: &str) -> Result<AudioPlaylist> {
         let owner = self.user_id().to_string();
         self.call("audio.createPlaylist", &[("owner_id", owner), ("title", title.into())]).await
+    }
+
+    /// Свои плейлисты с таким названием (для дописывания вместо дубля).
+    pub async fn find_own_playlist(&self, title: &str) -> Result<Option<AudioPlaylist>> {
+        let list = self.playlists(200).await?;
+        let me = self.user_id();
+        Ok(list.items.into_iter().find(|p| p.owner_id == me && p.title.trim() == title.trim()))
+    }
+
+    /// Id треков («owner_id_id») своего плейлиста.
+    pub async fn playlist_ids(&self, playlist_id: i64) -> Result<Vec<String>> {
+        let items = self.playlist_audios(self.user_id(), playlist_id, None).await?;
+        Ok(items.items.iter().map(|a| format!("{}_{}", a.owner_id, a.id)).collect())
+    }
+
+    /// Обложка плейлиста из картинки по ссылке. Лучшее усилие: VK может не дать загрузить.
+    pub async fn set_playlist_cover(&self, playlist_id: i64, image_url: &str) -> Result<()> {
+        let bytes = self.http.get(image_url).send().await?.error_for_status()?.bytes().await?;
+        let owner = self.user_id().to_string();
+        let server: Value = self
+            .call("photos.getAudioPlaylistCoverUploadServer", &[("owner_id", owner.clone()), ("playlist_id", playlist_id.to_string())])
+            .await?;
+        let url = server.get("upload_url").and_then(Value::as_str).ok_or_else(|| Error::Parse("upload_url".into()))?;
+        let part = reqwest::multipart::Part::bytes(bytes.to_vec()).file_name("cover.jpg").mime_str("image/jpeg").map_err(|e| Error::Parse(e.to_string()))?;
+        let up: Value = self.http.post(url).multipart(reqwest::multipart::Form::new().part("photo", part)).send().await?.json().await?;
+        let hash = up.get("hash").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let photo = up.get("photo").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if photo.is_empty() {
+            return Err(Error::Parse("VK не принял картинку".into()));
+        }
+        let _: Value = self
+            .call("audio.setPlaylistCoverPhoto", &[("owner_id", owner), ("playlist_id", playlist_id.to_string()), ("hash", hash), ("photo", photo)])
+            .await?;
+        Ok(())
     }
 
     /// Добавляет треки («owner_id_id») в свой плейлист, порциями.

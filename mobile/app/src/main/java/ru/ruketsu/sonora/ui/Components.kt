@@ -1,5 +1,9 @@
 package ru.ruketsu.sonora.ui
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -53,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,12 +119,15 @@ object Routes {
     const val LOCAL = "local"
     const val CHART = "chart"
     const val SETTINGS = "settings"
+    fun settings(sec: String) = "settings?sec=$sec"
     // 0.5.0: три главных раздела и вложенные экраны.
     const val HOME = "home"
     const val COLLECTION = "collection"
     const val LIBRARY = "library"
     const val STATIONS = "stations"
     const val SEARCH = "search"
+    const val STATS = "stats"
+    fun search(q: String) = "search?q=" + android.net.Uri.encode(q)
     const val EQ = "eq"
     const val YA_COLL = "yacoll/{tab}"
     const val VK_TAB = "vktab/{tab}"
@@ -398,18 +410,57 @@ fun AddToPlaylistDialog(t: Track, onClose: () -> Unit) {
 
 // ---------- кнопки над списками ----------
 
+/** Круглая кнопка-значок рядом с «Слушать». */
 @Composable
-fun PlayButtons(tracks: List<Track>, shuffle: Boolean = true) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty()) { Text("Слушать") }
-        if (shuffle) OutlinedButton(onClick = { PlayerHub.playTracks(tracks.shuffled()) }, enabled = tracks.isNotEmpty()) {
-            Text("Вперемешку")
+fun ActionIcon(icon: ImageVector, desc: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, desc, Modifier.size(22.dp), tint = if (enabled) tint else tint.copy(alpha = 0.35f)) }
+}
+
+/** Меню ⋮ с редкими действиями (перенос, переименование, удаление) — подальше от «Слушать». */
+@Composable
+fun MoreMenu(items: List<Pair<String, () -> Unit>>) {
+    if (items.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ActionIcon(Icons.Default.MoreVert, "Ещё") { open = true }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEach { (label, action) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            }
         }
     }
 }
 
+/**
+ * Ряд действий над списком: «Слушать», значки «Вперемешку» и «Скачать всё»,
+ * дальше — свои значки (`extra`) и меню ⋮.
+ */
+@Composable
+fun ListActions(tracks: List<Track>, shuffle: Boolean = true, download: Boolean = true, more: List<Pair<String, () -> Unit>> = emptyList(), extra: @Composable () -> Unit = {}) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.height(44.dp)) {
+            Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Слушать")
+        }
+        if (shuffle) ActionIcon(Icons.Default.Shuffle, "Вперемешку", enabled = tracks.isNotEmpty()) { PlayerHub.playTracks(tracks.shuffled()) }
+        if (download) DownloadAllButton(tracks)
+        extra()
+        MoreMenu(more)
+    }
+}
+
+@Composable
+fun PlayButtons(tracks: List<Track>, shuffle: Boolean = true) = ListActions(tracks, shuffle = shuffle, download = false)
+
+/** Скачать все треки списка: значок; во время скачивания — кольцо прогресса, нажатие отменяет. */
 @Composable
 fun DownloadAllButton(tracks: List<Track>) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val done by Downloads.done.collectAsState()
     val pending by Downloads.pending.collectAsState()
     val playable = tracks.filter { it.playable }
@@ -417,35 +468,70 @@ fun DownloadAllButton(tracks: List<Track>) {
     val active = playable.count { pending[it.id] == DlStatus.Queued || pending[it.id] == DlStatus.Loading }
     val all = playable.isNotEmpty() && got == playable.size
     if (active > 0) {
-        // Идёт скачивание — кнопка прерывает его.
-        OutlinedButton(onClick = { Downloads.cancel(playable.map { it.id }) }) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("$got из ${playable.size} · Отменить")
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { Downloads.cancel(playable.map { it.id }) },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { if (playable.isEmpty()) 0f else got.toFloat() / playable.size },
+                modifier = Modifier.size(38.dp), strokeWidth = 3.dp,
+            )
+            Icon(Icons.Default.Close, "Отменить скачивание ($got из ${playable.size})", Modifier.size(16.dp))
         }
         return
     }
-    OutlinedButton(onClick = { Downloads.download(playable) }, enabled = playable.isNotEmpty() && !all) {
-        Icon(if (all) Icons.Default.CheckCircle else Icons.Default.Download, null, Modifier.size(18.dp), tint = if (all) Accent2 else MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            when {
-                all -> "Все треки скачаны"
-                got > 0 -> "Скачать все треки ($got/${playable.size})"
-                else -> "Скачать все треки"
-            },
-        )
+    ActionIcon(
+        if (all) Icons.Default.CheckCircle else Icons.Default.Download,
+        if (all) "Все треки скачаны" else "Скачать все треки",
+        enabled = playable.isNotEmpty(),
+        tint = if (all) Accent2 else MaterialTheme.colorScheme.onSurface,
+    ) {
+        if (all) android.widget.Toast.makeText(ctx, "Все треки уже скачаны", android.widget.Toast.LENGTH_SHORT).show()
+        else {
+            Downloads.download(playable)
+            android.widget.Toast.makeText(ctx, "Скачиваю ${playable.size - got} тр.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
+/**
+ * Шапка страницы плейлиста, альбома, исполнителя: фон — размытая обложка, уходящая в цвет фона.
+ * Плейлист и альбом — обложка слева, название справа (компактно, больше места трекам);
+ * исполнитель — круглое фото по центру.
+ */
 @Composable
 fun Header(image: String?, type: String, title: String, subtitle: String?, round: Boolean = false, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CoverImage(image, 220.dp, if (round) CircleShape else RoundedCornerShape(16.dp))
-        Text(type.uppercase(), color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 16.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        actions()
+    Box(Modifier.fillMaxWidth()) {
+        if (image != null) {
+            AsyncImage(
+                model = image, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.55f }
+                    .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(48.dp) else Modifier),
+            )
+        }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Bg.copy(alpha = 0.25f), Bg.copy(alpha = 0.7f), Bg))))
+        if (round) {
+            Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                CoverImage(image, 132.dp, CircleShape)
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+                if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(12.dp))
+                actions()
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.shadow(14.dp, RoundedCornerShape(14.dp))) { CoverImage(image, 124.dp, RoundedCornerShape(14.dp)) }
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(type.uppercase(), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 1.sp)
+                        Text(title, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+                        if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                actions()
+            }
+        }
     }
 }

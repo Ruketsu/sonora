@@ -11,7 +11,7 @@ import { HOTKEYS, setHotkeysOn, setMiniOn, toggleMini, useHotkeys, useMiniOn } f
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
-import { CATS, redeemCode, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
+import { CATS, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
 import { EQ_BANDS, EQ_PRESETS, QUALITIES, setAudioPrefs, useAudioPrefs } from "./audioFx";
 import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
@@ -27,7 +27,7 @@ type UpdState =
 /** Разделы страницы: id, название и слова для поиска по настройкам. */
 const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
-  { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка код секретный" },
+  { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка" },
   { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер волна по треку" },
   { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
   { id: "downloads", title: "Загрузки", words: "загрузки скачивание автоскачивание лайки" },
@@ -275,7 +275,6 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
             </div>
           </div>
         ))}
-        <SecretCode />
         <p className="muted small">Питомец живёт в шапке и встречает там, где сервис ещё не подключён.</p>
       </section>
       )}
@@ -349,35 +348,6 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
         </p>
       </section>
       )}
-    </div>
-  );
-}
-
-/** Поле секретного кода: открывает скрытых питомцев и другие фишки. */
-function SecretCode() {
-  const [code, setCode] = useState("");
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const submit = async () => {
-    const title = await redeemCode(code);
-    setMsg(title ? { ok: true, text: `Открыто: ${title}` } : { ok: false, text: "Такого кода нет" });
-    if (title) setCode("");
-  };
-  return (
-    <div className="secret-code">
-      <h3>Секретный код</h3>
-      <div className="toolbar">
-        <input
-          className="filter"
-          placeholder="Введите код"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void submit()}
-        />
-        <button className="btn" disabled={!code.trim()} onClick={() => void submit()}>
-          Применить
-        </button>
-      </div>
-      {msg && <p className={msg.ok ? "ok-text" : "error-text"}>{msg.text}</p>}
     </div>
   );
 }

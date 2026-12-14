@@ -47,6 +47,8 @@ import ru.ruketsu.sonora.player.PlayerHub
 import ru.ruketsu.sonora.ui.CardRow
 import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.DownloadAllButton
+import ru.ruketsu.sonora.ui.ListActions
+import ru.ruketsu.sonora.ui.ActionIcon
 import ru.ruketsu.sonora.ui.Header
 import ru.ruketsu.sonora.ui.LoadBox
 import ru.ruketsu.sonora.ui.LocalNav
@@ -90,6 +92,7 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
     var rename by remember { mutableStateOf<String?>(null) }
     var askDelete by remember { mutableStateOf(false) }
     var transfer by remember { mutableStateOf<Pair<String, List<ru.ruketsu.sonora.data.Track>>?>(null) }
+    var transferCover by remember { mutableStateOf<String?>(null) }
     val vkUser by ru.ruketsu.sonora.data.Vk.user.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
@@ -99,21 +102,16 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     Header(pl.coverUrl(400), "Плейлист", pl.title, listOfNotNull(pl.owner?.name, "${tracks.size} треков · ${total(tracks)}").joinToString(" · ")) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PlayButtons(tracks)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DownloadAllButton(tracks)
-                                if (vkUser != null && tracks.isNotEmpty()) {
-                                    androidx.compose.material3.TextButton(onClick = { transfer = pl.title to tracks }) { Text("В VK") }
-                                }
+                        ListActions(
+                            tracks,
+                            more = buildList {
+                                if (vkUser != null && tracks.isNotEmpty()) add("Перенести в VK" to { transferCover = pl.coverUrl(400); transfer = pl.title to tracks })
                                 if (mine) {
-                                    IconButton(onClick = { rename = pl.title }) { Icon(Icons.Default.Edit, "Переименовать", tint = Muted) }
-                                    IconButton(onClick = { askDelete = true }) { Icon(Icons.Default.Delete, "Удалить", tint = Muted) }
-                                } else {
-                                    LikeButton("playlist", "${pl.uid}:${pl.kind}")
+                                    add("Переименовать" to { rename = pl.title })
+                                    add("Удалить плейлист" to { askDelete = true })
                                 }
-                            }
-                        }
+                            },
+                        ) { if (!mine) LikeButton("playlist", "${pl.uid}:${pl.kind}") }
                     }
                     pl.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, modifier = Modifier.padding(horizontal = 16.dp)) }
                 }
@@ -129,7 +127,7 @@ fun PlaylistScreen(owner: String, kind: String, myUid: String) {
         }
     }
 
-    transfer?.let { (title, list) -> TransferDialog(title, "VK", { p -> ru.ruketsu.sonora.data.Vk.transfer(title, list, p) }) { transfer = null } }
+    transfer?.let { (title, list) -> TransferDialog(title, "VK", { p -> ru.ruketsu.sonora.data.Vk.transfer(title, list, transferCover, p) }) { transfer = null } }
 
     rename?.let { current ->
         AlertDialog(
@@ -173,10 +171,7 @@ fun ChartScreen() {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     Header(pl.coverUrl(400), "Чарт", pl.title.ifBlank { "Чарт" }, "${tracks.size} треков") {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PlayButtons(tracks, shuffle = false)
-                            DownloadAllButton(tracks)
-                        }
+                        ListActions(tracks, shuffle = false)
                     }
                 }
                 itemsIndexed(tracks) { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }, number = i + 1) }
@@ -205,13 +200,9 @@ fun AlbumScreen(id: String) {
                         a.title + (a.version?.let { " ($it)" } ?: ""),
                         listOfNotNull(a.artists.joinToString(", ") { it.name }, a.year?.toString(), a.genre, "${tracks.size} треков · ${total(tracks)}").joinToString(" · "),
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PlayButtons(tracks)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DownloadAllButton(tracks)
-                                LikeButton("album", a.id)
-                                a.artists.firstOrNull()?.let { ar -> TextButton(onClick = { nav.navigate("artist/${ar.id}") }) { Text(ar.name) } }
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ListActions(tracks) { LikeButton("album", a.id) }
+                            a.artists.firstOrNull()?.let { ar -> TextButton(onClick = { nav.navigate("artist/${ar.id}") }) { Text(ar.name) } }
                         }
                     }
                 }
@@ -241,10 +232,7 @@ fun ArtistScreen(id: String) {
                     Header(b.artist.coverUrl(400), "Исполнитель", b.artist.name, b.artist.genres.joinToString(", ").ifBlank { null }, round = true) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { PlayerHub.startWave("artist:$id", b.artist.name) }) { Text("Волна по исполнителю") }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                PlayButtons(b.popularTracks, shuffle = false)
-                                LikeButton("artist", id)
-                            }
+                            ListActions(b.popularTracks, shuffle = false, download = false) { LikeButton("artist", id) }
                         }
                     }
                     SectionTitle(if (all == null) "Популярные треки" else "Все треки") {
@@ -275,44 +263,47 @@ internal fun TransferDialog(
     run: suspend ((Int, Int, Int) -> Unit) -> ru.ruketsu.sonora.data.TransferResult,
     onClose: () -> Unit,
 ) {
-    var done by remember { mutableStateOf(0) }
-    var total by remember { mutableStateOf(0) }
-    var found by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<ru.ruketsu.sonora.data.TransferResult?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val busy = result == null && error == null
-    LaunchedEffect(Unit) {
-        try {
-            result = run { d, t, f -> done = d; total = t; found = f }
-        } catch (e: Exception) {
-            error = e.message ?: "Ошибка переноса"
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val key = remember { ru.ruketsu.sonora.data.Transfers.start(ctx, title, target, run) }
+    androidx.compose.runtime.DisposableEffect(key) {
+        ru.ruketsu.sonora.data.Transfers.watch(key, true)
+        onDispose { ru.ruketsu.sonora.data.Transfers.watch(key, false) }
+    }
+    val jobs by ru.ruketsu.sonora.data.Transfers.jobs.collectAsState()
+    val st = jobs[key] ?: ru.ruketsu.sonora.data.Transfers.State(title, target)
+    val close = {
+        if (st.busy) {
+            android.widget.Toast.makeText(ctx, "Перенос продолжается в фоне — сообщу, когда закончится", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            ru.ruketsu.sonora.data.Transfers.clear(key)
         }
+        onClose()
     }
     AlertDialog(
-        onDismissRequest = { if (!busy) onClose() },
+        onDismissRequest = close,
         title = { Text("Перенос в $target") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("«$title»", color = Muted)
-                val r = result
+                val r = st.result
                 when {
                     r != null -> {
-                        Text(if (r.added > 0) "Готово: в $target создан плейлист «$title», перенесено ${r.added} из ${r.total}." else "Ни одного трека не нашлось в $target — плейлист не создан.")
+                        Text(if (r.added > 0) "Готово: в $target плейлист «$title», перенесено ${r.added} из ${r.total}." else "Ни одного трека не нашлось в $target — плейлист не создан.")
                         if (r.missing.isNotEmpty()) {
                             Text("Не нашлось в $target (${r.missing.size}):", color = Muted)
                             Text(r.missing.take(30).joinToString("\n") + if (r.missing.size > 30) "\n…" else "", fontSize = 12.sp)
                         }
                     }
-                    error != null -> Text(error!!, color = androidx.compose.ui.graphics.Color(0xFFE5484D))
+                    st.error != null -> Text(st.error, color = androidx.compose.ui.graphics.Color(0xFFE5484D))
                     else -> {
-                        Text("Ищу треки в $target: $done из ${if (total > 0) total else "…"} · найдено $found")
-                        androidx.compose.material3.LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-                        Text("Сервисы ограничивают частоту запросов, поэтому большой плейлист переносится несколько минут.", color = Muted, fontSize = 12.sp)
+                        Text("Ищу треки в $target: ${st.done} из ${if (st.total > 0) st.total else "…"} · найдено ${st.found}")
+                        androidx.compose.material3.LinearProgressIndicator(progress = { if (st.total == 0) 0f else st.done.toFloat() / st.total }, modifier = Modifier.fillMaxWidth())
+                        Text("Можно свернуть окно — перенос продолжится, а по окончании придёт сообщение.", color = Muted, fontSize = 12.sp)
                     }
                 }
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose, enabled = !busy) { Text("Закрыть") } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = close) { Text(if (st.busy) "Свернуть" else "Закрыть") } },
     )
 }
 
@@ -329,7 +320,7 @@ internal fun SpotifyImportDialog(defaultVk: Boolean, onClose: () -> Unit) {
     val l = list
     if (go && l != null) {
         TransferDialog(l.title, if (toVk) "VK" else "Яндекс", { p ->
-            if (toVk) ru.ruketsu.sonora.data.Vk.importTo(l.title, l.items, p) else Ym.importTo(l.title, l.items, p)
+            if (toVk) ru.ruketsu.sonora.data.Vk.importTo(l.title, l.items, progress = p) else Ym.importTo(l.title, l.items, p)
         }, onClose)
         return
     }

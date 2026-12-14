@@ -12,6 +12,7 @@ import { useMiniOn, useHotkeys } from "./remote";
 import { THEMES, useUiPrefs } from "./theme";
 import { autoCheckOn, lastChecked, markChecked, setAutoCheck, setPendingInstall } from "./updates";
 import { YandexAccountInfo } from "./SettingsView";
+import { redeemCode } from "./catPrefs";
 import { api } from "./api";
 import { useVk } from "./vk";
 
@@ -47,6 +48,41 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 }
 
 /** Главная настроек: группы строк в две колонки, как в макете. Строка открывает подробный раздел. */
+/** Строка ввода секретного кода прямо в списке настроек: скрытые питомцы и другие фишки. */
+function CodeRow() {
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const submit = async () => {
+    const title = await redeemCode(code);
+    setMsg(title ? { ok: true, text: `Открыто: ${title}` } : { ok: false, text: "Такого кода нет" });
+    if (title) setCode("");
+  };
+  return (
+    <div className="srow code-row">
+      <span className="sico" style={{ background: "#8a2e5a" }}>
+        <b>#</b>
+      </span>
+      <div className="stxt">
+        <b>Секретный код</b>
+        <input
+          className="code-input"
+          placeholder="Введите код — скрытые питомцы и фишки"
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setMsg(null);
+          }}
+          onKeyDown={(e) => e.key === "Enter" && code.trim() && void submit()}
+        />
+        {msg && <small className={msg.ok ? "ok-text" : "error-text"}>{msg.text}</small>}
+      </div>
+      <button className="btn small-btn" disabled={!code.trim()} onClick={() => void submit()}>
+        ОК
+      </button>
+    </div>
+  );
+}
+
 export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
   const nav = useNav();
   const vk = useVk();
@@ -128,6 +164,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
         has("питомец котик") && (
           <Row key="pet" icon={<Cat size={22} />} color="#2a2140" title="Питомец" sub="Вид, цвет и эмоции" onClick={() => go("pet")} />
         ),
+        has("секретный код коды фишки питомец") && <CodeRow key="code" />,
         has("горячие клавиши мини-плеер") && (
           <Row key="hk" icon={<Icon name="queue" size={16} />} color="#3a7d4a" title="Горячие клавиши и мини-плеер" value={`${hk === "off" ? "клавиши выкл" : "клавиши вкл"} · ${mini ? "мини вкл" : "мини выкл"}`} onClick={() => go("sound")} />
         ),

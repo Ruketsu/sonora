@@ -11,6 +11,7 @@ export type Route =
   | { name: "library" }
   | { name: "stations" }
   | { name: "downloads"; tab?: "all" | "downloaded" | "files" }
+  | { name: "stats" }
   | { name: "album"; id: string }
   | { name: "artist"; id: string }
   | { name: "find"; q: string }

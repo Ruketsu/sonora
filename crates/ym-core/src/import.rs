@@ -32,6 +32,23 @@ pub fn normalize(s: &str) -> String {
     out.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Артист без приписок: «Avantasia (2007)» → «Avantasia», «Юра Борисов - Topic» → «Юра Борисов».
+pub fn clean_artist(a: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0i32;
+    for c in a.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = (depth - 1).max(0),
+            _ if depth > 0 => {}
+            _ => out.push(c),
+        }
+    }
+    let out = out.split(" - ").next().unwrap_or(&out).to_owned();
+    let out = out.trim_end_matches("VEVO").trim_end_matches("Official").trim();
+    if out.is_empty() { a.trim().to_owned() } else { out.to_owned() }
+}
+
 /// Оценка совпадения трека Яндекса с искомым; `None` — точно не тот.
 pub fn score(t: &Track, w: &Wanted) -> Option<i32> {
     if t.available == Some(false) {
@@ -88,9 +105,19 @@ impl Client {
             }
             out.trim().to_owned()
         };
-        let r = self.search(&format!("{} {}", w.artist, if clean.is_empty() { &w.title } else { &clean }), "track", 0).await?;
-        let list = r.tracks.map(|b| b.results).unwrap_or_default();
-        Ok(list.into_iter().filter_map(|t| score(&t, w).map(|s| (s, t))).max_by_key(|(s, _)| *s).map(|(_, t)| t))
+        let artist = clean_artist(&w.artist);
+        let title = if clean.is_empty() { w.title.as_str() } else { clean.as_str() };
+        let pick = |list: Vec<Track>| list.into_iter().filter_map(|t| score(&t, w).map(|s| (s, t))).max_by_key(|(s, _)| *s).map(|(_, t)| t);
+        let r = self.search(&format!("{artist} {title}"), "track", 0).await?;
+        if let Some(t) = pick(r.tracks.map(|b| b.results).unwrap_or_default()) {
+            return Ok(Some(t));
+        }
+        // Запасной поиск только по названию: артист в другом сервисе бывает записан иначе.
+        if title.chars().count() >= 3 {
+            let r = self.search(title, "track", 0).await?;
+            return Ok(pick(r.tracks.map(|b| b.results).unwrap_or_default()));
+        }
+        Ok(None)
     }
 
     /// Добавляет треки в конец своего плейлиста одним изменением (порциями по 100).

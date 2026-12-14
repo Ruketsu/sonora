@@ -114,11 +114,16 @@ object Ym {
             progress(i + 1, items.size, found.size)
             kotlinx.coroutines.delay(120)
         }
-        if (found.isNotEmpty()) {
-            val pl = createPlaylist(title)
-            withContext(Dispatchers.IO) { client.playlistAddTracks(pl.kind, json.encodeToString(found)) }
+        val unique = found.distinctBy { it.id }
+        if (unique.isNotEmpty()) {
+            // Повторный перенос — дописываем в уже созданный плейлист вместо дубля.
+            val existing = runCatching { myPlaylists() }.getOrDefault(emptyList()).firstOrNull { it.title.trim() == title.trim() }
+            val kind = existing?.kind ?: createPlaylist(title).kind
+            val have = if (existing != null) runCatching { playlist(existing.uid.toString(), existing.kind).trackList().map { it.id }.toSet() }.getOrDefault(emptySet()) else emptySet()
+            val add = unique.filter { it.id !in have }
+            if (add.isNotEmpty()) withContext(Dispatchers.IO) { client.playlistAddTracks(kind, json.encodeToString(add)) }
         }
-        return TransferResult(items.size, found.size, missing)
+        return TransferResult(items.size, unique.size, missing)
     }
     suspend fun renamePlaylist(kind: String, title: String): Playlist = call { renamePlaylist(kind, title) }
     suspend fun deletePlaylist(kind: String) = withContext(Dispatchers.IO) { client.deletePlaylist(kind) }

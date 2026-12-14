@@ -306,11 +306,11 @@ object Vk {
     /** Треки Sonora → искомые для другого сервиса (первый артист, название, длительность). */
     fun wanted(tracks: List<Track>) = tracks.map { Wanted(it.artists.firstOrNull()?.name ?: "", it.title, it.durationMs ?: 0) }
 
-    /** Ищет каждый трек в VK и складывает найденное в новый плейлист VK `title`. */
-    suspend fun transfer(title: String, tracks: List<Track>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult =
-        importTo(title, wanted(tracks), progress)
+    /** Ищет каждый трек в VK и складывает найденное в плейлист VK `title` (новый или уже существующий). */
+    suspend fun transfer(title: String, tracks: List<Track>, cover: String? = null, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult =
+        importTo(title, wanted(tracks), cover, progress)
 
-    suspend fun importTo(title: String, items: List<Wanted>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
+    suspend fun importTo(title: String, items: List<Wanted>, cover: String? = null, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
         val ids = mutableListOf<String>()
         val missing = mutableListOf<String>()
         items.forEachIndexed { i, w ->
@@ -318,14 +318,20 @@ object Vk {
             val a = json?.let { runCatching { decode<VkAudio>(it) }.getOrNull() }
             if (a != null) ids += "${a.owner_id}_${a.id}" else missing += "${w.artist} — ${w.title}"
             progress(i + 1, items.size, ids.size)
-            // VK ограничивает частоту запросов (~3 в секунду).
+            // VK ограничивает частоту запросов (~3 в секунду); ядро ещё и повторяет при отказе.
             kotlinx.coroutines.delay(350)
         }
-        if (ids.isNotEmpty()) {
-            val pid = call { createPlaylist(title) }
-            call { addToPlaylist(pid, ids) }
+        val unique = ids.distinct()
+        if (unique.isNotEmpty()) {
+            // Плейлист с таким названием уже есть (повторный перенос) — дописываем недостающее, а не плодим дубль.
+            val existing = runCatching { call { findOwnPlaylist(title) } }.getOrNull()
+            val pid = existing ?: call { createPlaylist(title) }
+            val have = if (existing != null) runCatching { call { playlistIds(existing) } }.getOrDefault(emptyList()).toSet() else emptySet()
+            val add = unique.filter { it !in have }
+            if (add.isNotEmpty()) call { addToPlaylist(pid, add) }
+            if (existing == null && !cover.isNullOrBlank()) runCatching { call { setPlaylistCover(pid, cover) } }
         }
-        return TransferResult(items.size, ids.size, missing)
+        return TransferResult(items.size, unique.size, missing)
     }
 
     suspend fun search(q: String): List<Track> = decode<VkItems<VkAudio>>(call { search(q, 0u) }).items.map { it.toTrack() }

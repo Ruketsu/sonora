@@ -14,7 +14,7 @@ import {
   playlistTracks,
   Track,
 } from "./api";
-import { Async, Card, DownloadAll, FilterInput, Icon, Section, TrackList, useAsync } from "./components";
+import { Async, Card, DownloadAll, FilterInput, Icon, MoreMenu, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
 import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
 import { useVk } from "./vk";
@@ -93,7 +93,8 @@ function Header({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="hero">
+    <div className={"hero hero-c" + (round ? " is-round" : "")}>
+      {image && <div className="hero-bg" style={{ backgroundImage: `url("${image}")` }} />}
       <div className={"hero-img" + (round ? " round" : "")}>
         {image ? <img src={image} alt="" /> : <Icon name="wave" size={64} />}
       </div>
@@ -114,12 +115,8 @@ function PlayAll({ tracks, shuffle }: { tracks: Track[]; shuffle?: boolean }) {
         <Icon name="play" size={18} /> Слушать
       </button>
       {shuffle !== false && (
-        <button
-          className="btn"
-          disabled={!tracks.length}
-          onClick={() => playTracks([...tracks].sort(() => Math.random() - 0.5), 0)}
-        >
-          <Icon name="shuffle" size={18} /> Вперемешку
+        <button className="round-act" disabled={!tracks.length} onClick={() => playTracks([...tracks].sort(() => Math.random() - 0.5), 0)} title="Вперемешку">
+          <Icon name="shuffle" size={18} />
         </button>
       )}
     </>
@@ -489,22 +486,8 @@ export function PlaylistView({ owner, kind, myUid }: { owner: string; kind: stri
                   <>
                     <PlayAll tracks={tracks} />
                     <DownloadAll tracks={tracks} />
-                    {vk.user && tracks.length > 0 && (
-                      <button className="btn" onClick={() => setTransfer(true)} title="Найти треки в VK и сохранить в новый плейлист VK">
-                        Перенести в VK
-                      </button>
-                    )}
                     {transfer && <TransferDialog title={pl.title} target="VK" run={() => api.transferToVk(owner, kind)} onClose={() => setTransfer(false)} />}
-                    {mine ? (
-                      <>
-                        <button className="btn" onClick={rename}>
-                          Переименовать
-                        </button>
-                        <button className="btn" onClick={remove} title="Удалить плейлист">
-                          <Icon name="trash" size={18} />
-                        </button>
-                      </>
-                    ) : (
+                    {mine ? null : (
                       <button
                         className={"btn" + (liked ? " on" : "")}
                         onClick={() =>
@@ -517,6 +500,12 @@ export function PlaylistView({ owner, kind, myUid }: { owner: string; kind: stri
                         <Icon name="heart" size={18} filled={liked} />
                       </button>
                     )}
+                    <MoreMenu
+                      items={[
+                        ...(vk.user && tracks.length > 0 ? [{ label: "Перенести в VK", onClick: () => setTransfer(true) }] : []),
+                        ...(mine ? [{ label: "Переименовать", onClick: rename }, { label: "Удалить плейлист", onClick: remove, danger: true }] : []),
+                      ]}
+                    />
                   </>
                 }
               />

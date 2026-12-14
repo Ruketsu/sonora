@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { api, artistNames, errText, Track, VkItems, VkPlaylist, vkPlaylistCover, vkToTrack } from "./api";
 import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
-import { Async, Card, DownloadAll, ErrorBox, FilterInput, Icon, Loader, Section, TrackList, useAsync } from "./components";
+import { Async, Card, DownloadAll, ErrorBox, FilterInput, Icon, Loader, MoreMenu, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
 import { isVkWave, playTracks, startOwnWave, startVkWave, toggle, usePlayer } from "./player";
 import { useVk, vkCheck, vkLoadMine } from "./vk";
@@ -175,10 +175,8 @@ function Mine() {
         <button className="btn" onClick={() => playTracks(shown, 0)} disabled={!shown.length}>
           <Icon name="play" size={18} /> Играть
         </button>
-        <button className="btn" onClick={() => setTransfer(true)} disabled={!shown.length} title="Перенести все аудиозаписи в новый плейлист Яндекс Музыки">
-          Перенести в Яндекс
-        </button>
         <DownloadAll tracks={shown} />
+        <MoreMenu items={shown.length ? [{ label: "Перенести в Яндекс", onClick: () => setTransfer(true) }] : []} />
       </div>
       {transfer && (
         <TransferDialog
@@ -324,10 +322,8 @@ export function VkPlaylistView({ ownerId, id, accessKey, title }: { ownerId: num
               <button className="btn" onClick={() => startOwnWave(`Волна: ${title}`, tracks)} disabled={!tracks.length}>
                 <Icon name="wave" size={18} /> Своя волна
               </button>
-              <button className="btn" onClick={() => setTransfer(true)} disabled={!tracks.length} title="Найти треки в Яндекс Музыке и сохранить в новый плейлист">
-                Перенести в Яндекс
-              </button>
               <DownloadAll tracks={tracks} />
+              <MoreMenu items={tracks.length ? [{ label: "Перенести в Яндекс", onClick: () => setTransfer(true) }] : []} />
             </div>
             {transfer && (
               <TransferDialog title={title} target="Яндекс" run={() => api.transferVkToYandex(ownerId, id, accessKey, title)} onClose={() => setTransfer(false)} />

@@ -435,6 +435,19 @@ impl VkClient {
         Ok(self.inner.create_playlist(&title).await?.id)
     }
 
+    /// Свой плейлист с таким названием: id или None.
+    pub async fn find_own_playlist(&self, title: String) -> Result<Option<i64>, YmError> {
+        Ok(self.inner.find_own_playlist(&title).await?.map(|p| p.id))
+    }
+    /// Id треков своего плейлиста («owner_id_id»).
+    pub async fn playlist_ids(&self, playlist_id: i64) -> Result<Vec<String>, YmError> {
+        Ok(self.inner.playlist_ids(playlist_id).await?)
+    }
+    /// Обложка плейлиста по ссылке на картинку.
+    pub async fn set_playlist_cover(&self, playlist_id: i64, image_url: String) -> Result<(), YmError> {
+        Ok(self.inner.set_playlist_cover(playlist_id, &image_url).await?)
+    }
+
     /// Добавляет треки («owner_id_id») в свой плейлист.
     pub async fn add_to_playlist(&self, playlist_id: i64, ids: Vec<String>) -> Result<(), YmError> {
         Ok(self.inner.add_to_playlist(playlist_id, &ids).await?)

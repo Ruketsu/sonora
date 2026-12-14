@@ -295,23 +295,60 @@ export function DownloadAll({ tracks }: { tracks: Track[] }) {
     return s === "queued" || s === "loading";
   }).length;
   const all = playable.length > 0 && done === playable.length;
-  if (active > 0)
+  if (active > 0) {
+    const pct = playable.length ? (done / playable.length) * 100 : 0;
     return (
-      <button className="btn dl-all" onClick={() => cancelDownloads(playable.map((t) => t.id))} title="Прервать скачивание этих треков">
-        <span className="spin tiny" />
-        Скачано {done} из {playable.length} · Отменить
+      <button
+        className="round-act dl-ring"
+        style={{ ["--p" as string]: `${pct}%` }}
+        onClick={() => cancelDownloads(playable.map((t) => t.id))}
+        title={`Скачано ${done} из ${playable.length} — нажмите, чтобы отменить`}
+      >
+        <Icon name="close" size={14} />
       </button>
     );
+  }
   return (
     <button
-      className={"btn dl-all" + (all ? " ok" : "")}
-      disabled={!playable.length || all}
-      onClick={() => download(playable)}
-      title={all ? "Все треки скачаны" : "Скачать для прослушивания без интернета"}
+      className={"round-act" + (all ? " ok" : "")}
+      disabled={!playable.length}
+      onClick={() => !all && download(playable)}
+      title={all ? "Все треки скачаны" : done > 0 ? `Скачать остальные (${done}/${playable.length} уже есть)` : "Скачать все треки"}
     >
       <Icon name={all ? "check" : "download"} size={18} />
-      {all ? "Все треки скачаны" : done > 0 ? `Скачать все треки (${done}/${playable.length})` : "Скачать все треки"}
     </button>
+  );
+}
+
+/** Меню ⋮ с редкими действиями — подальше от «Слушать». */
+export function MoreMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  return (
+    <div className="more-wrap">
+      <button className="round-act" onClick={() => setOpen(!open)} title="Ещё">
+        <Icon name="more" size={18} />
+      </button>
+      {open && (
+        <>
+          <div className="more-bg" onClick={() => setOpen(false)} />
+          <div className="more-menu">
+            {items.map((it) => (
+              <button
+                key={it.label}
+                className={it.danger ? "danger" : ""}
+                onClick={() => {
+                  setOpen(false);
+                  it.onClick();
+                }}
+              >
+                {it.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

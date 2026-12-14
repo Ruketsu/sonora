@@ -127,8 +127,8 @@ fun rememberOnline(): Boolean {
 /** Раздел нижней панели для текущего маршрута. */
 private fun sectionOf(route: String?): String = when (route) {
     Routes.HOME, Routes.STATIONS -> Routes.HOME
-    Routes.LIBRARY, Routes.LIKES, Routes.LOCAL, Routes.LOCAL_TAB -> Routes.LIBRARY
-    Routes.SETTINGS, Routes.SEARCH, Routes.EQ -> ""
+    Routes.LIBRARY, Routes.LIKES, Routes.LOCAL, Routes.LOCAL_TAB, Routes.STATS -> Routes.LIBRARY
+    Routes.SETTINGS, Routes.SETTINGS + "?sec={sec}", Routes.SEARCH, Routes.SEARCH + "?q={q}", Routes.EQ -> ""
     else -> Routes.COLLECTION
 }
 
@@ -204,22 +204,24 @@ private fun MainScaffold() {
                         Text("Нет интернета — доступны скачанные и свои треки", color = Color(0xFFFFD27A))
                     }
                 }
-                // Без анимаций переходов: при быстром переключении они накладывались и роняли приложение.
+                // Короткое затухание: мягче, чем мгновенная смена, и прошлый экран не «залипает» поверх
+                // нового, если переход прервали (так бывало без анимации).
                 NavHost(
                     nav,
                     startDestination = start,
                     modifier = Modifier.fillMaxSize(),
-                    enterTransition = { androidx.compose.animation.EnterTransition.None },
-                    exitTransition = { androidx.compose.animation.ExitTransition.None },
-                    popEnterTransition = { androidx.compose.animation.EnterTransition.None },
-                    popExitTransition = { androidx.compose.animation.ExitTransition.None },
+                    enterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)) },
+                    exitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)) },
+                    popEnterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)) },
+                    popExitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)) },
                 ) {
                     composable(Routes.HOME) { WaveHomeScreen() }
                     composable(Routes.COLLECTION) { CollectionHubScreen() }
                     composable(Routes.LIBRARY) { LibraryScreen() }
                     composable(Routes.STATIONS) { YandexGate { StationsScreen() } }
-                    composable(Routes.SEARCH) { GlobalSearchScreen() }
+                    composable(Routes.SEARCH + "?q={q}", arguments = listOf(androidx.navigation.navArgument("q") { defaultValue = "" })) { e -> GlobalSearchScreen(e.arguments?.getString("q").orEmpty()) }
                     composable(Routes.EQ) { EqualizerScreen() }
+                    composable(Routes.STATS) { StatsScreen() }
                     composable(Routes.YA_COLL, listOf(navArgument("tab") { type = NavType.IntType })) { e ->
                         YandexGate { Column { BackHeader("Коллекция Яндекса"); CollectionScreen(e.arguments!!.getInt("tab")) } }
                     }
@@ -229,7 +231,7 @@ private fun MainScaffold() {
                     composable(Routes.YANDEX) { YandexScreen() }
                     composable(Routes.VK) { VkScreen() }
                     composable(Routes.LOCAL) { LocalScreen() }
-                    composable(Routes.SETTINGS) { SettingsScreen() }
+                    composable(Routes.SETTINGS + "?sec={sec}", arguments = listOf(androidx.navigation.navArgument("sec") { defaultValue = "" })) { e -> SettingsScreen(e.arguments?.getString("sec").orEmpty()) }
                     composable(
                         Routes.VK_PLAYLIST,
                         listOf(

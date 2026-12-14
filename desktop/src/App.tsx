@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { StatsPage } from "./LikesView";
 import "./discord";
 import "./remote";
 import { listen } from "@tauri-apps/api/event";
@@ -329,6 +330,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <CollectionHub yandexReady={!!account} />
           ) : route.name === "library" ? (
             <LibraryView yandexReady={!!account} />
+          ) : route.name === "stats" ? (
+            <StatsPage yandexReady={!!account} />
           ) : route.name === "downloads" ? (
             <LocalView tab={route.tab} />
           ) : route.name === "likes" ? (
@@ -394,7 +397,7 @@ type SectionId = "home" | "collection" | "library";
 function sectionOf(r: Route): SectionId | null {
   if (r.name === "settings" || r.name === "find") return null;
   if (r.name === "home" || r.name === "stations") return "home";
-  if (r.name === "library" || r.name === "likes" || r.name === "downloads") return "library";
+  if (r.name === "library" || r.name === "likes" || r.name === "downloads" || r.name === "stats") return "library";
   return "collection";
 }
 

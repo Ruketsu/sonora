@@ -91,30 +91,18 @@ export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
 
   return (
     <div className="page">
-      <h1 className="page-title">Локально</h1>
+      <h1 className="page-title">На устройстве</h1>
       <p className="muted">
         Играет с диска — без интернета и без трафика. Скачано {downloaded.length} ({fmtSize(size)}), своих файлов{" "}
         {files?.length ?? "…"}
         {inQueue > 0 && ` · в очереди на скачивание ${inQueue}`}
       </p>
 
-      <div className="wave-hero small">
-        <div>
-          <h2>Моя волна по локальным</h2>
-          <p className="muted">
-            Подбирает следующий трек по вашей истории, лайкам и похожести — работает и без интернета.
-          </p>
-        </div>
-        <button className="btn primary big" disabled={!all.length} onClick={() => startOwnWave("Волна по локальным", all)}>
-          <Icon name={waveOn && p.playing ? "pause" : "wave"} size={20} /> {waveOn ? "Играет" : "Запустить"}
-        </button>
-      </div>
-
       <div className="tabs">
         {(
           [
             ["all", `Все (${all.length})`],
-            ["downloaded", `Скачанные (${downloaded.length})`],
+            ["downloaded", `Скачанное (${downloaded.length})`],
             ["files", `Мои файлы (${own.length})`],
           ] as const
         ).map(([k, label]) => (
@@ -125,15 +113,14 @@ export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
       </div>
 
       <div className="toolbar">
-        <button className="btn" disabled={!tracks.length} onClick={() => playTracks(tracks, 0)}>
+        <button className="btn primary" disabled={!tracks.length} onClick={() => playTracks(tracks, 0)}>
           <Icon name="play" size={18} /> Слушать
         </button>
-        <button
-          className="btn"
-          disabled={!tracks.length}
-          onClick={() => playTracks([...tracks].sort(() => Math.random() - 0.5), 0)}
-        >
-          <Icon name="shuffle" size={18} /> Вперемешку
+        <button className="round-act" disabled={!tracks.length} onClick={() => playTracks([...tracks].sort(() => Math.random() - 0.5), 0)} title="Вперемешку">
+          <Icon name="shuffle" size={18} />
+        </button>
+        <button className={"round-act" + (waveOn ? " ok" : "")} disabled={!all.length} onClick={() => startOwnWave("Волна по локальным", all)} title="Волна по локальным — работает без интернета">
+          <Icon name="wave" size={18} />
         </button>
         <FilterInput placeholder="Фильтр" value={filter} onChange={setFilter} />
         <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} title="Сортировка">

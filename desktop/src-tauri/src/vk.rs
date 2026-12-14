@@ -441,7 +441,7 @@ fn progress(app: &AppHandle, done: usize, total: usize, found: usize) {
 }
 
 /// Ищет каждый трек в VK и складывает найденное в новый плейлист VK `title`.
-async fn import_vk(app: &AppHandle, vk: &VkState, title: String, items: Vec<Wanted>) -> R<TransferResult> {
+async fn import_vk(app: &AppHandle, vk: &VkState, title: String, items: Vec<Wanted>, cover: Option<String>) -> R<TransferResult> {
     let total = items.len();
     let mut ids = Vec::new();
     let mut missing = Vec::new();
@@ -455,9 +455,29 @@ async fn import_vk(app: &AppHandle, vk: &VkState, title: String, items: Vec<Want
         // VK ограничивает частоту запросов (~3 в секунду).
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
+    ids.dedup();
+    let mut seen = std::collections::HashSet::new();
+    ids.retain(|x| seen.insert(x.clone()));
     if !ids.is_empty() {
-        let created: AudioPlaylist = vk_call!(app, vk, vk.client.create_playlist(&title))?;
-        let _: () = vk_call!(app, vk, vk.client.add_to_playlist(created.id, &ids))?;
+        // Повторный перенос — дописываем недостающее в плейлист с тем же названием, а не плодим дубль.
+        let existing: Option<AudioPlaylist> = vk_call!(app, vk, vk.client.find_own_playlist(&title)).unwrap_or(None);
+        let (pid, have) = match existing {
+            Some(p) => {
+                let have: Vec<String> = vk_call!(app, vk, vk.client.playlist_ids(p.id)).unwrap_or_default();
+                (p.id, have)
+            }
+            None => {
+                let created: AudioPlaylist = vk_call!(app, vk, vk.client.create_playlist(&title))?;
+                if let Some(c) = cover.as_deref() {
+                    let _ = vk.client.set_playlist_cover(created.id, c).await;
+                }
+                (created.id, Vec::new())
+            }
+        };
+        let add: Vec<String> = ids.iter().filter(|x| !have.contains(x)).cloned().collect();
+        if !add.is_empty() {
+            let _: () = vk_call!(app, vk, vk.client.add_to_playlist(pid, &add))?;
+        }
     }
     Ok(TransferResult { title, total, added: ids.len(), missing })
 }
@@ -475,9 +495,23 @@ async fn import_yandex(app: &AppHandle, st: &crate::AppState, title: String, ite
         progress(app, i + 1, total, found.len());
         tokio::time::sleep(Duration::from_millis(120)).await;
     }
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|t| seen.insert(t.id.clone()));
     if !found.is_empty() {
-        let pl = st.client.create_playlist(&title).await.map_err(|e| e.to_string())?;
-        st.client.playlist_add_tracks(&pl.kind, &found).await.map_err(|e| e.to_string())?;
+        // Повторный перенос — дописываем в плейлист с тем же названием вместо дубля.
+        let mine = st.client.user_playlists().await.unwrap_or_default();
+        let (kind, have): (String, Vec<String>) = match mine.into_iter().find(|p| p.title.trim() == title.trim()) {
+            Some(p) => {
+                let full = st.client.playlist(&p.uid, &p.kind).await.ok();
+                let have = full.map(|f| f.tracks.into_iter().filter_map(|i| i.track).map(|t| t.id).collect()).unwrap_or_default();
+                (p.kind, have)
+            }
+            None => (st.client.create_playlist(&title).await.map_err(|e| e.to_string())?.kind, Vec::new()),
+        };
+        let add: Vec<_> = found.iter().filter(|t| !have.contains(&t.id)).cloned().collect();
+        if !add.is_empty() {
+            st.client.playlist_add_tracks(&kind, &add).await.map_err(|e| e.to_string())?;
+        }
     }
     Ok(TransferResult { title, total, added: found.len(), missing })
 }
@@ -496,13 +530,19 @@ pub async fn transfer_to_vk(
     kind: String,
 ) -> R<TransferResult> {
     let pl = st.client.playlist(&owner, &kind).await.map_err(|e| e.to_string())?;
+    let cover = pl
+        .cover
+        .as_ref()
+        .and_then(|c| c.uri.clone().or_else(|| c.items_uri.first().cloned()))
+        .or_else(|| pl.og_image.clone())
+        .map(|u| format!("https://{}", u.replace("%%", "400x400")));
     let items = pl
         .tracks
         .into_iter()
         .filter_map(|i| i.track)
         .map(|t| Wanted { artist: t.artists.first().map(|a| a.name.clone()).unwrap_or_default(), title: t.title, duration_ms: t.duration_ms.unwrap_or(0) })
         .collect();
-    import_vk(&app, &vk, pl.title, items).await
+    import_vk(&app, &vk, pl.title, items, cover).await
 }
 
 /// Плейлист VK (или «Мои аудиозаписи», если `playlist_id` не задан) → новый плейлист Яндекса.
@@ -547,7 +587,7 @@ pub async fn import_tracks(
     items: Vec<Wanted>,
 ) -> R<TransferResult> {
     if target == "vk" {
-        import_vk(&app, &vk, title, items).await
+        import_vk(&app, &vk, title, items, None).await
     } else {
         import_yandex(&app, &st, title, items).await
     }

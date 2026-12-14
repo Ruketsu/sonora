@@ -77,7 +77,7 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : a.name}
+                    {a.id && !isVk(t) && !isLocal(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -166,7 +166,6 @@ function Transport() {
           <button
             className={"icon-btn repeat" + (p.repeat !== "off" ? " on" : "")}
             onClick={cycleRepeat}
-            disabled={!!p.wave || !!p.own}
             title={p.repeat === "one" ? "Повтор трека" : p.repeat === "all" ? "Повтор очереди" : "Без повтора"}
           >
             <Icon name="repeat" size={18} />
@@ -313,7 +312,7 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpT
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : a.name}
+                    {a.id && !isVk(t) && !isLocal(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -514,6 +513,17 @@ export function LyricsPanel({ onFull, embedded }: { onFull?: () => void; embedde
  * Текст на весь экран, как караоке: размытая обложка на фоне, крупные строки,
  * текущая строка «заливается» по мере пения, клик по строке — перемотка, Esc — закрыть.
  */
+/** Текущая строка караоке: закрашивается по символам в порядке чтения, а не градиентом по всему блоку. */
+function Sung({ text, fill }: { text: string; fill: number }) {
+  const n = Math.max(0, Math.min(text.length, Math.floor(text.length * fill)));
+  return (
+    <>
+      <span className="k-sung">{text.slice(0, n)}</span>
+      <span className="k-rest">{text.slice(n)}</span>
+    </>
+  );
+}
+
 export function Karaoke({ onClose }: { onClose: () => void }) {
   const p = usePlayer();
   const t = p.queue[p.index];
@@ -569,9 +579,8 @@ export function Karaoke({ onClose }: { onClose: () => void }) {
                 key={i}
                 className={"k-line" + (i === cur ? " on" : i < cur ? " past" : "")}
                 onClick={() => seek(l.t)}
-                style={i === cur ? { ["--fill" as string]: `${fill * 100}%` } : undefined}
               >
-                {l.s || "♪"}
+                {i === cur ? <Sung text={l.s || "♪"} fill={fill} /> : l.s || "♪"}
               </div>
             ))}
             <div className="k-pad" />

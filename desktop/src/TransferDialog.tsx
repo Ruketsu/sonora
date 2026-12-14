@@ -21,22 +21,34 @@ export function TransferDialog({
   const [res, setRes] = useState<TransferResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const started = useRef(false);
+  const open = useRef(true);
   const busy = !res && !err;
+  const close = () => {
+    open.current = false;
+    if (busy) flash("Перенос продолжается в фоне — сообщу, когда закончится");
+    onClose();
+  };
 
   useEffect(() => {
     const un = listen<{ done: number; total: number; found: number }>("transfer-progress", (e) => setProg(e.payload));
     if (!started.current) {
       started.current = true;
       run()
-        .then(setRes)
-        .catch((e) => setErr(errText(e)));
+        .then((r) => {
+          setRes(r);
+          if (!open.current) flash(r.added > 0 ? `«${title}» перенесён в ${target}: ${r.added} из ${r.total}` : `«${title}»: ни одного трека не нашлось в ${target}`);
+        })
+        .catch((e) => {
+          setErr(errText(e));
+          if (!open.current) flash(`Перенос «${title}» не удался: ${errText(e)}`);
+        });
     }
     return () => void un.then((f) => f());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div className="modal-bg" onClick={() => !busy && onClose()}>
+    <div className="modal-bg" onClick={close}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>Перенос в {target}</h2>
         <p className="muted">«{title}»</p>
@@ -48,7 +60,7 @@ export function TransferDialog({
             <div className="upd-bar">
               <div style={{ width: `${prog.total ? (prog.done / prog.total) * 100 : 0}%` }} />
             </div>
-            <p className="muted small">Сервисы ограничивают частоту запросов, поэтому большой плейлист переносится несколько минут.</p>
+            <p className="muted small">Можно закрыть окно — перенос продолжится, а по окончании появится сообщение.</p>
           </>
         )}
         {res && (
@@ -56,7 +68,7 @@ export function TransferDialog({
             <p>
               {res.added > 0 ? (
                 <>
-                  Готово: в {target} создан плейлист «{res.title}», перенесено <b>{res.added}</b> из {res.total}.
+                  Готово: в {target} плейлист «{res.title}», перенесено <b>{res.added}</b> из {res.total}.
                 </>
               ) : (
                 <>Ни одного трека не нашлось в {target} — плейлист не создан.</>
@@ -76,13 +88,23 @@ export function TransferDialog({
         )}
         {err && <p className="error-text">{err}</p>}
         <div className="toolbar" style={{ justifyContent: "flex-end", marginTop: 12 }}>
-          <button className="btn" disabled={busy} onClick={onClose}>
-            Закрыть
+          <button className="btn" onClick={close}>
+            {busy ? "Свернуть" : "Закрыть"}
           </button>
         </div>
       </div>
     </div>
   );
+}
+
+/** Короткое сообщение внизу окна (перенос идёт в фоне). */
+function flash(text: string) {
+  const el = document.createElement("div");
+  el.className = "flash-msg";
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add("out"), 4500);
+  setTimeout(() => el.remove(), 5000);
 }
 
 /** Импорт публичного плейлиста или альбома Spotify по ссылке — в Яндекс или VK. */

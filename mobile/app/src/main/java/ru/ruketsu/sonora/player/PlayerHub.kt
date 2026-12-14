@@ -647,7 +647,11 @@ object PlayerHub {
     }
 
     fun cycleRepeat() {
-        if (_wave.value != null || _own.value != null) return
+        // В волне очередь бесконечная — «повтор всего» не имеет смысла, а повтор трека нужен.
+        if (_wave.value != null || _own.value != null) {
+            player.repeatMode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            return
+        }
         player.repeatMode = when (player.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE

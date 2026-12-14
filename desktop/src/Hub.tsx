@@ -194,21 +194,21 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
     },
     {
       key: "dl",
-      title: "Скачанное",
-      sub: `${downloaded.length} треков · без интернета`,
+      title: "На устройстве",
+      sub: `${downloaded.length} скачано · ${files.data ? `${files.data.length} своих файлов` : "ищу файлы…"}`,
       icon: "download",
       cls: "lib-dl",
-      tracks: downloaded,
-      open: () => nav.go({ name: "downloads", tab: "downloaded" }),
+      tracks: [...downloaded, ...(files.data ?? [])],
+      open: () => nav.go({ name: "downloads", tab: "all" }),
     },
     {
-      key: "files",
-      title: "Мои файлы",
-      sub: files.data ? `${files.data.length} треков из ваших папок` : "ищу файлы…",
-      icon: "folder",
+      key: "stats",
+      title: "Статистика",
+      sub: "Сколько слушали, топ исполнителей и треков",
+      icon: "eq",
       cls: "lib-files",
-      tracks: files.data ?? [],
-      open: () => nav.go({ name: "downloads", tab: "files" }),
+      tracks: [],
+      open: () => nav.go({ name: "stats" }),
     },
   ];
 
@@ -223,7 +223,7 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
             </span>
             <b>{c.title}</b>
             <span className="lib-sub">{c.sub}</span>
-            <button
+            {c.key !== "stats" && <button
               className="lib-play"
               disabled={!c.tracks.length}
               onClick={(e) => {
@@ -233,7 +233,7 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
               title="Слушать"
             >
               <Icon name="play" size={20} />
-            </button>
+            </button>}
           </div>
         ))}
       </div>

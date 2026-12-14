@@ -558,7 +558,11 @@ export function toggleShuffle() {
 }
 
 export function cycleRepeat() {
-  if (state.wave || state.own) return;
+  // В волне очередь бесконечная: «повтор всего» не нужен, а повтор трека — да.
+  if (state.wave || state.own) {
+    set({ repeat: state.repeat === "one" ? "off" : "one" });
+    return;
+  }
   const order: Repeat[] = ["off", "all", "one"];
   set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
 }

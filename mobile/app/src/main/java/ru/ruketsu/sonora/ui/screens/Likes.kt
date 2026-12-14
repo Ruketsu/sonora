@@ -1,5 +1,10 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import ru.ruketsu.sonora.data.playable
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +96,8 @@ import ru.ruketsu.sonora.ui.Accent2
 import ru.ruketsu.sonora.ui.Bg2
 import ru.ruketsu.sonora.ui.Bg3
 import ru.ruketsu.sonora.ui.DownloadAllButton
+import ru.ruketsu.sonora.ui.ListActions
+import ru.ruketsu.sonora.ui.ActionIcon
 import ru.ruketsu.sonora.ui.Empty
 import ru.ruketsu.sonora.ui.LoadBox
 import ru.ruketsu.sonora.ui.LocalNav
@@ -134,85 +141,181 @@ fun LikesScreen() {
         else -> ya.orEmpty() + vkOnly
     }
 
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("sonora", android.content.Context.MODE_PRIVATE) }
-    var overview by remember { mutableStateOf(prefs.getBoolean("likes_overview", false)) }
-    var open by rememberSaveable { mutableStateOf<String?>(null) } // давно/ещё/статистика внутри «Обзора»
-    var srcMenu by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) } // раздел из меню ⋮: давно/ещё/статистика/умные/волна
+    var filter by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(Sort.Added) }
+    androidx.activity.compose.BackHandler(enabled = open != null) { open = null }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            SectionHeader("Мне нравится")
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                // «Треки | Обзор»
-                Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Bg3).padding(3.dp)) {
-                    listOf(false to "Треки", true to "Обзор").forEach { (ov, label) ->
-                        Text(
-                            label,
-                            color = if (overview == ov) MaterialTheme.colorScheme.onSurface else Muted,
-                            fontWeight = if (overview == ov) FontWeight.SemiBold else null,
-                            modifier = Modifier.clip(RoundedCornerShape(9.dp))
-                                .background(if (overview == ov) Bg2 else Color.Transparent)
-                                .clickable {
-                                    overview = ov
-                                    open = null
-                                    prefs.edit().putBoolean("likes_overview", ov).apply()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Box {
-                    val label = when (source) { 1 -> "Яндекс"; 2 -> "VK"; else -> "Все" }
-                    TextButton(onClick = { srcMenu = true }) { Text("$label ▾") }
-                    androidx.compose.material3.DropdownMenu(srcMenu, { srcMenu = false }) {
-                        androidx.compose.material3.DropdownMenuItem({ Text("Все сервисы · ${(ya?.size ?: 0) + vkOnly.size}") }, { source = 0; srcMenu = false })
-                        if (account != null) androidx.compose.material3.DropdownMenuItem({ Text("Яндекс Музыка · ${ya?.size ?: 0}") }, { source = 1; srcMenu = false })
-                        if (vkUser != null) androidx.compose.material3.DropdownMenuItem({ Text("VK Музыка · ${vk.size}") }, { source = 2; srcMenu = false })
-                    }
-                }
+    if (!ready) {
+        Column(Modifier.fillMaxSize()) {
+            PageBar("Мне нравится")
+            Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                PixelCat(120.dp, pick = true)
+                Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
+                OutlinedButton(onClick = { nav.navigate(Routes.VK) }, modifier = Modifier.padding(top = 8.dp)) { Text("Подключить VK Музыку") }
             }
         }
-        if (!ready) {
+        return
+    }
+    val all = merged
+    if (all == null) {
+        Column(Modifier.fillMaxSize()) { PageBar("Мне нравится"); LoadBox(likes) {} }
+        return
+    }
+
+    // Разделы бывшего «Обзора» открываются из меню ⋮ поверх списка.
+    open?.let { sec ->
+        val titles = mapOf("forgotten" to "Давно не слушал", "never" to "Ещё не слушал", "stats" to "Статистика", "smart" to "Умные плейлисты", "wave" to "Волна по лайкам")
+        LazyColumn(Modifier.fillMaxSize()) {
             item {
-                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PixelCat(120.dp, pick = true)
-                    Text("Подключите сервис, чтобы здесь появились ваши лайки", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-                    Button(onClick = { nav.navigate(Routes.YANDEX) }) { Text("Подключить Яндекс Музыку") }
-                    OutlinedButton(onClick = { nav.navigate(Routes.VK) }, modifier = Modifier.padding(top = 8.dp)) { Text("Подключить VK Музыку") }
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { open = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+                    Text(titles[sec] ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-            }
-            return@LazyColumn
-        }
-        val all = merged
-        if (all == null) {
-            item { LoadBox(likes) {} }
-            return@LazyColumn
-        }
-        if (!overview) {
-            allLikes(all) { reloadTick++ }
-        } else if (open != null) {
-            item {
-                TextButton(onClick = { open = null }, modifier = Modifier.padding(start = 8.dp)) { Text("← Обзор") }
-                when (open) {
+                when (sec) {
                     "forgotten" -> PresetList(all, 0)
                     "never" -> PresetList(all, 1)
-                    else -> StatsView(all)
+                    "smart" -> SmartPlaylists(all)
+                    else -> NoveltyWave(all)
                 }
             }
-        } else {
-            item {
-                NoveltyWave(all)
-                OverviewCards(all) { open = it }
-                if (source == 0 && vk.size > vkOnly.size) {
-                    Text("Одинаковые треки из Яндекса и VK склеены: ${vk.size - vkOnly.size}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
-                }
-                Text("Умные плейлисты", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp))
-                SmartPlaylists(all)
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+        return
+    }
+
+    val shown = all.filtered(filter).sortedBy(sort)
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            PageBar("Мне нравится") {
+                ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Search, "Найти в списке", tint = if (searching) Accent else MaterialTheme.colorScheme.onSurface) { searching = !searching; if (!searching) filter = "" }
+            }
+            LikesHero(ya?.size ?: 0, vk.size, account != null, vkUser != null, all.size, all.sumOf { it.durationMs ?: 0 })
+            LikesActions(all, shown, sort, { sort = it }, { open = it }) { reloadTick++ }
+            if (account != null && vkUser != null) PickChips(listOf("Все", "Яндекс", "VK"), source) { source = it }
+            if (searching) ListSearch(filter, { filter = it }) { searching = false }
+            if (source == 0 && vk.size > vkOnly.size) {
+                Text("Одинаковые треки из Яндекса и VK склеены: ${vk.size - vkOnly.size}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            }
+            if (shown.isEmpty()) Text(if (filter.isBlank()) "Пока пусто" else "Ничего не нашлось", color = Muted, modifier = Modifier.padding(16.dp))
+        }
+        // Треки — отдельными элементами ленивого списка: длинный список не тормозит.
+        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Шапка: плитка с сердцем, сколько треков и сколько из каждого сервиса. */
+@Composable
+private fun LikesHero(ya: Int, vk: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF4D6D), Color(0xFFA83279)))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.Favorite, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
+        Column(Modifier.padding(start = 14.dp)) {
+            Text("$total треков", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(fmtTime(ms), color = Muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                if (hasYa) SourceTag("Яндекс $ya", Color(0xFFF2C94C), Color(0xFF1A1500))
+                if (hasVk) SourceTag("VK $vk", Color(0xFF5B8CFF), Color.White)
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun SourceTag(text: String, bg: Color, fg: Color) {
+    Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** Ряд действий: «Слушать», вперемешку, скачать всё, волна, сортировка и ⋮ (экспорт, импорт, разделы). */
+@Composable
+private fun LikesActions(all: List<Track>, shown: List<Track>, sort: Sort, onSort: (Sort) -> Unit, onOpen: (String) -> Unit, reload: () -> Unit) {
+    val ctx = LocalContext.current
+    val mode by AutoDownload.mode.collectAsState()
+    var msg by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf<List<Wanted>?>(null) }
+    var exportFormat by remember { mutableStateOf("csv") }
+    var autoDlg by remember { mutableStateOf(false) }
+    val own by PlayerHub.own.collectAsState()
+
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val items = shown.map { t ->
+                val d = Downloads.get(t.id)
+                val s = t.toSmartItem(d != null)
+                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: if (t.id.startsWith("vk:")) "https://vk.com/audio${t.id.removePrefix("vk:")}" else "https://music.yandex.ru/track/${t.id}")
+            }
+            val text = Local.exportText(exportFormat, items)
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        }.onSuccess { msg = "Сохранено: ${shown.size} треков" }.onFailure { msg = it.text() }
+    }
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }.orEmpty()
+            Local.importParse(text)
+        }.onSuccess { list -> if (list.isEmpty()) msg = "В файле не нашлось строк «Исполнитель - Название»" else importing = list }
+            .onFailure { msg = it.text() }
+    }
+
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        ru.ruketsu.sonora.ui.ListActions(
+            shown,
+            download = false,
+            more = listOf(
+                "Волна: доля нового…" to { onOpen("wave") },
+                "Давно не слушал" to { onOpen("forgotten") },
+                "Ещё не слушал" to { onOpen("never") },
+                "Умные плейлисты" to { onOpen("smart") },
+                "Скачать все лайки" to { Downloads.download(all.filter { it.playable }); msg = "Скачиваю ${all.size} треков" },
+                "Автоскачивание: ${mode.label.lowercase()}" to { autoDlg = true },
+                "Экспорт CSV" to { exportFormat = "csv"; saver.launch("Мне нравится.csv") },
+                "Экспорт M3U" to { exportFormat = "m3u"; saver.launch("Мне нравится.m3u") },
+                "Импорт из файла…" to { opener.launch(arrayOf("*/*")) },
+            ),
+        ) {
+            ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.GraphicEq, "Волна по лайкам", enabled = all.isNotEmpty(), tint = if (own == "Волна по лайкам") Accent else MaterialTheme.colorScheme.onSurface) {
+                PlayerHub.startOwnWave("Волна по лайкам", all, Local.setting(NOVELTY_KEY)?.toFloatOrNull() ?: 0f)
+            }
+            SortButton(sort, onSort)
+        }
+    }
+    msg?.let { Text(it, color = Accent2, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).clickable { msg = null }) }
+    if (autoDlg) {
+        AlertDialog(
+            onDismissRequest = { autoDlg = false },
+            title = { Text("Автоскачивание новых лайков") },
+            text = {
+                Column {
+                    AutoDownload.Mode.entries.forEach { m ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            AutoDownload.setMode(m, all.map { it.id })
+                            msg = if (m == AutoDownload.Mode.Off) "Автоскачивание выключено" else "Новые лайки будут скачиваться: ${m.label.lowercase()}"
+                            autoDlg = false
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(mode == m, null)
+                            Text(m.label, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { autoDlg = false }) { Text("Готово") } },
+        )
+    }
+    importing?.let { list ->
+        ImportDialog(list, all.map { it.id }.toSet()) { added ->
+            importing = null
+            if (added > 0) {
+                msg = "Добавлено в «Мне нравится»: $added"
+                reload()
+                PlayerHub.loadLikes()
+            }
+        }
     }
 }
 
@@ -254,101 +357,6 @@ private fun NoveltyWave(all: List<Track>) {
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
             Text("Новое ${(novelty * 100).toInt()}%", fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
-        }
-    }
-}
-
-// ---------- все лайки ----------
-
-private fun LazyListScope.allLikes(all: List<Track>, reload: () -> Unit) {
-    item { AllLikesHeader(all, reload) }
-}
-
-@Composable
-private fun AllLikesHeader(all: List<Track>, reload: () -> Unit) {
-    val ctx = LocalContext.current
-    var filter by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf(Sort.Added) }
-    val mode by AutoDownload.mode.collectAsState()
-    var msg by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf<List<Wanted>?>(null) }
-    var exportFormat by remember { mutableStateOf("csv") }
-    val shown = all.filtered(filter).sortedBy(sort)
-
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val items = shown.map { t ->
-                val d = Downloads.get(t.id)
-                val s = t.toSmartItem(d != null)
-                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: if (t.id.startsWith("vk:")) "https://vk.com/audio${t.id.removePrefix("vk:")}" else "https://music.yandex.ru/track/${t.id}")
-            }
-            val text = Local.exportText(exportFormat, items)
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
-        }.onSuccess { msg = "Сохранено: ${shown.size} треков" }.onFailure { msg = it.text() }
-    }
-    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }.orEmpty()
-            Local.importParse(text)
-        }.onSuccess { list -> if (list.isEmpty()) msg = "В файле не нашлось строк «Исполнитель - Название»" else importing = list }
-            .onFailure { msg = it.text() }
-    }
-
-    var more by remember { mutableStateOf(false) }
-    var autoDlg by remember { mutableStateOf(false) }
-    Column(Modifier.padding(top = 6.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { PlayerHub.playTracks(shown) }, enabled = shown.isNotEmpty()) { Text("Слушать") }
-            OutlinedButton(onClick = { PlayerHub.playTracks(shown.shuffled()) }, enabled = shown.isNotEmpty()) { Text("Вперемешку") }
-            Spacer(Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "Ещё", tint = Muted) }
-                androidx.compose.material3.DropdownMenu(more, { more = false }) {
-                    androidx.compose.material3.DropdownMenuItem({ Text("Скачать все") }, { more = false; Downloads.download(all) })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Автоскачивание: ${mode.label.lowercase()}") }, { more = false; autoDlg = true })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Экспорт CSV") }, { more = false; exportFormat = "csv"; saver.launch("Мне нравится.csv") })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Экспорт M3U") }, { more = false; exportFormat = "m3u"; saver.launch("Мне нравится.m3u") })
-                    androidx.compose.material3.DropdownMenuItem({ Text("Импорт…") }, { more = false; opener.launch(arrayOf("*/*")) })
-                }
-            }
-        }
-        if (autoDlg) {
-            AlertDialog(
-                onDismissRequest = { autoDlg = false },
-                title = { Text("Автоскачивание новых лайков") },
-                text = {
-                    Column {
-                        AutoDownload.Mode.entries.forEach { m ->
-                            Row(Modifier.fillMaxWidth().clickable {
-                                AutoDownload.setMode(m, all.map { it.id })
-                                msg = if (m == AutoDownload.Mode.Off) "Автоскачивание выключено" else "Новые лайки будут скачиваться: ${m.label.lowercase()}"
-                                autoDlg = false
-                            }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.RadioButton(mode == m, null)
-                                Text(m.label, modifier = Modifier.padding(start = 8.dp))
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { autoDlg = false }) { Text("Готово") } },
-            )
-        }
-        msg?.let { Text(it, color = Accent2, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).clickable { msg = null }) }
-        Text("${shown.size} треков · ${fmtTime(shown.sumOf { it.durationMs ?: 0 })}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
-        SortAndFilter(sort, { sort = it }, filter, { filter = it })
-        shown.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
-    }
-
-    importing?.let { list ->
-        ImportDialog(list, all.map { it.id }.toSet()) { added ->
-            importing = null
-            if (added > 0) {
-                msg = "Добавлено в «Мне нравится»: $added"
-                reload()
-                PlayerHub.loadLikes()
-            }
         }
     }
 }
@@ -519,14 +527,8 @@ private fun SmartView(all: List<Track>, rules: Rules, onEdit: () -> Unit, onDele
     LoadBox(res) { keys ->
         val tracks = keys.mapNotNull { byId[it] }
         Column {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { PlayerHub.playTracks(tracks) }, enabled = tracks.isNotEmpty()) { Text("Слушать") }
-                OutlinedButton(onClick = { PlayerHub.startOwnWave("Волна: ${rules.name}", tracks) }, enabled = tracks.isNotEmpty()) { Text("Волна") }
-            }
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DownloadAllButton(tracks)
-                TextButton(onClick = onEdit) { Text("Правила") }
-                TextButton(onClick = onDelete) { Text("Удалить") }
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                ListActions(tracks, more = listOf("Волна по списку" to { PlayerHub.startOwnWave("Волна: ${rules.name}", tracks) }, "Правила" to onEdit, "Удалить" to onDelete))
             }
             Text("${tracks.size} треков", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp, 8.dp))
             if (tracks.isEmpty()) Empty("Под правила пока ничего не подходит.")
@@ -589,6 +591,26 @@ private fun RulesDialog(initial: Rules, onClose: () -> Unit, onSave: (Rules) -> 
 
 // ---------- статистика ----------
 
+/** Статистика прослушиваний — отдельный экран из Медиатеки (лайки, скачанное и свои файлы). */
+@Composable
+fun StatsScreen() {
+    val account by YandexSession.account.collectAsState()
+    val vkMine by ru.ruketsu.sonora.data.Vk.mine.collectAsState()
+    val done by Downloads.done.collectAsState()
+    val files by Local.files.collectAsState()
+    val likes = rememberLoad(account?.account?.uid) { if (account == null) emptyList() else Ym.likedTracks() }
+    val all = remember(likes.data, vkMine, done, files) {
+        (likes.data.orEmpty() + vkMine.orEmpty() + done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            PageBar("Статистика")
+            if (account != null && likes.data == null) LoadBox(likes) {} else StatsView(all)
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
 @Composable
 private fun StatsView(all: List<Track>) {
     val res = rememberLoad(all) { Local.stats(itemsOf(all)) }
@@ -603,7 +625,7 @@ private fun StatsView(all: List<Track>) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile("${sum.playsWeek}", "за неделю", Modifier.weight(1f))
-                StatTile("${sum.playedTracks}/${all.size}", "лайков слушали", Modifier.weight(1f))
+                StatTile("${sum.playedTracks}", "разных треков", Modifier.weight(1f))
             }
             if (sum.totalPlays == 0) {
                 Empty("Статистика появится, когда вы послушаете что-нибудь в Sonora.")
