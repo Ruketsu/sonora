@@ -264,8 +264,9 @@ const pixel: Scene = {
     for (let i = 0; i < 3; i++)
       for (let x = 0; x < w; x += p * 2) {
         const y = pxY(i, x, w, h, t);
-        fill(g, c[2 + i], x, y, p * 2, h - y);
-        fill(g, c[5 + i], x, y, p * 2, p);
+        // Лишний пиксель ширины: при дробном масштабе экрана между столбиками видны щели.
+        fill(g, c[2 + i], x, y, p * 2 + 1, h - y);
+        fill(g, c[5 + i], x, y, p * 2 + 1, p);
       }
     for (let i = 0; i < 4; i++) {
       const x = q(w * 0.07 + i * p * 5);
