@@ -16,13 +16,14 @@ import {
   Wanted,
 } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
-import { Async, DownloadAll, FilterInput, Icon, Loader, TrackList, useAsync } from "./components";
+import { Async, Chips, DownloadAll, FilterInput, Icon, Loader, TrackList, useAsync } from "./components";
 import { download, getDownloaded, getDownloadedList, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 import { useVk } from "./vk";
+import { useSc } from "./sc";
 
-type Source = "all" | "yandex" | "vk";
+type Source = "all" | "yandex" | "vk" | "sc";
 
 /** Ключ для склейки одного и того же трека из разных сервисов. */
 function dupKey(t: Track) {
@@ -56,19 +57,28 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
     const vkOnly = (vk.mine ?? []).filter((t) => !seen.has(dupKey(t)));
     return { ya, vk: vk.mine ?? [], vkOnly, glued: (vk.mine?.length ?? 0) - vkOnly.length };
   }, [likes.data, vk.mine]);
-  const all = source === "yandex" ? merged.ya : source === "vk" ? merged.vk : [...merged.ya, ...merged.vkOnly];
-  const ready = yandexReady || vkReady;
+  const sc = useSc();
+  const all = useMemo(
+    () => (source === "yandex" ? merged.ya : source === "vk" ? merged.vk : source === "sc" ? sc.mine : [...merged.ya, ...merged.vkOnly, ...sc.mine]),
+    [source, merged, sc.mine],
+  );
+  const ready = yandexReady || vkReady || sc.mine.length > 0;
   const loading = (yandexReady && likes.data == null) || (vkReady && vk.mine == null);
 
   return (
     <div className="page">
       <div className="likes-head">
         <h1 className="page-title">Мне нравится</h1>
-        <select className="select" value={source} onChange={(e) => setSource(e.target.value as Source)} title="Сервис">
-          <option value="all">Все сервисы · {merged.ya.length + merged.vkOnly.length}</option>
-          {yandexReady && <option value="yandex">Яндекс Музыка · {merged.ya.length}</option>}
-          {vkReady && <option value="vk">VK Музыка · {merged.vk.length}</option>}
-        </select>
+        <Chips
+          items={[
+            ["all", `Все · ${merged.ya.length + merged.vkOnly.length + sc.mine.length}`],
+            ...(yandexReady ? ([["yandex", `Яндекс · ${merged.ya.length}`]] as const) : []),
+            ...(vkReady ? ([["vk", `VK · ${merged.vk.length}`]] as const) : []),
+            ...(sc.mine.length ? ([["sc", `SoundCloud · ${sc.mine.length}`]] as const) : []),
+          ]}
+          value={source}
+          onPick={setSource}
+        />
       </div>
       {!yandexReady && !vkReady ? null : (!yandexReady || !vkReady) && (
         <p className="muted small">
@@ -205,7 +215,7 @@ function AllLikes({ all, reload, onOpen }: { all: Track[]; reload: () => void; o
           ...toSmartItem(t, !!getDownloaded(t.id)),
           location:
             getDownloaded(t.id)?.file ??
-            (isVk(t) ? `https://vk.com/audio${t.id.slice(3)}` : `https://music.yandex.ru/track/${t.id}`),
+            (isVk(t) ? `https://vk.com/audio${t.id.slice(3)}` : (t.link ?? `https://music.yandex.ru/track/${t.id}`)),
         })),
       );
       setMsg(`Сохранено: ${shown.length} треков → ${path}`);

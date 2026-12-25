@@ -6,6 +6,7 @@
 //! Используется и ПК-клиентом (Tauri), и Android (через UniFFI-мост).
 
 pub mod export;
+pub mod files;
 pub mod library;
 pub mod smart;
 pub mod stats;
@@ -22,6 +23,8 @@ pub enum Error {
     Db(#[from] rusqlite::Error),
     #[error("файл: {0}")]
     Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Other(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

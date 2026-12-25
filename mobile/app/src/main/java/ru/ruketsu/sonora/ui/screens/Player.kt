@@ -1,5 +1,9 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.ui.graphics.luminance
+import coil3.toBitmap
+import coil3.request.allowHardware
+import ru.ruketsu.sonora.data.coverUrl
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.animation.core.AnimationSpec
@@ -203,6 +207,7 @@ fun PlayerScreen(onClose: () -> Unit) {
     val pull = remember { mutableFloatStateOf(0f) }
     val closeAt = with(density) { 160.dp.toPx() }
     val pullDrag = rememberDraggableState { d -> pull.floatValue = (pull.floatValue + d).coerceAtLeast(0f) }
+    val tint = coverTint(track)
     if (karaoke && track != null) {
         androidx.activity.compose.BackHandler { karaoke = false }
         KaraokeScreen(track, pos, dur, playing) { karaoke = false }
@@ -232,6 +237,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                 },
             )
             .background(Bg)
+            .background(Brush.verticalGradient(0f to tint, 0.55f to androidx.compose.ui.graphics.lerp(tint, Bg, 0.65f), 1f to Bg))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
@@ -274,7 +280,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                             val a = track.artists.firstOrNull()
                             when {
                                 a == null || a.name.isBlank() -> {}
-                                a.id.isNotBlank() && !track.isLocal && track.source != "vk" -> { onClose(); nav.navigate(Routes.artist(a.id)) }
+                                a.id.isNotBlank() && !track.isLocal && track.source != "vk" && track.source != "sc" -> { onClose(); nav.navigate(Routes.artist(a.id)) }
                                 // У VK и своих файлов нет страницы исполнителя — ищем его по имени.
                                 else -> { onClose(); nav.navigate(Routes.search(a.name)) }
                             }
@@ -344,6 +350,48 @@ fun PlayerScreen(onClose: () -> Unit) {
     }
 
     if (sleepDialog) SleepDialog(sleep) { sleepDialog = false }
+}
+
+/**
+ * Цвет фона плеера из обложки: средний по насыщенным точкам, приглушённый под тему, —
+ * чтобы белый текст читался на любой картинке. Меняется плавно вместе с треком.
+ */
+@Composable
+private fun coverTint(t: Track?): Color {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val light = Bg.luminance() > 0.5f
+    val done by Downloads.done.collectAsState()
+    val model: Any? = t?.let { x -> (x.localCover ?: done[x.id]?.cover)?.let { java.io.File(it) } ?: x.coverUrl(100) }
+    var target by remember { mutableStateOf<Color?>(null) }
+    LaunchedEffect(model, light) {
+        target = if (model == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                val req = coil3.request.ImageRequest.Builder(ctx).data(model).size(48).allowHardware(false).build()
+                val bmp = coil3.SingletonImageLoader.get(ctx).execute(req).image?.toBitmap() ?: return@runCatching null
+                tintOf(bmp, light)
+            }.getOrNull()
+        }
+    }
+    val c by androidx.compose.animation.animateColorAsState(target ?: Bg, tween(700), label = "tint")
+    return c
+}
+
+private fun tintOf(b: android.graphics.Bitmap, light: Boolean): Color? {
+    var r = 0.0; var g = 0.0; var bl = 0.0; var sum = 0.0
+    val hsv = FloatArray(3)
+    for (y in 0 until b.height step 2) for (x in 0 until b.width step 2) {
+        val p = b.getPixel(x, y)
+        android.graphics.Color.colorToHSV(p, hsv)
+        // Насыщенные и не чёрные точки важнее серого фона.
+        val w = 0.02 + hsv[1] * hsv[1] * hsv[2]
+        r += android.graphics.Color.red(p) * w; g += android.graphics.Color.green(p) * w; bl += android.graphics.Color.blue(p) * w; sum += w
+    }
+    if (sum == 0.0) return null
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.RGBToHSL((r / sum).toInt(), (g / sum).toInt(), (bl / sum).toInt(), hsl)
+    hsl[1] = if (hsl[1] < 0.08f) hsl[1] else hsl[1].coerceIn(0.3f, 0.6f) // чёрно-белую обложку не красим
+    hsl[2] = if (light) 0.82f else 0.27f
+    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
 }
 
 @Composable
@@ -505,7 +553,7 @@ private fun rememberLyrics(trackId: String): Pair<Lyrics?, String> {
         val local = Downloads.get(trackId)?.lyrics
         state = try {
             // У своих файлов («local:…») и треков VK текста из сервиса нет.
-            lyrics = local ?: if (trackId.startsWith("local:") || trackId.startsWith("vk:")) null else Ym.lyrics(trackId)
+            lyrics = local ?: if (trackId.startsWith("local:") || trackId.startsWith("vk:") || trackId.startsWith("sc:")) null else Ym.lyrics(trackId)
             if (lyrics == null) "none" else "ok"
         } catch (e: Exception) {
             e.text()
@@ -635,11 +683,7 @@ private fun SwipeCover(track: Track) {
 private fun QueueOrHistory() {
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-            listOf("Очередь", "История").forEachIndexed { i, t ->
-                androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) })
-            }
-        }
+        PickChips(listOf("Очередь", "История"), tab) { tab = it }
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             if (tab == 0) QueuePane() else HistoryPane()
         }

@@ -1,13 +1,15 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Album, api, Artist, artistCover, artistNames, cover, localToTrack, Playlist, playlistCover, Track, vkPlaylistCover, VkPlaylist } from "./api";
+import { Album, api, Artist, artistCover, artistNames, cover, localToTrack, Playlist, playlistCover, ScPlaylist, Track, vkPlaylistCover, VkPlaylist } from "./api";
 import { Card, Icon, Loader, TrackList, useAsync } from "./components";
 import { getDownloadedList, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks } from "./player";
 import { useVk } from "./vk";
+import { useSc } from "./sc";
+import { ScLinkDialog } from "./ScView";
 import { ChartPreview } from "./views";
 
-type Src = "all" | "yandex" | "vk";
+type Src = "all" | "yandex" | "vk" | "sc";
 
 /** Горизонтальная полка карточек с заголовком и ссылкой «Все ›». */
 function Shelf({ title, more, onMore, children }: { title: string; more?: string; onMore?: () => void; children: ReactNode }) {
@@ -39,8 +41,12 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
     setSrc(s);
     localStorage.setItem("coll_src", s);
   };
-  const ya = yandexReady && src !== "vk";
-  const vkOn = vkReady && src !== "yandex";
+  const ya = yandexReady && (src === "all" || src === "yandex");
+  const vkOn = vkReady && (src === "all" || src === "vk");
+  const sc = useSc();
+  const scOn = src === "sc" || (src === "all" && (!!sc.user || sc.mine.length > 0));
+  const scPl = useAsync(() => (sc.user ? api.scPlaylists(sc.user.id) : Promise.resolve([] as ScPlaylist[])), [sc.user?.id]);
+  const [link, setLink] = useState(false);
   const none = Promise.resolve([] as never[]);
   const mine = useAsync(() => (yandexReady ? api.myPlaylists() : none), [yandexReady]);
   const likedPl = useAsync(() => (yandexReady ? api.likedPlaylists() : none), [yandexReady]);
@@ -63,6 +69,7 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
               ["all", "Все"],
               ["yandex", "Яндекс"],
               ["vk", "VK"],
+              ["sc", "SoundCloud"],
             ] as const
           ).map(([k, label]) => (
             <button key={k} className={"chip" + (src === k ? " on" : "")} onClick={() => pick(k)}>
@@ -72,11 +79,30 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
         </div>
       </div>
 
-      {!yandexReady && !vkReady && <div className="empty">Подключите Яндекс Музыку или VK в настройках — здесь появятся плейлисты, альбомы и исполнители.</div>}
+      {link && <ScLinkDialog onClose={() => setLink(false)} />}
+      {/* Треки сервисов — первыми и крупно: раньше их искали под плейлистами. */}
+      {(vkOn || scOn || (src === "vk" && !vkReady)) && (
+        <div className="lib-cards svc">
+          {vkOn && (
+            <ServiceCard cls="svc-vk" icon="music" title="Мои аудио VK" sub={vk.mine ? `${vk.mine.length} треков · они же лайки VK` : "загружаю…"} tracks={vk.mine ?? []} onOpen={() => nav.go({ name: "vk", tab: "mine" })} />
+          )}
+          {src === "vk" && !vkReady && <ServiceCard cls="svc-vk" icon="user" title="Войти в VK" sub="Свои аудио, плейлисты и подборки" onOpen={() => nav.go({ name: "vk" })} />}
+          {scOn &&
+            (!sc.user && !sc.mine.length ? (
+              <ServiceCard cls="svc-sc" icon="plus" title="Подключить SoundCloud" sub="По ссылке на профиль, без пароля" onOpen={() => setLink(true)} />
+            ) : (
+              <ServiceCard cls="svc-sc" icon="heart" title="Лайки SoundCloud" sub={`${sc.mine.length} треков${sc.user ? ` · ${sc.user.name}` : ""}`} tracks={sc.mine} onOpen={() => nav.go({ name: "sc", tab: "likes" })} />
+            ))}
+          {vkOn && <ServiceCard cls="svc-plain" icon="wave" title="Подборки VK" sub="Рекомендации и новинки" onOpen={() => nav.go({ name: "vk", tab: "catalog" })} />}
+          {src === "sc" && <ServiceCard cls="svc-plain" icon="search" title="Поиск в SoundCloud" sub="Треки и плейлисты" onOpen={() => nav.go({ name: "sc", tab: "search" })} />}
+        </div>
+      )}
+
+      {!yandexReady && !vkReady && !scOn && <div className="empty">Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.</div>}
       {loading && !yaLists.length && !(vkPl.data ?? []).length && <Loader />}
 
-      {(yaLists.length > 0 || (vkOn && (vkPl.data ?? []).length > 0)) && (
-        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
+      {((ya && yaLists.length > 0) || (vkOn && (vkPl.data ?? []).length > 0) || (scOn && (scPl.data ?? []).length > 0)) && (
+        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : src === "sc" ? nav.go({ name: "sc", tab: "playlists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
           {ya &&
             yaLists.map((p) => (
               <Card
@@ -94,8 +120,12 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
                 image={vkPlaylistCover(p)}
                 title={p.title}
                 subtitle={`VK · ${p.count}`}
-                onClick={() => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title })}
+                onClick={() => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title, cover: vkPlaylistCover(p) })}
               />
+            ))}
+          {scOn &&
+            (scPl.data ?? []).map((p) => (
+              <Card key={"s" + p.id} image={p.cover ?? undefined} title={p.title} subtitle={`SoundCloud · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
             ))}
         </Shelf>
       )}
@@ -113,20 +143,6 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
           {(artists.data as Artist[]).map((a) => (
             <Card key={a.id} round image={artistCover(a)} title={a.name} onClick={() => nav.go({ name: "artist", id: a.id })} />
           ))}
-        </Shelf>
-      )}
-
-      {vkOn && (
-        <Shelf title="VK Музыка">
-          <button className="hub-link" onClick={() => nav.go({ name: "vk", tab: "mine" })}>
-            <Icon name="music" size={22} /> Мои аудиозаписи
-          </button>
-          <button className="hub-link" onClick={() => nav.go({ name: "vk", tab: "catalog" })}>
-            <Icon name="wave" size={22} /> Подборки VK
-          </button>
-          <button className="hub-link" onClick={() => nav.go({ name: "vk", tab: "search" })}>
-            <Icon name="search" size={22} /> Поиск в VK
-          </button>
         </Shelf>
       )}
 
@@ -161,18 +177,45 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
   );
 }
 
+/** Крупная карточка сервиса: открыть список или сразу слушать. */
+function ServiceCard({ cls, icon, title, sub, tracks, onOpen }: { cls: string; icon: string; title: string; sub: string; tracks?: Track[]; onOpen: () => void }) {
+  return (
+    <div className={"lib-card " + cls} onClick={onOpen} role="button">
+      <span className="lib-ico">
+        <Icon name={icon} size={24} />
+      </span>
+      <b>{title}</b>
+      <span className="lib-sub">{sub}</span>
+      {tracks && (
+        <button
+          className="lib-play"
+          disabled={!tracks.length}
+          onClick={(e) => {
+            e.stopPropagation();
+            playTracks(tracks);
+          }}
+          title="Слушать"
+        >
+          <Icon name="play" size={20} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** «Медиатека»: три большие карточки (лайки, скачанное, свои файлы) и недавно прослушанное. */
 export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
   const nav = useNav();
   const vk = useVk();
+  const sc = useSc();
   const dl = useDownloads();
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
   const files = useAsync(() => api.localScan().then((l) => l.map(localToTrack)), []);
   const liked = useMemo(() => {
     const ya = likes.data ?? [];
     const seen = new Set(ya.map((t) => t.id));
-    return [...ya, ...(vk.mine ?? []).filter((t) => !seen.has(t.id))];
-  }, [likes.data, vk.mine]);
+    return [...ya, ...(vk.mine ?? []).filter((t) => !seen.has(t.id)), ...sc.mine];
+  }, [likes.data, vk.mine, sc.mine]);
   const downloaded = useMemo(() => getDownloadedList(), [dl.done]);
   const [hist, setHist] = useState<Track[] | null>(null);
   useEffect(() => {
@@ -186,7 +229,7 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
     {
       key: "likes",
       title: "Мне нравится",
-      sub: likes.loading && yandexReady ? "загружаю…" : `${liked.length} треков · ${[yandexReady && "Яндекс", vk.user && "VK"].filter(Boolean).join(", ") || "нет сервисов"}`,
+      sub: likes.loading && yandexReady ? "загружаю…" : `${liked.length} треков · ${[yandexReady && "Яндекс", vk.user && "VK", sc.mine.length > 0 && "SoundCloud"].filter(Boolean).join(", ") || "нет сервисов"}`,
       icon: "heart",
       cls: "lib-likes",
       tracks: liked,
@@ -240,6 +283,9 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
       <section className="section">
         <div className="section-head">
           <h2>Недавно слушали</h2>
+          <button className="link" onClick={() => nav.go({ name: "history" })}>
+            Вся история ›
+          </button>
         </div>
         {hist == null ? <Loader /> : hist.length ? <TrackList tracks={hist} /> : <div className="empty">Здесь появятся треки, которые вы слушали</div>}
       </section>
@@ -279,7 +325,7 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
         <button
           key={`${p.owner_id}_${p.id}`}
           className={"side-item" + (route.name === "vkPlaylist" && route.id === p.id ? " on" : "")}
-          onClick={() => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title })}
+          onClick={() => nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title, cover: vkPlaylistCover(p) })}
           title={p.title}
         >
           <SideCover src={vkPlaylistCover(p)} />

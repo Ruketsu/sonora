@@ -149,6 +149,7 @@ object Vk {
     /** Выход: кроме токена стираем и сессию VK в WebView — иначе повторный вход застревает на пустой странице. */
     fun logout() {
         clear()
+        mineFile.delete()
         val cm = CookieManager.getInstance()
         val hosts = listOf("vk.ru", "vk.com", "id.vk.ru", "id.vk.com", "login.vk.ru", "login.vk.com", "oauth.vk.ru", "oauth.vk.com", "m.vk.ru", "m.vk.com")
         for (h in hosts) {
@@ -286,13 +287,29 @@ object Vk {
         }
     }
 
+    private val mineFile by lazy { File(app.filesDir, "vk_mine.json") }
+
     fun loadMine() {
         scope.launch {
+            val uid = _user.value?.id ?: 0
+            // Сначала — список с прошлого раза: большие медиатеки VK отдаёт несколько секунд.
+            if (_mine.value == null) {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { decode<List<Track>>(mineFile.readText()) }.getOrNull()
+                }?.takeIf { prefs.getLong("vk_mine_uid", 0) == uid }
+                if (saved != null && _mine.value == null) {
+                    _mine.value = saved
+                    syncLiked()
+                }
+            }
             try {
-                val list: List<VkAudio> = decode(call { my(10_000u) })
-                _mine.value = list.map { it.toTrack() }
+                val json = call { my(10_000u) }
+                val list = withContext(Dispatchers.Default) { decode<List<VkAudio>>(json).map { it.toTrack() } }
+                _mine.value = list
                 _mineError.value = null
                 syncLiked()
+                withContext(Dispatchers.IO) { runCatching { mineFile.writeText(Ym.json.encodeToString(list)) } }
+                prefs.edit().putLong("vk_mine_uid", uid).apply()
             } catch (e: Exception) {
                 _mineError.value = e.text()
             }
@@ -372,6 +389,11 @@ object Vk {
     }
 
     private fun safe(t: Track) = t.id.removePrefix("vk:").filter { it.isDigit() || it == '_' || it == '-' }
+
+    /** Свежая ссылка на поток: плеер начинает играть, не дожидаясь всего файла. */
+    suspend fun streamUrl(t: Track): String = call { streamUrl(t.vkId ?: t.id.removePrefix("vk:")) }
+
+    val userAgent: String by lazy { client.userAgent() }
 
     /** Файл трека в кэше для плеера (блокирующий вызов — только на фоновом потоке). */
     suspend fun cached(t: Track): String {

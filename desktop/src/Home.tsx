@@ -1,16 +1,44 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Horizon } from "./Horizon";
 import { api, cover, localToTrack, StationInfo, Track } from "./api";
 import { FilterInput, Icon, useAsync } from "./components";
 import { getDownloadedList } from "./downloads";
 import { useNav } from "./nav";
-import { isVkWave, startOwnWave, startVkWave, startWave, toggle, usePlayer } from "./player";
+import { isMyWave, isVkWave, setWaveFilters, startOwnWave, startVkWave, startWave, toggle, usePlayer } from "./player";
 import { useVk } from "./vk";
+import { useSc } from "./sc";
 
-/** Какая волна выбрана на главной: общая (все сервисы и файлы), Яндекса или VK. */
-export type WaveSrc = "all" | "yandex" | "vk";
-const SRC_KEY = "wave_src";
-export const ALL_WAVE = "Моя волна · Общая";
+/** Источники волны на главной. */
+type Src = "yandex" | "vk" | "sc" | "files";
+const SRC: { key: Src; name: string; color: string }[] = [
+  { key: "yandex", name: "Яндекс", color: "#ff8a1e" },
+  { key: "vk", name: "VK", color: "#3f7ee8" },
+  { key: "sc", name: "SoundCloud", color: "#e2471a" },
+  { key: "files", name: "Файлы", color: "#2fa36b" },
+];
+const SEL_KEY = "wave_srcs";
+
+/** Отмеченные источники; старый выбор «Общая · Яндекс · VK» переносится. */
+let picked: Src[] = (() => {
+  const all = SRC.map((s) => s.key);
+  const saved = (localStorage.getItem(SEL_KEY) ?? "").split(",").filter((k): k is Src => all.includes(k as Src));
+  const old = localStorage.getItem("wave_src") as Src | null;
+  return saved.length ? saved : old && all.includes(old) ? [old] : all;
+})();
+const selListeners = new Set<() => void>();
+function setPicked(s: Src[]) {
+  picked = s;
+  localStorage.setItem(SEL_KEY, s.join(","));
+  selListeners.forEach((l) => l());
+}
+const usePicked = () =>
+  useSyncExternalStore(
+    (l) => {
+      selListeners.add(l);
+      return () => selListeners.delete(l);
+    },
+    () => picked,
+  );
 
 const FAV_KEY = "fav_stations";
 const RECENT_KEY = "recent_stations";
@@ -44,47 +72,42 @@ export function useFavStations() {
 /** Включить станцию Яндекса целиком (не фильтром) и запомнить её в недавних. */
 export function playStation(s: StationInfo) {
   writeList(RECENT_KEY, [s.id, ...readList(RECENT_KEY).filter((x) => x !== s.id)].slice(0, 12));
-  localStorage.setItem(SRC_KEY, "yandex");
+  setPicked(["yandex"]);
   void startWave(s.id, s.name);
 }
-
-/** Лайки всех сервисов + скачанное + свои файлы — набор для общей волны. */
-async function allTracks(yandexReady: boolean, vkMine: Track[] | null | undefined): Promise<Track[]> {
-  const out: Track[] = [];
-  const seen = new Set<string>();
-  const add = (t: Track) => {
-    if (!seen.has(t.id)) {
-      seen.add(t.id);
-      out.push(t);
-    }
-  };
-  if (yandexReady) (await api.likedTracks().catch(() => [] as Track[])).forEach(add);
-  (vkMine ?? []).forEach(add);
-  getDownloadedList().forEach(add);
-  (await api.localScan().catch(() => [])).map(localToTrack).forEach(add);
-  return out;
-}
-
-const SRC_COLOR: Record<WaveSrc, string> = { all: "var(--accent)", yandex: "#ff8a1e", vk: "#3f7ee8" };
 
 export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const nav = useNav();
   const p = usePlayer();
   const vk = useVk();
-  const [src, setSrcState] = useState<WaveSrc>(() => (localStorage.getItem(SRC_KEY) as WaveSrc) || "all");
-  const setSrc = (s: WaveSrc) => {
-    setSrcState(s);
-    localStorage.setItem(SRC_KEY, s);
-  };
+  const sc = useSc();
+  const chosen = usePicked();
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { fav } = useFavStations();
   const forYou = useAsync(() => (yandexReady ? api.stations() : Promise.resolve([] as StationInfo[])), [yandexReady]);
   const all = useAsync(() => (yandexReady ? api.stationsAll() : Promise.resolve([] as StationInfo[])), [yandexReady]);
 
-  // Что сейчас играет: волна этого источника?
-  const active: WaveSrc | null = p.wave ? "yandex" : isVkWave() ? "vk" : p.own?.title === ALL_WAVE ? "all" : null;
-  const mine = active === src;
+  const connected: Src[] = SRC.map((x) => x.key).filter((k) => (k === "yandex" ? yandexReady : k === "vk" ? !!vk.user : k === "sc" ? !!sc.user || sc.mine.length > 0 : true));
+  const sel = connected.filter((k) => chosen.includes(k));
+  const names = SRC.filter((x) => sel.includes(x.key)).map((x) => x.name);
+  const only = sel.length === 1 ? sel[0] : null;
+  const ownTitle = "Моя волна · " + (sel.length === connected.length && sel.length > 2 ? "всё вместе" : names.join(", "));
+  // Один Яндекс или один VK — их собственная волна, любое сочетание — общая из вашей музыки.
+  const mine = only === "yandex" ? !!p.wave : only === "vk" ? isVkWave() && p.own?.title === "Волна VK" : sel.length > 0 && p.own?.title === ownTitle;
   const playingHere = mine && p.playing;
+
+  const connect = (k: Src) => (k === "yandex" ? nav.go({ name: "collection", tab: "playlists" }) : k === "vk" ? nav.go({ name: "vk" }) : nav.go({ name: "sc" }));
+  const toggleSrc = (k: Src) => {
+    setHint(null);
+    if (!connected.includes(k)) {
+      setPicked([...chosen.filter((x) => x !== k), k]);
+      connect(k);
+    } else if (!sel.includes(k)) setPicked([...sel, k]);
+    else if (sel.length > 1) setPicked(sel.filter((x) => x !== k));
+    else setHint("Нужен хотя бы один источник");
+  };
 
   const shelf = useMemo(() => {
     const byId = new Map([...(forYou.data ?? []), ...(all.data ?? [])].map((s) => [s.id, s]));
@@ -110,61 +133,84 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   }, [fav, forYou.data, all.data, p.wave?.station]);
 
   const play = async () => {
+    setHint(null);
+    if (!sel.length) return connect(chosen[0]);
     if (mine) return toggle();
-    if (src === "yandex") return void startWave();
-    if (src === "vk") return void startVkWave();
+    if (only === "yandex") return void startWave();
+    if (only === "vk") return void startVkWave();
     setBusy(true);
     try {
-      const tracks = await allTracks(yandexReady, vk.mine);
-      if (tracks.length) await startOwnWave(ALL_WAVE, tracks, 0.3);
+      const out = new Map<string, Track>();
+      const add = (l: Track[]) => l.forEach((t) => t.available !== false && !t.preview && !out.has(t.id) && out.set(t.id, t));
+      if (sel.includes("yandex")) add(await api.likedTracks().catch(() => [] as Track[]));
+      if (sel.includes("vk")) add(vk.mine ?? []);
+      if (sel.includes("sc")) add(sc.mine);
+      if (sel.includes("files")) {
+        add(getDownloadedList());
+        add((await api.localScan().catch(() => [])).map(localToTrack));
+      }
+      // «Новое» подмешивается из Яндекса — только если он отмечен.
+      if (out.size) await startOwnWave(ownTitle, [...out.values()], sel.includes("yandex") ? 0.3 : 0);
+      else setHint("Здесь пока нет треков — отметьте ещё один источник");
     } finally {
       setBusy(false);
     }
   };
 
-  const canPlay = src === "yandex" ? yandexReady : src === "vk" ? !!vk.user : true;
-  const title = mine && p.wave && p.wave.station !== "user:onyourwave" && !p.wave.station.startsWith("wave:") ? p.wave.title : "Моя волна";
-  const sub =
-    src === "all"
-      ? "Яндекс, VK и ваши файлы — вперемешку"
-      : src === "yandex"
-        ? yandexReady
-          ? "По вашему вкусу в Яндекс Музыке"
-          : "Войдите в Яндекс Музыку в настройках"
-        : vk.user
+  const title = mine && p.wave && !isMyWave(p.wave.station) ? p.wave.title : "Моя волна";
+  const sub = hint
+    ? hint
+    : !sel.length
+      ? `Подключите ${SRC.find((x) => x.key === chosen[0])?.name}, чтобы слушать`
+      : only === "yandex"
+        ? p.waveFilters.length
+          ? p.waveFilters.map((f) => f.name).join(" · ")
+          : "По вашему вкусу в Яндекс Музыке"
+        : only === "vk"
           ? "Рекомендации VK Музыки"
-          : "Подключите VK в настройках";
+          : only === "sc"
+            ? "Ваши лайки SoundCloud"
+            : only === "files"
+              ? "Скачанное и свои файлы, без интернета"
+              : names.join(", ").replace(", Файлы", ", файлы") + " — вперемешку";
+  // Один источник — его цвет, два — переход между ними, больше — цвет темы.
+  const colors = SRC.filter((x) => sel.includes(x.key)).map((x) => x.color);
 
   return (
     <div className="page wave-home">
-      <div className="seg big">
-        {(
-          [
-            ["all", "Общая"],
-            ["yandex", "Яндекс"],
-            ["vk", "VK"],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} className={src === k ? "on " + k : ""} onClick={() => setSrc(k)}>
-            {label}
-          </button>
-        ))}
+      <div className="src-picks">
+        {SRC.map((x) => {
+          const ready = connected.includes(x.key);
+          const on = sel.includes(x.key);
+          return (
+            <button key={x.key} className={"src-pick" + (on ? " on" : "")} style={{ ["--c" as string]: x.color }} onClick={() => toggleSrc(x.key)} title={ready ? (on ? "Убрать из волны" : "Добавить в волну") : "Подключить"}>
+              {(on || !ready) && <Icon name={on ? "check" : "plus"} size={15} />}
+              {x.name}
+            </button>
+          );
+        })}
       </div>
 
-<div className="horizon">
-        <Horizon color={SRC_COLOR[src]} playing={playingHere} />
+      <div className="horizon">
+        <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} />
         <div className="horizon-row">
-          <button className="wave-play" onClick={() => (canPlay ? void play() : nav.go({ name: "settings" }))} title={playingHere ? "Пауза" : "Слушать"}>
+          <button className="wave-play" onClick={() => void play()} title={playingHere ? "Пауза" : "Слушать"}>
             {busy || (mine && p.loading) ? <span className="spin" /> : <Icon name={playingHere ? "pause" : "play"} size={30} />}
           </button>
           <div className="horizon-text">
             <h1 className="wave-title">{title}</h1>
             <p className="muted wave-sub">{sub}</p>
+            {sel.includes("yandex") && (
+              <button className="tune-btn" onClick={() => setFilterOpen(true)}>
+                <Icon name="eq" size={15} /> {p.waveFilters.length ? `Фильтры: ${p.waveFilters.length}` : "Настроить"}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {src !== "vk" && yandexReady && (
+      {filterOpen && <FilterDialog all={all.data} onClose={() => setFilterOpen(false)} />}
+      {sel.includes("yandex") && (
         <div className="wave-stations">
           <div className="st-row">
             {shelf.map(({ s, fav: f }) => (
@@ -176,6 +222,81 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+const FILTER_GROUPS = [
+  ["Настроение", "mood"],
+  ["Занятие", "activity"],
+  ["Жанр", "genre"],
+  ["Эпоха", "epoch"],
+  ["Язык", "local-language"],
+] as const;
+
+/** «Настроить волну»: до трёх станций Яндекса сразу. */
+function FilterDialog({ all, onClose }: { all: StationInfo[] | null; onClose: () => void }) {
+  const p = usePlayer();
+  const [pick, setPick] = useState(p.waveFilters);
+  const [more, setMore] = useState<string[]>([]);
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal filter-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="filter-head">
+          <div>
+            <h2>Настроить волну</h2>
+            <p className="muted small">До трёх сразу. Работает в волне Яндекса.</p>
+          </div>
+          <span className="grow" />
+          {pick.length > 0 && (
+            <button className="btn" onClick={() => setPick([])}>
+              Сбросить
+            </button>
+          )}
+          <button
+            className="btn primary"
+            onClick={() => {
+              setPicked(["yandex"]);
+              setWaveFilters(pick);
+              onClose();
+            }}
+          >
+            <Icon name="play" size={16} /> Слушать
+          </button>
+        </div>
+        <div className="filter-body">
+          {!all && <p className="muted">Загружаю станции…</p>}
+          {FILTER_GROUPS.map(([name, kind]) => {
+            const seen = new Set<string>();
+            const list = (all ?? []).filter((s) => s.kind === kind && !seen.has(s.id) && !!seen.add(s.id));
+            if (!list.length) return null;
+            const open = more.includes(name);
+            return (
+              <section key={name}>
+                <h4>{name}</h4>
+                <div className="filter-chips">
+                  {/* Выбранное видно всегда, даже если группа свёрнута. */}
+                  {list
+                    .filter((s, i) => open || i < 14 || pick.some((x) => x.id === s.id))
+                    .map((s) => {
+                      const on = pick.some((x) => x.id === s.id);
+                      return (
+                        <button key={s.id} className={"chip" + (on ? " on" : "")} onClick={() => setPick(on ? pick.filter((x) => x.id !== s.id) : [...pick, { id: s.id, name: s.name }].slice(-3))}>
+                          {s.name}
+                        </button>
+                      );
+                    })}
+                  {list.length > 14 && (
+                    <button className="link" onClick={() => setMore(open ? more.filter((x) => x !== name) : [...more, name])}>
+                      {open ? "Свернуть" : `Ещё ${list.length - 14}`}
+                    </button>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

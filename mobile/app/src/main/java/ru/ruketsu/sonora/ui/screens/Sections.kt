@@ -105,53 +105,6 @@ import ru.ruketsu.sonora.ui.rememberLoad
 
 // ---------- общие куски ----------
 
-@Composable
-fun SectionHeader(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        action?.invoke()
-        val nav = LocalNav.current
-        IconButton(onClick = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }) {
-            Icon(Icons.Default.Settings, "Настройки", tint = Muted)
-        }
-    }
-}
-
-/** Карточка «своей волны» с кнопкой запуска. */
-@Composable
-fun OwnWaveCard(title: String, text: String, tracks: List<Track>) {
-    val own by PlayerHub.own.collectAsState()
-    val playing by PlayerHub.playing.collectAsState()
-    val on = own == title
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.4f), Accent2.copy(alpha = 0.2f), Bg3)))
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(text, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-        }
-        Box(
-            Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(if (tracks.isEmpty()) Muted else Color.White)
-                .clickable(enabled = tracks.isNotEmpty()) { if (on) PlayerHub.toggle() else PlayerHub.startOwnWave(title, tracks) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(if (on && playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Запустить волну", tint = Color.Black)
-        }
-    }
-}
-
 internal enum class Sort(val label: String) { Added("Новые"), Artist("Исполнитель"), Title("Название"), Duration("Длительность") }
 
 internal fun List<Track>.sortedBy(s: Sort): List<Track> = when (s) {
@@ -165,23 +118,6 @@ internal fun List<Track>.filtered(q: String): List<Track> {
     val f = q.trim().lowercase()
     if (f.isEmpty()) return this
     return filter { "${it.title} ${it.artistNames} ${it.albums.firstOrNull()?.title.orEmpty()}".lowercase().contains(f) }
-}
-
-@Composable
-internal fun SortAndFilter(sort: Sort, onSort: (Sort) -> Unit, filter: String, onFilter: (String) -> Unit) {
-    OutlinedTextField(
-        filter,
-        onFilter,
-        placeholder = { Text("Фильтр") },
-        trailingIcon = { if (filter.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onFilter("") }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-    )
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(Sort.entries) { s ->
-            FilterChip(sort == s, { onSort(s) }, { Text(s.label) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent))
-        }
-    }
 }
 
 /** Шапка страницы: «назад» (если есть куда), заголовок, значки справа. */
@@ -249,16 +185,6 @@ internal fun PickChips(items: List<String>, selected: Int, onPick: (Int) -> Unit
     }
 }
 
-@Composable
-internal fun SourceChip(label: String, on: Boolean) {
-    Text(
-        (if (on) "✓ " else "") + label,
-        color = if (on) Accent2 else Muted,
-        fontSize = 13.sp,
-        modifier = Modifier.clip(RoundedCornerShape(15.dp)).background(Bg3).padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
-
 // ---------- Яндекс Музыка ----------
 
 /** Показывает содержимое Яндекса только после входа; до этого — форму входа. */
@@ -273,50 +199,24 @@ fun YandexGate(content: @Composable () -> Unit) {
     }
 }
 
+/** Вход в Яндекс; после него сразу открывается «Коллекция» — отдельного раздела больше нет. */
 @Composable
 fun YandexScreen() {
-    var tab by rememberSaveable { mutableStateOf(0) }
-    val account by YandexSession.account.collectAsState()
-    var askLogout by remember { mutableStateOf(false) }
+    val nav = LocalNav.current
     YandexGate {
-        Column(Modifier.fillMaxSize()) {
-            val a = account
-            val plus = a?.plus?.hasPlus == true
-            SectionHeader(
-                "Яндекс Музыка",
-                listOfNotNull(a?.account?.displayName ?: a?.account?.login, if (plus) "Плюс активен" else "без Плюса — 30 сек").joinToString(" · "),
-            ) {
-                IconButton(onClick = { askLogout = true }) { Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = Muted) }
-            }
-            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
-                listOf("Главная", "Поиск", "Нравится", "Коллекция").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) })
-                }
-            }
-            when (tab) {
-                0 -> HomeScreen()
-                1 -> SearchScreen()
-                2 -> LikedTracks()
-                else -> CollectionScreen()
+        LaunchedEffect(Unit) {
+            nav.navigate(Routes.COLLECTION) {
+                popUpTo(Routes.YANDEX) { inclusive = true }
+                launchSingleTop = true
             }
         }
     }
-    if (askLogout) {
-        AlertDialog(
-            onDismissRequest = { askLogout = false },
-            title = { Text("Выйти из Яндекс Музыки?") },
-            text = { Text("Загрузки и свои файлы останутся на устройстве.") },
-            confirmButton = { TextButton(onClick = { askLogout = false; YandexSession.logout() }) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } },
-        )
-    }
 }
-
 
 // ---------- Локально ----------
 
 /** Путь в файловой системе из папки, выбранной системным диалогом (SAF). */
-private fun treeToPath(uri: Uri): String? = runCatching {
+internal fun treeToPath(uri: Uri): String? = runCatching {
     val docId = DocumentsContract.getTreeDocumentId(uri) // «primary:Music/Rock»
     val volume = docId.substringBefore(':')
     val rel = docId.substringAfter(':', "")

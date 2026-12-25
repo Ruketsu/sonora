@@ -38,11 +38,20 @@ function palette(base: RGB): { glow: RGB; layers: RGB[]; edges: RGB[] } {
   };
 }
 
+/** Один цвет — его оттенки; два — дальняя волна от первого, ближняя от второго, средняя между ними. */
+function blend(c: RGB[]) {
+  if (c.length < 2) return palette(c[0]);
+  const mid = c[0].map((v, i) => Math.round((v + c[1][i]) / 2)) as RGB;
+  const p = [c[0], mid, c[1]].map(palette);
+  return { glow: p[0].glow, layers: p.map((x, i) => x.layers[i]), edges: p.map((x, i) => x.edges[i]) };
+}
+
 /**
  * «Горизонт»: слои волн во всю ширину и свечение-«солнце» над ними.
  * На паузе волны почти спокойны, при игре — выше и быстрее.
  */
-export function Horizon({ color, playing }: { color: string; playing: boolean }) {
+export function Horizon({ colors, playing }: { colors: string[]; playing: boolean }) {
+  const color = colors.join("|");
   const ref = useRef<HTMLCanvasElement>(null);
   const state = useRef({ playing, color });
   state.current = { playing, color };
@@ -77,7 +86,7 @@ export function Horizon({ color, playing }: { color: string; playing: boolean })
       const { playing, color } = state.current;
       if (color !== key) {
         key = color;
-        pal = palette(rgbOf(probe, color));
+        pal = blend(color.split("|").map((c) => rgbOf(probe, c)));
       }
       amp += ((playing ? 1 : 0) - amp) * 0.04;
       if (!reduce && !document.hidden) t += dt * (0.35 + amp * 0.9);
@@ -97,13 +106,13 @@ export function Horizon({ color, playing }: { color: string; playing: boolean })
 
       // три слоя волн: дальний → ближний
       const layers: [number, number, [number, number, number]][] = [
-        [0.5, 0.9, pal.layers[0]],
-        [0.64, 0.95, pal.layers[1]],
-        [0.8, 1, pal.layers[2]],
+        [0.58, 0.9, pal.layers[0]],
+        [0.7, 0.95, pal.layers[1]],
+        [0.84, 1, pal.layers[2]],
       ];
       const step = Math.max(6, Math.round(W / 160));
       layers.forEach(([base, alpha, c], i) => {
-        const a = (14 + amp * 26) * (1 + i * 0.25) * s;
+        const a = (14 + amp * 16) * (1 + i * 0.25) * s;
         const fx = 6 / W; // ~ одна-две «горбины» на ширину
         const crest = new Path2D();
         g.beginPath();

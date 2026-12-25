@@ -46,7 +46,7 @@ impl AppClient {
             AppClient::VkAndroid => "hHbZxrka2uZ6jB1inYsH",
         }
     }
-    fn ua(self) -> &'static str {
+    pub fn ua(self) -> &'static str {
         match self {
             AppClient::Web => WEB_UA,
             AppClient::Kate => UA,
@@ -162,7 +162,7 @@ impl VkClient {
         let http = reqwest::Client::builder()
             .default_headers(h)
             .gzip(true)
-            .connect_timeout(std::time::Duration::from_secs(20))
+            .connect_timeout(std::time::Duration::from_secs(8))
             .build()
             .expect("http client");
         Self { http, app, session: Default::default() }

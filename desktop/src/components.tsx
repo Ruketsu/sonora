@@ -1,8 +1,8 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, errText, fmtTime, isLocal, isVk, Playlist, Track } from "./api";
+import { api, canDownload, errText, fmtTime, isLocal, isSc, isVk, Playlist, Track } from "./api";
 import { cancelDownloads, coverOf, download, removeDownload, useDownloads } from "./downloads";
 import { useNav } from "./nav";
-import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer } from "./player";
+import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer, startTrackWave } from "./player";
 
 // ---------- иконки ----------
 
@@ -207,6 +207,7 @@ export function TrackList({
                 {t.title}
                 {t.version && <span className="muted"> {t.version}</span>}
                 {t.contentWarning === "explicit" && <span className="badge">E</span>}
+                {t.preview && <span className="badge" title="SoundCloud отдаёт только отрывок этого трека">30 с</span>}
               </div>
               <div className="track-artists">
                 {t.artists.map((a, k) => (
@@ -288,7 +289,7 @@ function DlMark({ status, onCancel }: { status?: "done" | "queued" | "loading" |
 /** Кнопка «Скачать все треки» для альбома/плейлиста/лайков: прогресс и отмена. Стоит справа, подальше от «Слушать». */
 export function DownloadAll({ tracks }: { tracks: Track[] }) {
   const dl = useDownloads();
-  const playable = tracks.filter((t) => t.available !== false);
+  const playable = tracks.filter(canDownload);
   const done = playable.filter((t) => dl.done.has(t.id)).length;
   const active = playable.filter((t) => {
     const s = dl.pending.get(t.id);
@@ -424,10 +425,11 @@ function TrackMenu({
               <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
             ) : dl.pending.get(track.id) === "queued" || dl.pending.get(track.id) === "loading" ? (
               <button onClick={act(() => cancelDownloads([track.id]))}>Отменить скачивание</button>
-            ) : (
+            ) : canDownload(track) ? (
               <button onClick={act(() => download([track]))}>Скачать</button>
-            ))}
-          {!isLocal(track) && !isVk(track) && (
+            ) : null)}
+          {(isVk(track) || isSc(track)) && <button onClick={act(() => void startTrackWave(track))}>Похожие треки</button>}
+          {!isLocal(track) && !isVk(track) && !isSc(track) && (
             <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
               Добавить в плейлист…
             </button>
@@ -440,7 +442,7 @@ function TrackMenu({
               К исполнителю
             </button>
           )}
-          {!isLocal(track) && !isVk(track) && <button
+          {!isLocal(track) && !isVk(track) && !isSc(track) && <button
             onClick={() =>
               api
                 .similarTracks(track.id)
@@ -509,5 +511,18 @@ export function FilterInput({
         </button>
       )}
     </span>
+  );
+}
+
+/** Чипы выбора: раздел, источник. */
+export function Chips<T extends string>({ items, value, onPick }: { items: readonly (readonly [T, string])[]; value: T; onPick: (k: T) => void }) {
+  return (
+    <div className="chips-row tight">
+      {items.map(([k, label]) => (
+        <button key={k} className={"chip" + (value === k ? " on" : "")} onClick={() => onPick(k)}>
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

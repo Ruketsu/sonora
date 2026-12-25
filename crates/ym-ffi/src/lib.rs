@@ -342,6 +342,21 @@ impl YmClient {
     }
 }
 
+// ---------- файлы скачанного (sonora-core) ----------
+
+/// Имя файла внутри папки загрузок без расширения (может содержать папку исполнителя).
+#[uniffi::export]
+pub fn file_base_name(artists: String, title: String, pattern: String, by_artist: bool) -> String {
+    sonora_core::files::base_name(&artists, &title, sonora_core::files::NamePattern::parse(&pattern), by_artist)
+}
+
+/// Записать в файл название, исполнителя, альбом, год и обложку.
+#[uniffi::export]
+pub fn write_file_tags(path: String, title: String, artists: String, album: Option<String>, year: Option<u32>, cover: Option<String>) -> Result<(), YmError> {
+    let cover = cover.map(std::path::PathBuf::from);
+    Ok(sonora_core::files::write_tags(std::path::Path::new(&path), &title, &artists, album.as_deref(), year, cover.as_deref())?)
+}
+
 // ---------- VK Музыка (vk-core) ----------
 
 impl From<vk_core::Error> for YmError {
@@ -462,6 +477,20 @@ impl VkClient {
         Ok(self.inner.delete(&a).await?)
     }
 
+    /// Свежая ссылка на поток трека («owner_id_id[_key]»): плеер играет его сразу, не дожидаясь всего файла.
+    pub async fn stream_url(&self, full_id: String) -> R {
+        let list = self.inner.by_ids(&[full_id]).await?;
+        list.into_iter()
+            .map(|a| a.url)
+            .find(|u| !u.is_empty() && !u.contains("audio_api_unavailable"))
+            .ok_or(YmError::Other { msg: "VK не отдал ссылку на трек (возможно, он недоступен)".into() })
+    }
+
+    /// User-Agent, с которым VK отдаёт поток.
+    pub fn user_agent(&self) -> String {
+        self.inner.app().ua().to_owned()
+    }
+
     /// Скачивает трек («owner_id_id[_key]») в `dest_base` + .mp3/.aac; возвращает полный путь.
     pub async fn fetch(&self, full_id: String, dest_base: String) -> Result<String, YmError> {
         for ext in ["mp3", "aac"] {
@@ -498,3 +527,47 @@ impl VkClient {
     }
 }
 
+// ---------- SoundCloud (sc-core) ----------
+
+fn sjs<T: Serialize>(v: sc_core::Result<T>) -> R {
+    let v = v.map_err(|e| YmError::Other { msg: e.to_string() })?;
+    serde_json::to_string(&v).map_err(|e| YmError::Other { msg: e.to_string() })
+}
+
+#[derive(uniffi::Object)]
+pub struct ScClient {
+    inner: sc_core::ScClient,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl ScClient {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { inner: sc_core::ScClient::new() })
+    }
+    pub async fn search(&self, q: String) -> R {
+        sjs(self.inner.search(&q).await)
+    }
+    pub async fn search_playlists(&self, q: String) -> R {
+        sjs(self.inner.search_playlists(&q).await)
+    }
+    pub async fn related(&self, id: String) -> R {
+        sjs(self.inner.related(&id).await)
+    }
+    /// Профиль, плейлист или трек по ссылке (JSON с полем kind).
+    pub async fn resolve(&self, link: String) -> R {
+        sjs(self.inner.resolve(&link).await)
+    }
+    pub async fn likes(&self, user_id: u64) -> R {
+        sjs(self.inner.likes(user_id, 3000).await)
+    }
+    pub async fn playlists(&self, user_id: u64) -> R {
+        sjs(self.inner.playlists(user_id).await)
+    }
+    pub async fn playlist(&self, id: u64) -> R {
+        sjs(self.inner.playlist(id).await)
+    }
+    pub async fn stream_url(&self, id: String) -> R {
+        self.inner.stream_url(&id).await.map_err(|e| YmError::Other { msg: e.to_string() })
+    }
+}

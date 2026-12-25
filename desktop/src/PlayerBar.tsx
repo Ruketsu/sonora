@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, artistNames, errText, fmtTime, isLocal, isVk, Lyrics, Track } from "./api";
+import { api, artistNames, errText, fmtTime, isLocal, isSc, isVk, Lyrics, Track } from "./api";
 import { Icon, Loader } from "./components";
 import { clearDlError, coverOf, useDownloads } from "./downloads";
 import { useNav } from "./nav";
@@ -77,7 +77,7 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id && !isVk(t) && !isLocal(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
+                    {a.id && !isVk(t) && !isLocal(t) && !isSc(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -297,7 +297,11 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpT
   useEffect(() => {
     if (tab === "queue") ref.current?.querySelector(".q-item.active")?.scrollIntoView({ block: "center" });
   }, [p.index, tab]);
+  const art = t ? coverOf(t, 100) : undefined;
   return (
+    <>
+    {/* Фон панели — цвета обложки: сильно размытая картинка, плавно меняется с треком. */}
+    {art && <div key={art} className="np-bg" style={{ backgroundImage: `url("${art}")` }} />}
     <div className="np" ref={ref}>
       <button className="icon-btn np-close" onClick={onClose} title="Свернуть">
         <Icon name="close" size={18} />
@@ -312,7 +316,7 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpT
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id && !isVk(t) && !isLocal(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
+                    {a.id && !isVk(t) && !isLocal(t) && !isSc(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -358,6 +362,7 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpT
       </div>
       {tab === "queue" ? <QueueList /> : tab === "history" ? <HistoryList /> : <LyricsPanel onFull={onKaraoke} embedded />}
     </div>
+    </>
   );
 }
 
@@ -450,7 +455,7 @@ function useLyrics(t: Track | undefined) {
     setLyr(undefined);
     setErr(null);
     if (!t) return;
-    if (isLocal(t) || isVk(t)) {
+    if (isLocal(t) || isVk(t) || isSc(t)) {
       setLyr(null); // у своих файлов текста из сервиса нет
       return;
     }

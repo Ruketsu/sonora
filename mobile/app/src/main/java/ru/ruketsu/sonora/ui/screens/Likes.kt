@@ -126,7 +126,8 @@ fun LikesScreen() {
     val vkMine by ru.ruketsu.sonora.data.Vk.mine.collectAsState()
     val likes = rememberLoad(account?.account?.uid, reloadTick) { if (account == null) emptyList() else Ym.likedTracks() }
     var source by rememberSaveable { mutableStateOf(0) } // 0 — все, 1 — Яндекс, 2 — VK
-    val ready = account != null || vkUser != null
+    val sc by ru.ruketsu.sonora.data.Sc.mine.collectAsState()
+    val ready = account != null || vkUser != null || sc.isNotEmpty()
 
     // Яндекс + «Мои аудиозаписи» VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
     val ya = likes.data
@@ -138,7 +139,8 @@ fun LikesScreen() {
         vkUser != null && vkMine == null && account == null -> null
         source == 1 -> ya.orEmpty()
         source == 2 -> vk
-        else -> ya.orEmpty() + vkOnly
+        source == 3 -> sc
+        else -> ya.orEmpty() + vkOnly + sc
     }
 
     var open by rememberSaveable { mutableStateOf<String?>(null) } // раздел из меню ⋮: давно/ещё/статистика/умные/волна
@@ -192,9 +194,10 @@ fun LikesScreen() {
             PageBar("Мне нравится") {
                 ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Search, "Найти в списке", tint = if (searching) Accent else MaterialTheme.colorScheme.onSurface) { searching = !searching; if (!searching) filter = "" }
             }
-            LikesHero(ya?.size ?: 0, vk.size, account != null, vkUser != null, all.size, all.sumOf { it.durationMs ?: 0 })
+            LikesHero(ya?.size ?: 0, vk.size, sc.size, account != null, vkUser != null, all.size, all.sumOf { it.durationMs ?: 0 })
             LikesActions(all, shown, sort, { sort = it }, { open = it }) { reloadTick++ }
-            if (account != null && vkUser != null) PickChips(listOf("Все", "Яндекс", "VK"), source) { source = it }
+            val sources = listOfNotNull(0 to "Все", (1 to "Яндекс").takeIf { account != null }, (2 to "VK").takeIf { vkUser != null }, (3 to "SoundCloud").takeIf { sc.isNotEmpty() })
+            if (sources.size > 2) PickChips(sources.map { it.second }, sources.indexOfFirst { it.first == source }) { source = sources[it].first }
             if (searching) ListSearch(filter, { filter = it }) { searching = false }
             if (source == 0 && vk.size > vkOnly.size) {
                 Text("Одинаковые треки из Яндекса и VK склеены: ${vk.size - vkOnly.size}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
@@ -209,7 +212,7 @@ fun LikesScreen() {
 
 /** Шапка: плитка с сердцем, сколько треков и сколько из каждого сервиса. */
 @Composable
-private fun LikesHero(ya: Int, vk: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
+private fun LikesHero(ya: Int, vk: Int, sc: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF4D6D), Color(0xFFA83279)))),
@@ -221,6 +224,7 @@ private fun LikesHero(ya: Int, vk: Int, hasYa: Boolean, hasVk: Boolean, total: I
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (hasYa) SourceTag("Яндекс $ya", Color(0xFFF2C94C), Color(0xFF1A1500))
                 if (hasVk) SourceTag("VK $vk", Color(0xFF5B8CFF), Color.White)
+                if (sc > 0) SourceTag("SC $sc", SC_ORANGE, Color.White)
             }
         }
     }
@@ -248,7 +252,7 @@ private fun LikesActions(all: List<Track>, shown: List<Track>, sort: Sort, onSor
             val items = shown.map { t ->
                 val d = Downloads.get(t.id)
                 val s = t.toSmartItem(d != null)
-                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: if (t.id.startsWith("vk:")) "https://vk.com/audio${t.id.removePrefix("vk:")}" else "https://music.yandex.ru/track/${t.id}")
+                ExportItem(s.key, s.artist, s.title, s.album, s.year, s.durationMs, s.downloaded, d?.file ?: if (t.id.startsWith("vk:")) "https://vk.com/audio${t.id.removePrefix("vk:")}" else if (t.link != null) t.link else "https://music.yandex.ru/track/${t.id}")
             }
             val text = Local.exportText(exportFormat, items)
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
@@ -483,11 +487,7 @@ private fun SmartPlaylists(all: List<Track>) {
         if (lists.isEmpty()) {
             Text("Плейлисты собираются сами по правилам — например, «рок 2000-х, давно не слушал».", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
         }
-        LazyRow(contentPadding = PaddingValues(16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(lists) { i, r ->
-                FilterChip(current == i, { current = i }, { Text(r.name) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent))
-            }
-        }
+        if (lists.isNotEmpty()) PickChips(lists.map { it.name }, current ?: -1) { current = it }
         current?.let { idx ->
             lists.getOrNull(idx)?.let { rules ->
                 SmartView(all, rules, onEdit = { editing = idx to rules }, onDelete = { askDelete = true })

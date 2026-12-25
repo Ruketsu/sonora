@@ -1,9 +1,13 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { loadDownloads, useDownloads } from "./downloads";
+import { ScLinkDialog } from "./ScView";
+import { scDisconnect, useSc } from "./sc";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
-import { api, errText } from "./api";
-import { FilterInput } from "./components";
+import { api, errText, DownloadOptions } from "./api";
+import { FilterInput, Chips } from "./components";
 import { useNav } from "./nav";
 import { useVk, vkLogout } from "./vk";
 import { setDiscordOn, useDiscordOn } from "./discord";
@@ -30,7 +34,7 @@ const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка" },
   { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер волна по треку" },
   { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
-  { id: "downloads", title: "Загрузки", words: "загрузки скачивание автоскачивание лайки" },
+  { id: "downloads", title: "Загрузки", words: "папка имя файла теги обложка загрузки скачивание автоскачивание лайки" },
   { id: "about", title: "О приложении", words: "версия обновление о приложении" },
 ];
 
@@ -286,6 +290,8 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
       {visible("downloads") && (
       <section className="set-card" {...sec("downloads")}>
         <h2>Загрузки</h2>
+        <DownloadFiles />
+        <h3>Автоскачивание</h3>
         <label className={"switch" + (auto ? " on" : "")}>
           <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых лайков
         </label>
@@ -366,9 +372,95 @@ function QuickTile({ icon, title, sub, on, disabled, onClick }: { icon: string; 
 }
 
 /** Аккаунты: Яндекс и VK — вход и выход в одном месте. */
+const PATTERNS = [
+  ["artistTitle", "Исполнитель - Название"],
+  ["titleArtist", "Название - Исполнитель"],
+  ["title", "Название"],
+] as const;
+
+/** Куда и как сохранять файлы скачанных треков. */
+function DownloadFiles() {
+  const dl = useDownloads();
+  const [o, setO] = useState<DownloadOptions | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.downloadOptions().then(setO).catch((e) => setMsg(errText(e)));
+  }, []);
+  if (!o) return msg ? <p className="error-text">{msg}</p> : null;
+  const save = async (patch: Partial<DownloadOptions>) => {
+    const { current: _, ...cur } = o;
+    try {
+      setO(await api.setDownloadOptions({ ...cur, ...patch }));
+      setMsg(dl.done.size ? "Сохранено — действует на новые загрузки. Уже скачанное можно привести к этим правилам кнопкой ниже." : "Сохранено");
+    } catch (e) {
+      setMsg(errText(e));
+    }
+  };
+  const pick = async () => {
+    const dir = await openDialog({ directory: true, title: "Папка для музыки", defaultPath: o.current });
+    if (typeof dir === "string") await save({ folder: dir });
+  };
+  const apply = async () => {
+    setBusy(true);
+    setMsg("Обрабатываю…");
+    try {
+      const [ok, bad] = await api.rearrangeDownloads();
+      await loadDownloads();
+      setMsg(`Готово: ${ok}${bad ? `, не удалось перенести: ${bad} (возможно, файл открыт)` : ""}`);
+    } catch (e) {
+      setMsg(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="dl-files">
+      <div className="acc-line">
+        <div className="grow">
+          <b>Папка</b>
+          <small className="muted">{o.current}</small>
+        </div>
+        <button className="btn" onClick={() => void api.openDownloadsFolder().catch((e) => setMsg(errText(e)))}>
+          Открыть
+        </button>
+        <button className="btn" onClick={() => void pick()}>
+          Изменить
+        </button>
+        {o.folder && (
+          <button className="btn" onClick={() => void save({ folder: null })} title="Музыка\\Sonora">
+            Сбросить
+          </button>
+        )}
+      </div>
+      <div className="acc-line">
+        <div className="grow">
+          <b>Имя файла</b>
+        </div>
+        <Chips items={PATTERNS} value={o.pattern} onPick={(pattern) => void save({ pattern })} />
+      </div>
+      <label className={"switch" + (o.tags ? " on" : "")}>
+        <input type="checkbox" checked={o.tags} onChange={() => void save({ tags: !o.tags })} /> Обложка и теги в файле — видны в любом плеере
+      </label>
+      <label className={"switch" + (o.byArtist ? " on" : "")}>
+        <input type="checkbox" checked={o.byArtist} onChange={() => void save({ byArtist: !o.byArtist })} /> Папки по исполнителям
+      </label>
+      {dl.done.size > 0 && (
+        <button className="btn" disabled={busy} onClick={() => void apply()}>
+          Применить к скачанному ({dl.done.size})
+        </button>
+      )}
+      {msg && <p className="muted small">{msg}</p>}
+      <p className="muted small">Треки SoundCloud не скачиваются: сервис этого не разрешает.</p>
+    </div>
+  );
+}
+
 function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInfo }) {
   const nav = useNav();
   const vk = useVk();
+  const sc = useSc();
+  const [scLink, setScLink] = useState(false);
   const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
   const discord = useDiscordOn();
   const row = (badge: ReactNode, title: ReactNode, sub: ReactNode, action: ReactNode) => (
@@ -412,6 +504,21 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
           </button>
         ),
       )}
+      {row(
+        <span className="acc-badge sc">SC</span>,
+        sc.user?.name ?? "SoundCloud",
+        sc.user ? "Профиль подключён по ссылке" : "По ссылке на профиль, без пароля",
+        sc.user ? (
+          <button className="btn" onClick={scDisconnect}>
+            Отключить
+          </button>
+        ) : (
+          <button className="btn primary" onClick={() => setScLink(true)}>
+            Подключить
+          </button>
+        ),
+      )}
+      {scLink && <ScLinkDialog onClose={() => setScLink(false)} />}
       {row(
         <span className="acc-badge ds">D</span>,
         "Статус в Discord",

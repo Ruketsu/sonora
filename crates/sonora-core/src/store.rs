@@ -135,8 +135,8 @@ impl Store {
             }
             _ => {
                 conn.execute("INSERT INTO history(key, track, at) VALUES (?1, ?2, ?3)", params![key, track_json, now()])?;
-                // Храним последние 500 записей.
-                conn.execute("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 500", [])?;
+                // Храним последние 5000 записей — это несколько месяцев истории по дням.
+                conn.execute("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 5000", [])?;
             }
         }
         Ok(())

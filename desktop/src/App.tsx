@@ -1,5 +1,8 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { StatsPage } from "./LikesView";
+import { ScPlaylistView, ScView } from "./ScView";
+import { scInit } from "./sc";
+import { HistoryView } from "./HistoryView";
 import "./discord";
 import "./remote";
 import { listen } from "@tauri-apps/api/event";
@@ -21,9 +24,10 @@ import { Karaoke, NowPlaying, NpTab, PlayerBar } from "./PlayerBar";
 import { GlobalSearchBox, GlobalSearchView } from "./GlobalSearch";
 import { StationsPage, WaveHome } from "./Home";
 import { CollectionHub, LibraryView, SidePlaylists } from "./Hub";
-import { AlbumView, ArtistView, ChartView, CollectionView, HomeView, PlaylistView, SearchView } from "./views";
+import { AlbumView, ArtistView, ChartView, CollectionView, PlaylistView, SearchView } from "./views";
 
 void loadDownloads();
+void scInit();
 void vkCheck();
 
 function useOnline() {
@@ -332,6 +336,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <LibraryView yandexReady={!!account} />
           ) : route.name === "stats" ? (
             <StatsPage yandexReady={!!account} />
+          ) : route.name === "history" ? (
+            <HistoryView />
           ) : route.name === "downloads" ? (
             <LocalView tab={route.tab} />
           ) : route.name === "likes" ? (
@@ -352,6 +358,10 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <VkGate>
               <VkPlaylistView key={route.ownerId + "_" + route.id} {...route} />
             </VkGate>
+          ) : route.name === "sc" ? (
+            <ScView tab={route.tab} />
+          ) : route.name === "scPlaylist" ? (
+            <ScPlaylistView key={route.id} id={route.id} />
           ) : (
             <YandexGate auth={yandex}>
               <YandexRoute route={route} uid={account?.account.uid ?? ""} />
@@ -397,14 +407,12 @@ type SectionId = "home" | "collection" | "library";
 function sectionOf(r: Route): SectionId | null {
   if (r.name === "settings" || r.name === "find") return null;
   if (r.name === "home" || r.name === "stations") return "home";
-  if (r.name === "library" || r.name === "likes" || r.name === "downloads" || r.name === "stats") return "library";
+  if (r.name === "library" || r.name === "likes" || r.name === "downloads" || r.name === "stats" || r.name === "history") return "library";
   return "collection";
 }
 
 function YandexRoute({ route, uid }: { route: Route; uid: string }) {
   switch (route.name) {
-    case "home":
-      return <HomeView />;
     case "search":
       return <SearchView q={route.q} />;
     case "collection":

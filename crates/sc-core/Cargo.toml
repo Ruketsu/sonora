@@ -1,0 +1,17 @@
+[package]
+name = "sc-core"
+version = "0.1.0"
+edition = "2021"
+description = "Клиент SoundCloud для Sonora: поиск, публичные профили и плейлисты, потоки"
+
+[dependencies]
+# Загрузка HLS общая с VK (vk_core::hls).
+vk-core = { path = "../vk-core" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }

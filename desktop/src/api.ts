@@ -34,13 +34,28 @@ export interface Track {
   contentWarning?: string | null;
   lyricsInfo?: { hasAvailableSyncLyrics: boolean; hasAvailableTextLyrics: boolean } | null;
   /** Откуда трек. Нет поля — Яндекс Музыка. */
-  source?: "yandex" | "local" | "vk";
+  source?: "yandex" | "local" | "vk" | "sc";
   /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
   vkId?: string;
   /** Путь к файлу для своих локальных треков. */
   file?: string;
   /** Обложка из тегов локального файла. */
   localCover?: string | null;
+  /** SoundCloud: страница трека. */
+  link?: string | null;
+  /** SoundCloud отдаёт только 30-секундный отрывок. */
+  preview?: boolean;
+}
+
+/** Как сохранять скачанное (src-tauri/src/downloads.rs). */
+export interface DownloadOptions {
+  /** null — «Музыка\\Sonora». */
+  folder: string | null;
+  pattern: "artistTitle" | "titleArtist" | "title";
+  byArtist: boolean;
+  tags: boolean;
+  /** Действующая папка — для показа. */
+  current: string;
 }
 
 /** Свой файл из папки (sonora-core/src/library.rs). */
@@ -77,6 +92,36 @@ export function localToTrack(l: LocalTrack): Track {
 
 export const isLocal = (t: Track) => t.source === "local";
 export const isVk = (t: Track) => t.source === "vk" || t.id.startsWith("vk:");
+export const isSc = (t: Track) => t.source === "sc" || t.id.startsWith("sc:");
+/** Можно ли скачать: SoundCloud сохранять треки не разрешает. */
+export const canDownload = (t: Track) => t.available !== false && !isLocal(t) && !isSc(t);
+
+// ---------- SoundCloud (sc-core) ----------
+
+export interface ScPlaylist {
+  id: number;
+  title: string;
+  author: string;
+  count: number;
+  cover?: string | null;
+  tracks?: Track[];
+}
+export interface ScUser {
+  id: number;
+  name: string;
+  avatar?: string | null;
+  link: string;
+  likes: number;
+  playlists: number;
+}
+export interface ScResolved {
+  kind: "user" | "playlist" | "track";
+  user?: ScUser;
+  playlist?: ScPlaylist;
+  track?: Track;
+}
+/** У треков SoundCloud нет альбомов — дополняем до общего вида. */
+const scTracks = (l: Track[]) => l.map((t) => ({ ...t, albums: [] }));
 
 // ---------- VK Музыка (vk-core) ----------
 
@@ -354,9 +399,22 @@ export const api = {
   vkAdd: (ownerId: number, id: number, accessKey?: string | null) =>
     invoke<number>("vk_add", { ownerId, id, accessKey: accessKey ?? null }),
   vkDelete: (ownerId: number, id: number) => invoke<number>("vk_delete", { ownerId, id }),
+  scSearch: (q: string) => invoke<Track[]>("sc_search", { q }).then(scTracks),
+  scSearchPlaylists: (q: string) => invoke<ScPlaylist[]>("sc_search_playlists", { q }),
+  scRelated: (id: string) => invoke<Track[]>("sc_related", { id }).then(scTracks),
+  scResolve: (link: string) => invoke<ScResolved>("sc_resolve", { link }).then((r) => (r.track ? { ...r, track: { ...r.track, albums: [] } } : r)),
+  scLikes: (userId: number) => invoke<Track[]>("sc_likes", { userId }).then(scTracks),
+  scPlaylists: (userId: number) => invoke<ScPlaylist[]>("sc_playlists", { userId }),
+  scPlaylist: (id: number) => invoke<ScPlaylist>("sc_playlist", { id }).then((p) => ({ ...p, tracks: scTracks(p.tracks ?? []) })),
+  scFile: (id: string) => invoke<string>("sc_file", { id }),
   vkFile: (fullId: string) => invoke<string>("vk_file", { fullId }),
   deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
   deleteAllDownloads: () => invoke<void>("delete_all_downloads"),
+
+  downloadOptions: () => invoke<DownloadOptions>("download_options"),
+  setDownloadOptions: (options: Omit<DownloadOptions, "current">) => invoke<DownloadOptions>("set_download_options", { options }),
+  rearrangeDownloads: () => invoke<[number, number]>("rearrange_downloads"),
+  openDownloadsFolder: () => invoke<void>("open_downloads_folder"),
 
   historyAdd: (key: string, track: Track) => invoke<void>("history_add", { key, track: JSON.stringify(track) }),
   history: (limit = 200) => invoke<{ key: string; track: string; at: number; count: number }[]>("history", { limit }),

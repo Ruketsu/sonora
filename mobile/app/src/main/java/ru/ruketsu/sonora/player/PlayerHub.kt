@@ -16,6 +16,8 @@ import androidx.media3.datasource.ResolvingDataSource
 import kotlinx.coroutines.flow.combine
 import ru.ruketsu.sonora.data.Vk
 import ru.ruketsu.sonora.data.isVk
+import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.Sc
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -108,14 +110,19 @@ object PlayerHub {
         appContext = context.applicationContext
         val upstream = DefaultDataSource.Factory(context)
         val resolving = ResolvingDataSource.Factory(upstream) { spec ->
-            if (spec.uri.scheme != "ym") return@Factory spec
+            if (spec.uri.scheme != "ym") {
+                // Сегменты потока VK отдаёт только «своему» клиенту.
+                val host = spec.uri.host.orEmpty()
+                return@Factory if (VK_CDN.any { it in host }) spec.withAdditionalHeaders(mapOf("User-Agent" to Vk.userAgent)) else spec
+            }
             val id = spec.uri.lastPathSegment ?: throw IOException("нет id трека")
-            spec.withUri(resolve(id))
+            val uri = resolve(id)
+            if (VK_CDN.any { it in uri.host.orEmpty() }) spec.withUri(uri).withAdditionalHeaders(mapOf("User-Agent" to Vk.userAgent)) else spec.withUri(uri)
         }
         player = ExoPlayer.Builder(context)
             // Больше повторов загрузки: при гашении экрана телефон часто переключает
             // Wi-Fi ↔ мобильную сеть, и соединение рвётся на несколько секунд.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(LoadPolicy))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -125,7 +132,7 @@ object PlayerHub {
             .build()
         player.addListener(listener)
         AudioFx.attach(player.audioSessionId)
-        scope.launch { combine(_liked, Vk.liked) { a, b -> a + b }.collect { combinedLiked.value = it } }
+        scope.launch { combine(_liked, Vk.liked, Sc.liked) { a, b, c -> a + b + c }.collect { combinedLiked.value = it } }
         scope.launch {
             var tick = 0
             while (isActive) {
@@ -162,27 +169,51 @@ object PlayerHub {
         listening = t?.let { Listening(it.id, it.durationMs ?: player.duration.coerceAtLeast(0)) }
     }
 
+    /** Адреса, с которых VK раздаёт музыку. */
+    private val VK_CDN = listOf("vkuser", "userapi", "vk.com", "vk.ru", "vk-cdn")
+
+    /** Трек недоступен насовсем (удалён, закрыт, защищён) — ждать и повторять бесполезно. */
+    private class Unavailable(msg: String, cause: Throwable) : IOException(msg, cause)
+
+    private fun loadError(e: Exception): IOException {
+        val m = e.text()
+        return if (listOf("недоступен", "не найдено", "защищён").any { it in m } && "VPN" !in m) Unavailable(m, e) else IOException(m, e)
+    }
+
+    /** Сетевые сбои повторяем долго, недоступный трек — ни разу. */
+    private object LoadPolicy : DefaultLoadErrorHandlingPolicy(8) {
+        override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+            if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is Unavailable }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+
+    /**
+     * Треки, которые не пошли потоком: VK играем из файла в кэше, SoundCloud — как обычный файл.
+     */
+    private val plain = ConcurrentHashMap.newKeySet<String>()
+
+    /** Играть потоком HLS: звук начинается после первого куска, а не после всего трека. */
+    private fun asStream(t: Track) = t.file == null && t.id !in plain && Downloads.get(t.id) == null && (t.isVk || (t.isSc && !t.preview))
+
     /** Вызывается на потоке загрузчика ExoPlayer: блокировка здесь допустима. */
     private fun resolve(id: String): Uri {
         tracks[id]?.file?.let { return Uri.fromFile(File(it)) } // свой файл
         Downloads.get(id)?.let { return Uri.fromFile(File(it.file)) }
-        // VK: поток скачивается в кэш целиком (HLS с шифрованием → обычный файл).
-        tracks[id]?.takeIf { it.isVk }?.let { t ->
-            val path = try {
-                runBlocking { Vk.cached(t) }
-            } catch (e: Exception) {
-                throw IOException(e.text(), e)
-            }
-            return Uri.fromFile(File(path))
-        }
         urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
         val url = try {
             // Качество зависит от сети: на мобильной (лимитной) — своя настройка.
+            tracks[id]?.let { t ->
+                if (t.isVk) {
+                    // Запасной путь: весь трек в кэш обычным файлом.
+                    if (id in plain) return Uri.fromFile(File(runBlocking { Vk.cached(t) }))
+                    return Uri.parse(runBlocking { Vk.streamUrl(t) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
+                }
+                if (t.isSc) return Uri.parse(runBlocking { Sc.streamUrl(id) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
+            }
             val p = AudioFx.prefs.value
             val metered = appContext?.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
             runBlocking { Ym.trackUrl(id, if (metered) p.qualityMobile else p.quality) }
         } catch (e: Exception) {
-            throw IOException(e.text(), e)
+            throw loadError(e)
         }
         urlCache[id] = url to System.currentTimeMillis()
         return Uri.parse(url)
@@ -195,6 +226,7 @@ object PlayerHub {
         return MediaItem.Builder()
             .setMediaId(t.id)
             .setUri(Uri.Builder().scheme("ym").authority("track").appendPath(t.id).build())
+            .setMimeType(if (asStream(t)) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(t.title)
@@ -296,7 +328,22 @@ object PlayerHub {
             if (network && id != null) {
                 if (retryId != id) { retryId = id; retries = 0 }
             }
-            if (network && id != null && retries < 4) {
+            val gone = generateSequence<Throwable>(error) { it.cause }.any { it is Unavailable }
+            // Поток не пошёл (формат, CDN) — сразу или после одной сетевой попытки играем файлом.
+            val t = id?.let { tracks[it] }
+            if (!gone && t != null && asStream(t) && (!network || retries >= 1)) {
+                plain += t.id
+                urlCache.remove(t.id)
+                val at = player.currentPosition
+                val i = player.currentMediaItemIndex
+                retries = 0
+                player.replaceMediaItem(i, mediaItem(t))
+                player.seekTo(i, at)
+                player.prepare()
+                player.play()
+                return
+            }
+            if (network && !gone && id != null && retries < 4) {
                 retries++
                 urlCache.remove(id)
                 scope.launch {
@@ -357,11 +404,13 @@ object PlayerHub {
         val recent = _queue.value.takeLast(300).map { it.id }.toSet()
         val out = mutableListOf<Track>()
         if (vkSeeded) {
-            for (s in _queue.value.takeLast(3).reversed().filter { it.id.startsWith("vk:") }) {
-                for (t in runCatching { Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id }) out += t
+            val seeds = _queue.value.takeLast(3).reversed().filter { it.isVk || it.isSc }
+            for (s in seeds) {
+                for (t in runCatching { if (s.isSc) Sc.related(s.id) else Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id }) out += t
                 if (out.size >= 6) break
             }
-            if (out.isNotEmpty()) return out.take(10)
+            // Волна от трека SoundCloud не должна уходить в рекомендации VK.
+            if (out.isNotEmpty() || seeds.any { it.isSc }) return out.take(10)
         }
         repeat(3) {
             if (out.size >= 6) return@repeat
@@ -422,11 +471,11 @@ object PlayerHub {
                 _error.value = null
                 _buffering.value = true
                 val list: List<Track>
-                if (t.id.startsWith("vk:")) {
+                if (t.isVk || t.isSc) {
                     vkWave = false
                     vkSeeded = true
                     list = mixBatch()
-                    if (list.isEmpty()) throw IllegalStateException("VK не нашёл похожих треков")
+                    if (list.isEmpty()) throw IllegalStateException(if (t.isSc) "SoundCloud не нашёл похожих треков" else "VK не нашёл похожих треков")
                     _wave.value = null
                     _own.value = title
                     vkWave = true
@@ -465,6 +514,12 @@ object PlayerHub {
     fun toggleWaveFilter(id: String, name: String) {
         val cur = _waveFilters.value
         _waveFilters.value = if (cur.any { it.first == id }) cur.filter { it.first != id } else (cur + (id to name)).takeLast(3)
+        startMyWave()
+    }
+
+    /** Задать фильтры разом (окно «Настроить волну») и включить волну с ними. */
+    fun setWaveFilters(list: List<Pair<String, String>>) {
+        _waveFilters.value = list.takeLast(3)
         startMyWave()
     }
 
@@ -560,7 +615,7 @@ object PlayerHub {
                 _buffering.value = false
             }
             // Пока есть сеть — дособираем граф похожести для треков Яндекса.
-            val yandex = playable.filter { !it.isLocal && !it.isVk }.map { it.id }
+            val yandex = playable.filter { !it.isLocal && !it.isVk && !it.isSc }.map { it.id }
             if (yandex.isNotEmpty()) runCatching { Local.similarBackfill(yandex, 25) }
         }
     }
@@ -584,7 +639,7 @@ object PlayerHub {
                 val seed = q.lastOrNull()?.id
                 val keys = Local.waveNext(ownPool, seed, q.takeLast(60).map { it.id }, 5)
                 var batch = keys.mapNotNull { ownTracks[it] }
-                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:")) batch = mixNew(batch, seed)
+                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) batch = mixNew(batch, seed)
                 if (_own.value != null) player.addMediaItems(batch.map(::mediaItem))
             }
         }
@@ -676,6 +731,10 @@ object PlayerHub {
     }
 
     fun toggleLike(t: Track) {
+        if (t.isSc) {
+            runCatching { Sc.toggleLike(t) }.onFailure { _error.value = it.text() }
+            return
+        }
         if (t.isVk) {
             scope.launch { runCatching { Vk.toggleLike(t) }.onFailure { _error.value = it.text() } }
             return

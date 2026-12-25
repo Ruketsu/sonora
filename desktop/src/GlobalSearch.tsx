@@ -24,7 +24,7 @@ export function GlobalSearchBox({ autoFocus }: { autoFocus?: boolean } = {}) {
       <input
         value={text}
         autoFocus={autoFocus}
-        placeholder="Трек, исполнитель или альбом — Яндекс, VK и ваши файлы"
+        placeholder="Трек, исполнитель или альбом — Яндекс, VK, SoundCloud и ваши файлы"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && text.trim() && nav.go({ name: "find", q: text.trim() })}
       />
@@ -39,13 +39,14 @@ export function GlobalSearchBox({ autoFocus }: { autoFocus?: boolean } = {}) {
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 
-/** Результаты по всем сервисам: Яндекс, VK и «Локально». */
+/** Результаты по всем сервисам: Яндекс, VK, SoundCloud и «Локально». */
 export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: boolean }) {
   const nav = useNav();
   const vk = useVk();
   const dl = useDownloads();
   const ya = useAsync(() => (yandexReady ? api.search(q, "all", 0).then((r) => r.tracks?.results ?? []) : Promise.resolve([] as Track[])), [q, yandexReady]);
   const vkRes = useAsync(() => (vk.user ? api.vkSearch(q).then((r) => r.items.map(vkToTrack)) : Promise.resolve([] as Track[])), [q, !!vk.user]);
+  const scRes = useAsync(() => api.scSearch(q), [q]);
   const local = useAsync(async () => {
     const f = norm(q);
     const files = (await api.localScan().catch(() => [])).map(localToTrack);
@@ -73,6 +74,16 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
           <Async state={vkRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
         </Section>
       )}
+      <Section
+        title="SoundCloud"
+        action={
+          <button className="link" onClick={() => nav.go({ name: "sc", tab: "search" })}>
+            Искать в SoundCloud →
+          </button>
+        }
+      >
+        <Async state={scRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+      </Section>
       <Section title="Локально">
         <Async state={local}>{(list) => (list.length ? <TrackList tracks={list} /> : <div className="empty">Среди скачанных и своих файлов нет</div>)}</Async>
       </Section>

@@ -122,159 +122,21 @@ fun ScreenTitle(title: String, action: (@Composable () -> Unit)? = null) {
     }
 }
 
-// ---------- Главная ----------
-
-@Composable
-fun HomeScreen() {
-    val nav = LocalNav.current
-    val wave by PlayerHub.wave.collectAsState()
-    val playing by PlayerHub.playing.collectAsState()
-    val stations = rememberLoad { Ym.stations() }
-    val personal = rememberLoad { Ym.personalPlaylists() }
-    val chart = rememberLoad { Ym.chart() }
-    val releases = rememberLoad { Ym.newReleases() }
-    val waveOn = PlayerHub.isMyWave(wave?.station)
-    val filters by PlayerHub.waveFilters.collectAsState()
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.45f), Accent2.copy(alpha = 0.25f), Bg3)))
-                    .clickable { if (waveOn) PlayerHub.toggle() else PlayerHub.startMyWave() }
-                    .padding(24.dp),
-            ) {
-                Column {
-                    Text("Моя волна", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("Бесконечный поток под ваш вкус", color = Color.White.copy(alpha = 0.7f))
-                    if (filters.isNotEmpty()) {
-                        androidx.compose.foundation.layout.FlowRow(
-                            Modifier.padding(top = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            filters.forEach { (id, name) ->
-                                Row(
-                                    Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
-                                        .clickable { PlayerHub.toggleWaveFilter(id, name) }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Icon(Icons.Default.Close, "Убрать фильтр", tint = Color.White, modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                                }
-                            }
-                            Text("Сбросить", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.clickable { PlayerHub.clearWaveFilters() }.padding(5.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 18.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(if (waveOn && playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.Black)
-                        Text(if (waveOn) (if (playing) "Пауза" else "Продолжить") else "Запустить", color = Color.Black, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        item { StationsBlock(stations.data.orEmpty()) }
-        item {
-            SectionTitle("Собрано для вас")
-            LoadBox(personal) { CardRow(it) { p -> PlaylistCard(p) } }
-        }
-        item {
-            SectionTitle("Чарт") { TextButton(onClick = { nav.navigate(Routes.CHART) }) { Text("Все") } }
-        }
-        chart.data?.trackList()?.take(10)?.let { tracks ->
-            itemsIndexed(tracks) { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }, number = i + 1) }
-        } ?: item { LoadBox(chart) {} }
-        item {
-            SectionTitle("Новые релизы")
-            LoadBox(releases) { CardRow(it.take(20)) { a -> AlbumCard(a) } }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-}
-
-// ---------- Поиск ----------
-
-private val SEARCH_TABS = listOf("all" to "Всё", "track" to "Треки", "artist" to "Исполнители", "album" to "Альбомы", "playlist" to "Плейлисты", "podcast" to "Подкасты")
-
-@Composable
-fun SearchScreen() {
-    var text by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf("all") }
-    LaunchedEffect(text) {
-        delay(450)
-        query = text.trim()
-    }
-    val res = rememberLoad(query, tab) { if (query.isBlank()) null else Ym.search(query, tab) }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("Треки, альбомы, исполнители") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(Icons.Default.Clear, "Очистить") } },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            )
-            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SEARCH_TABS) { (k, label) ->
-                    FilterChip(tab == k, { tab = k }, { Text(label) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent))
-                }
-            }
-        }
-        if (query.isBlank()) {
-            item { Empty("Начните вводить запрос") }
-        } else if (res.data == null) {
-            item { LoadBox(res) {} }
-        } else {
-            val r = res.data
-            if (r.misspellCorrected && r.misspellResult != null) item { Text("Показаны результаты для «${r.misspellResult}»", color = Muted, modifier = Modifier.padding(16.dp)) }
-            r.tracks?.results?.takeIf { it.isNotEmpty() }?.let { list ->
-                val shown = if (tab == "all") list.take(6) else list
-                item { SectionTitle("Треки") }
-                // Из поиска играем только выбранный трек — дальше волна по нему, как в Яндексе.
-                itemsIndexed(shown) { _, t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
-            }
-            r.artists?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { SectionTitle("Исполнители"); CardRow(list) { ArtistCard(it) } } }
-            r.albums?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { SectionTitle(if (tab == "podcast") "Подкасты" else "Альбомы"); CardRow(list) { AlbumCard(it) } } }
-            r.playlists?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { SectionTitle("Плейлисты"); CardRow(list) { PlaylistCard(it) } } }
-            if (r.tracks?.results.isNullOrEmpty() && r.artists?.results.isNullOrEmpty() && r.albums?.results.isNullOrEmpty() && r.playlists?.results.isNullOrEmpty()) {
-                item { Empty("Ничего не найдено") }
-            }
-            item { Spacer(Modifier.height(24.dp)) }
-        }
-    }
-}
-
 // ---------- Коллекция ----------
 
+/** Плейлисты, альбомы и исполнители Яндекса сеткой. Вкладки: 1, 2, 3 (лайки — в «Мне нравится»). */
 @Composable
-fun CollectionScreen(initialTab: Int = 0) {
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
-    val tabs = listOf("Мне нравится", "Плейлисты", "Альбомы", "Исполнители")
+fun CollectionScreen(initialTab: Int = 1) {
+    var tab by rememberSaveable { mutableStateOf(initialTab.coerceIn(1, 3)) }
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
-            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1, softWrap = false) }) }
-        }
+        PickChips(listOf("Плейлисты", "Альбомы", "Исполнители"), tab - 1) { tab = it + 1 }
         when (tab) {
-            0 -> LikedTracks()
             1 -> MyPlaylists()
             2 -> {
                 val s = rememberLoad { Ym.likedAlbums() }
                 LoadBox(s) { list -> GridList(list) { AlbumCard(it) } }
             }
-            3 -> {
+            else -> {
                 val s = rememberLoad { Ym.likedArtists() }
                 LoadBox(s) { list -> GridList(list) { ArtistCard(it) } }
             }
@@ -292,26 +154,6 @@ private fun <T> GridList(items: List<T>, card: @Composable (T) -> Unit) {
 }
 
 @Composable
-internal fun LikedTracks() {
-    val s = rememberLoad { Ym.likedTracks() }
-    var filter by rememberSaveable { mutableStateOf("") }
-    LoadBox(s) { tracks ->
-        val f = filter.lowercase()
-        val shown = if (f.isBlank()) tracks else tracks.filter { (it.title + " " + it.artistNames).lowercase().contains(f) }
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { OwnWaveCard("Волна по лайкам Яндекса", "Только ваши лайки в Яндекс Музыке", tracks) }
-            item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ListActions(shown) { Text("${tracks.size} тр.", color = Muted) }
-                    OutlinedTextField(filter, { filter = it }, placeholder = { Text("Фильтр") }, trailingIcon = { if (filter.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { filter = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-            }
-            itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
-        }
-    }
-}
-
-@Composable
 private fun MyPlaylists() {
     val mine = rememberLoad { Ym.myPlaylists() }
     val liked = rememberLoad { Ym.likedPlaylists() }
@@ -323,16 +165,18 @@ private fun MyPlaylists() {
     if (spotify) SpotifyImportDialog(defaultVk = false) { spotify = false }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SectionTitle("Мои плейлисты") {
-                TextButton(onClick = { spotify = true }) { Text("Из Spotify") }
-                TextButton(onClick = { create = true }) { Icon(Icons.Default.Add, null); Text("Создать") }
+            Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Мои плейлисты", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Add, "Создать плейлист") { create = true }
+                ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт из Spotify" to { spotify = true }))
             }
-            LoadBox(mine) { if (it.isEmpty()) Empty("Своих плейлистов пока нет") else CardRow(it) { p -> PlaylistCard(p) } }
+            LoadBox(mine) { if (it.isEmpty()) Empty("Своих плейлистов пока нет") else Box(Modifier.padding(horizontal = 16.dp)) { ru.ruketsu.sonora.ui.CardGrid(it) { p -> PlaylistCard(p) } } }
         }
         item {
-            SectionTitle("Понравившиеся")
-            LoadBox(liked) { if (it.isEmpty()) Empty("Пока пусто") else CardRow(it) { p -> PlaylistCard(p) } }
+            Text("Понравившиеся", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 8.dp))
+            LoadBox(liked) { if (it.isEmpty()) Empty("Пока пусто") else Box(Modifier.padding(horizontal = 16.dp)) { ru.ruketsu.sonora.ui.CardGrid(it) { p -> PlaylistCard(p) } } }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
     if (create) {
         AlertDialog(
@@ -349,127 +193,3 @@ private fun MyPlaylists() {
         )
     }
 }
-
-
-/** Вкладки станций: какие типы Яндекса в них попадают. */
-private val STATION_TABS = listOf(
-    "Для вас" to listOf("personal"),
-    "Настроение" to listOf("mood", "mix-by-mood"),
-    "Занятия" to listOf("activity", "tempo", "mix-by-activity", "mix-by-tempo"),
-    "Жанры" to listOf("genre", "mix-by-genre"),
-    "Поджанры" to listOf("micro-genre", "mix-by-micro-genre"),
-    "Эпохи" to listOf("epoch"),
-    "Языки" to listOf("local-language"),
-    "Подборки" to listOf("editorial", "author"),
-)
-
-/** Все станции Яндекса (~700): вкладки по категориям и поиск. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun StationsBlock(forYou: List<StationInfo>) {
-    val filters by PlayerHub.waveFilters.collectAsState()
-    val all = rememberLoad { Ym.stationsAll() }
-    var tab by rememberSaveable { mutableStateOf(0) }
-    var q by rememberSaveable { mutableStateOf("") }
-    val f = q.trim().lowercase()
-    val kinds = STATION_TABS[tab].second
-    val fromAll = all.data.orEmpty().filter { it.kind in kinds }
-    val list = when {
-        f.isNotEmpty() -> all.data.orEmpty().filter { it.name.lowercase().contains(f) }
-        tab == 0 -> forYou.filter { it.id != "user:onyourwave" } + fromAll
-        else -> fromAll
-    }.distinctBy { it.id }
-
-    var recent by remember { mutableStateOf(ru.ruketsu.sonora.data.Local.setting("recent_stations")?.split(",")?.filter { it.isNotBlank() }.orEmpty()) }
-    fun play(s: StationInfo) {
-        recent = (listOf(s.id) + recent.filter { it != s.id }).take(8)
-        ru.ruketsu.sonora.data.Local.setSetting("recent_stations", recent.joinToString(","))
-        PlayerHub.toggleWaveFilter(s.id, s.name)
-    }
-    val byId = (forYou + all.data.orEmpty()).associateBy { it.id }
-    val recentList = recent.mapNotNull { byId[it] }
-
-    SectionTitle("Станции")
-    OutlinedTextField(
-        value = q,
-        onValueChange = { q = it },
-        placeholder = { Text(if (all.data != null) "Поиск по ${all.data.size} станциям" else "Поиск станции") },
-        trailingIcon = { if (q.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { q = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-    if (f.isEmpty()) {
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(STATION_TABS.size) { i ->
-                FilterChip(
-                    selected = tab == i,
-                    onClick = { tab = i },
-                    label = { Text(STATION_TABS[i].first) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent),
-                )
-            }
-        }
-    }
-    if (f.isEmpty() && recentList.isNotEmpty()) {
-        Text("Недавние", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recentList.size) { i -> StationTile(recentList[i], filters.any { it.first == recentList[i].id }, Modifier.width(140.dp)) { play(recentList[i]) } }
-        }
-    }
-    // Поджанров сотни — показываем первые 80, остальное через поиск.
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        list.take(80).chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { s -> StationTile(s, filters.any { it.first == s.id }, Modifier.weight(1f)) { play(s) } }
-                if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            }
-        }
-        if (list.isEmpty()) Text(if (all.loading) "Загружаю станции…" else "Ничего не нашлось", color = Muted)
-    }
-    if (list.size > 80) Text("и ещё ${list.size - 80} — найдите через поиск", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
-}
-
-/** Плитка станции: цвет станции фоном, иконка и название. */
-@Composable
-private fun StationTile(s: StationInfo, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val base = runCatching { Color(android.graphics.Color.parseColor(s.color)) }.getOrDefault(Accent)
-    Box(
-        modifier
-            .height(96.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.3f))))
-            .then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-    ) {
-        var broken by remember(s.id) { mutableStateOf(false) }
-        if (s.iconUri != null && !broken) {
-            coil3.compose.AsyncImage(
-                model = coverUrl(s.iconUri, 100),
-                contentDescription = null,
-                onError = { broken = true },
-                modifier = Modifier.size(28.dp),
-            )
-        } else {
-            Text(KIND_EMOJI[s.kind] ?: "🎵", fontSize = 22.sp)
-        }
-        if (on) Icon(Icons.Default.Check, "В Моей волне", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
-        Text(
-            s.name,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = if (s.name.length > 18) 11.sp else 13.sp,
-            maxLines = 2,
-            lineHeight = 14.sp,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
-        )
-    }
-}
-
-/** Запасной значок, если картинка станции не загрузилась. */
-private val KIND_EMOJI = mapOf(
-    "personal" to "💜", "mood" to "😊", "mix-by-mood" to "😊", "activity" to "🏃", "mix-by-activity" to "🏃",
-    "tempo" to "⏱️", "mix-by-tempo" to "⏱️", "genre" to "🎸", "mix-by-genre" to "🎸", "micro-genre" to "🎧",
-    "mix-by-micro-genre" to "🎧", "epoch" to "📻", "local-language" to "🌐", "editorial" to "✨", "author" to "🎤",
-)

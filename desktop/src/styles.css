@@ -3669,3 +3669,200 @@ kbd {
 .code-input:focus {
   border-color: var(--accent);
 }
+
+/* разделы сервисов: VK, SoundCloud */
+.head-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.head-side .chips-row,
+.likes-head .chips-row {
+  flex-wrap: wrap;
+}
+.service-hint {
+  margin: 4px 0 12px;
+  max-width: 760px;
+}
+.lib-cards.svc {
+  margin-bottom: 8px;
+}
+.svc-vk {
+  background: linear-gradient(135deg, #2a5bd7, #1b2f66);
+}
+.svc-sc {
+  background: linear-gradient(135deg, #e2571a, #5c2a12);
+}
+.svc-plain {
+  background: var(--bg2);
+}
+.acc-badge.sc {
+  background: #ff6a1f;
+  color: #fff;
+}
+.sico b.sc {
+  color: #ff8a4c;
+  font-size: 12px;
+}
+
+/* главная: из чего собрать волну */
+.src-picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.src-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: clamp(8px, 1.1vh, 12px) clamp(16px, 1.5vw, 24px);
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--muted);
+  font-size: clamp(14px, 1.6vh, 17px);
+  font-weight: 600;
+  transition: background 0.2s, color 0.2s;
+}
+.src-pick:hover {
+  color: var(--text);
+}
+.src-pick.on {
+  background: color-mix(in srgb, var(--c) 85%, #000);
+  color: #fff;
+}
+.tune-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-weight: 600;
+}
+.tune-btn:hover {
+  background: rgba(0, 0, 0, 0.55);
+}
+.filter-modal {
+  width: min(680px, 92vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+.filter-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.filter-head h2,
+.filter-head p {
+  margin: 0;
+}
+.filter-head .grow {
+  flex: 1;
+}
+.filter-body {
+  overflow-y: auto;
+  min-height: 0;
+  margin-top: 8px;
+}
+.filter-body h4 {
+  margin: 14px 0 8px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* история по дням */
+.hist-day {
+  margin-top: 18px;
+}
+.hist-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  text-align: left;
+}
+.hist-row:hover {
+  background: var(--bg2);
+}
+.hist-row.on b {
+  color: var(--accent);
+}
+.hist-cov {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg3);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.hist-cov img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hist-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hist-txt b,
+.hist-txt small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hist-txt small {
+  color: var(--muted);
+}
+.hist-n {
+  color: var(--accent);
+  font-weight: 700;
+}
+/* «Сейчас играет» в цвет обложки */
+.np-panel {
+  position: relative;
+  isolation: isolate;
+}
+.np-bg {
+  position: absolute;
+  inset: -60px -60px 25%;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  filter: blur(60px) saturate(1.5) brightness(0.7);
+  opacity: 0.75;
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+  animation: np-tint 0.8s ease;
+  pointer-events: none;
+}
+@keyframes np-tint {
+  from {
+    opacity: 0;
+  }
+}
+.dl-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dl-files .acc-line {
+  align-self: stretch;
+}

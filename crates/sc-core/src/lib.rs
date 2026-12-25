@@ -1,0 +1,452 @@
+//! SoundCloud для Sonora.
+//!
+//! Вход не нужен: работаем с публичными данными так же, как сайт soundcloud.com, —
+//! ключ веб-плеера берём со страницы и обновляем, когда он устаревает.
+//! Треки с DRM (encrypted-hls) не играем: помечаем недоступными. Треки, которые
+//! SoundCloud отдаёт отрывком (Go+), помечаем `preview`.
+
+use reqwest::Url;
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+use tokio::sync::Mutex;
+
+const API: &str = "https://api-v2.soundcloud.com";
+const SITE: &str = "https://soundcloud.com/";
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("SoundCloud недоступен — в некоторых сетях он открывается только через VPN")]
+    Unreachable,
+    #[error("SoundCloud: {0}")]
+    Api(String),
+    #[error("{0}")]
+    Stream(#[from] vk_core::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<reqwest::Error> for Error {
+    fn from(e: reqwest::Error) -> Self {
+        match e.status() {
+            Some(s) if s.as_u16() == 404 => Error::Api("не найдено (возможно, удалено или закрыто)".into()),
+            Some(s) if s.as_u16() == 429 => Error::Api("слишком много запросов, попробуйте позже".into()),
+            Some(s) => Error::Api(format!("сервер ответил {s}")),
+            None if e.is_decode() => Error::Api("не удалось разобрать ответ".into()),
+            None => Error::Unreachable,
+        }
+    }
+}
+
+// ---------- модели: поля как у общего Track Sonora ----------
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    /// «sc:123».
+    pub id: String,
+    pub title: String,
+    pub duration_ms: u64,
+    pub artists: Vec<Named>,
+    pub cover_uri: Option<String>,
+    pub available: bool,
+    pub source: &'static str,
+    /// Страница трека на SoundCloud.
+    pub link: Option<String>,
+    /// Доступен только 30-секундный отрывок.
+    pub preview: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: u64,
+    pub title: String,
+    pub author: String,
+    pub count: u64,
+    pub cover: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub avatar: Option<String>,
+    pub link: String,
+    pub likes: u64,
+    pub playlists: u64,
+}
+
+/// На что ведёт ссылка.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Resolved {
+    User { user: User },
+    Playlist { playlist: Playlist },
+    Track { track: Track },
+}
+
+fn text(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+/// Обложка 500×500 вместо 100×100.
+fn cover(v: &Value) -> Option<String> {
+    let own = v.get("artwork_url").and_then(Value::as_str);
+    let user = v.pointer("/user/avatar_url").and_then(Value::as_str);
+    own.or(user).map(|u| u.replace("-large.", "-t500x500."))
+}
+
+/// Незащищённые варианты потока, лучшие первыми: (адрес, отрывок ли).
+fn streams(t: &Value) -> Vec<(String, bool)> {
+    let mut out: Vec<(u32, String, bool)> = t
+        .pointer("/media/transcodings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|x| {
+            let proto = x.pointer("/format/protocol")?.as_str()?;
+            if proto != "hls" && proto != "progressive" {
+                return None; // cbc-/ctr-encrypted-hls — DRM
+            }
+            let snipped = x.get("snipped").and_then(Value::as_bool).unwrap_or(false);
+            let preset = x.get("preset").and_then(Value::as_str).unwrap_or_default();
+            let kbps: u32 = preset.split('_').find_map(|p| p.strip_suffix('k').and_then(|n| n.parse().ok())).unwrap_or(0);
+            // Полный трек важнее качества. Полный берём потоком, отрывок — файлом:
+            // плеер на телефоне выбирает способ по `preview` ещё до запроса адреса.
+            let rank = if snipped { 0 } else { 10_000 } + if (proto == "progressive") == snipped { 5_000 } else { 0 } + kbps;
+            Some((rank, x.get("url")?.as_str()?.to_owned(), snipped))
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.into_iter().map(|(_, u, s)| (u, s)).collect()
+}
+
+/// Трек из ответа API; `None` — заглушка (в плейлистах у части треков есть только id).
+fn track(t: &Value) -> Option<Track> {
+    let id = t.get("id")?.as_u64()?;
+    let title = t.get("title")?.as_str()?.to_owned();
+    let s = streams(t);
+    // Издатель указывает настоящего исполнителя, иначе — имя профиля.
+    let artist = t
+        .pointer("/publisher_metadata/artist")
+        .and_then(Value::as_str)
+        .filter(|a| !a.trim().is_empty())
+        .or_else(|| t.pointer("/user/username").and_then(Value::as_str))
+        .unwrap_or_default();
+    Some(Track {
+        id: format!("sc:{id}"),
+        title,
+        duration_ms: t.get("duration").and_then(Value::as_u64).unwrap_or(0),
+        artists: vec![Named { id: String::new(), name: artist.to_owned() }],
+        cover_uri: cover(t),
+        available: !s.is_empty() && t.get("policy").and_then(Value::as_str) != Some("BLOCK"),
+        source: "sc",
+        link: t.get("permalink_url").and_then(Value::as_str).map(str::to_owned),
+        preview: s.first().is_some_and(|x| x.1),
+    })
+}
+
+fn playlist(p: &Value) -> Playlist {
+    Playlist {
+        id: p.get("id").and_then(Value::as_u64).unwrap_or(0),
+        title: text(p, "title"),
+        author: p.pointer("/user/username").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        count: p.get("track_count").and_then(Value::as_u64).unwrap_or(0),
+        cover: p
+            .get("artwork_url")
+            .and_then(Value::as_str)
+            .map(|u| u.replace("-large.", "-t500x500."))
+            .or_else(|| p.get("tracks").and_then(Value::as_array).and_then(|t| t.iter().find_map(|t| t.get("artwork_url").and_then(|_| cover(t))))),
+        tracks: Vec::new(),
+    }
+}
+
+fn user(u: &Value) -> User {
+    User {
+        id: u.get("id").and_then(Value::as_u64).unwrap_or(0),
+        name: text(u, "username"),
+        avatar: u.get("avatar_url").and_then(Value::as_str).map(str::to_owned),
+        link: text(u, "permalink_url"),
+        likes: u.get("likes_count").and_then(Value::as_u64).unwrap_or(0),
+        playlists: u.get("playlist_count").and_then(Value::as_u64).unwrap_or(0),
+    }
+}
+
+/// Ключ веб-плеера из страницы soundcloud.com.
+fn parse_key(html: &str) -> Option<String> {
+    let at = html.find("\"hydratable\":\"apiClient\"")?;
+    let rest = &html[at..];
+    let v = &rest[rest.find("\"id\":\"")? + 6..];
+    let id = v.split('"').next()?;
+    (id.len() >= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| id.to_owned())
+}
+
+/// Только ссылки самого SoundCloud; можно без https и просто имя профиля.
+fn clean_link(input: &str) -> Result<Url> {
+    let s = input.trim();
+    let full = if s.starts_with("http://") || s.starts_with("https://") {
+        s.to_owned()
+    } else if s.contains("soundcloud.com") {
+        format!("https://{s}")
+    } else {
+        format!("{SITE}{}", s.trim_start_matches('@'))
+    };
+    let mut u = Url::parse(&full).map_err(|_| Error::Api("это не похоже на ссылку".into()))?;
+    let host = u.host_str().unwrap_or_default().to_owned();
+    if host != "soundcloud.com" && !host.ends_with(".soundcloud.com") {
+        return Err(Error::Api("нужна ссылка на soundcloud.com".into()));
+    }
+    let _ = u.set_scheme("https");
+    u.set_fragment(None);
+    Ok(u)
+}
+
+fn digits(id: &str) -> Result<&str> {
+    let n = id.trim_start_matches("sc:");
+    if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+        return Err(Error::Api("неверный id трека".into()));
+    }
+    Ok(n)
+}
+
+pub struct ScClient {
+    http: reqwest::Client,
+    key: Mutex<Option<String>>,
+}
+
+impl Default for ScClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScClient {
+    pub fn new() -> Self {
+        let http = reqwest::Client::builder()
+            .user_agent(UA)
+            .gzip(true)
+            .connect_timeout(std::time::Duration::from_secs(8))
+            .read_timeout(std::time::Duration::from_secs(12))
+            .build()
+            .expect("http client");
+        Self { http, key: Mutex::new(None) }
+    }
+
+    /// Ключ из памяти или со страницы; `stale` — ключ, который только что не подошёл.
+    async fn key(&self, stale: Option<&str>) -> Result<String> {
+        let mut k = self.key.lock().await;
+        if let Some(v) = k.as_ref().filter(|v| Some(v.as_str()) != stale) {
+            return Ok(v.clone());
+        }
+        let html = self.http.get(SITE).send().await?.error_for_status()?.text().await?;
+        let v = parse_key(&html).ok_or_else(|| Error::Api("не удалось получить ключ — сайт изменился, нужно обновление Sonora".into()))?;
+        *k = Some(v.clone());
+        Ok(v)
+    }
+
+    /// GET к API; при отказе в доступе один раз обновляет ключ.
+    async fn get<T: DeserializeOwned>(&self, url: &str, q: &[(&str, String)]) -> Result<T> {
+        let mut key = self.key(None).await?;
+        for fresh in [false, true] {
+            let r = self.http.get(url).query(q).query(&[("client_id", key.as_str())]).send().await?;
+            if !fresh && matches!(r.status().as_u16(), 401 | 403) {
+                key = self.key(Some(&key)).await?;
+                continue;
+            }
+            return Ok(r.error_for_status()?.json().await?);
+        }
+        unreachable!("вторая попытка всегда возвращает результат")
+    }
+
+    async fn api(&self, path: &str, q: &[(&str, String)]) -> Result<Value> {
+        self.get(&format!("{API}{path}"), q).await
+    }
+
+    fn items(v: &Value) -> impl Iterator<Item = &Value> {
+        v.get("collection").and_then(Value::as_array).into_iter().flatten()
+    }
+
+    pub async fn search(&self, q: &str) -> Result<Vec<Track>> {
+        let v = self.api("/search/tracks", &[("q", q.into()), ("limit", "40".into())]).await?;
+        Ok(Self::items(&v).filter_map(track).collect())
+    }
+
+    pub async fn search_playlists(&self, q: &str) -> Result<Vec<Playlist>> {
+        let v = self.api("/search/playlists", &[("q", q.into()), ("limit", "20".into())]).await?;
+        Ok(Self::items(&v).map(playlist).collect())
+    }
+
+    /// Похожие — для волны по треку.
+    pub async fn related(&self, id: &str) -> Result<Vec<Track>> {
+        let v = self.api(&format!("/tracks/{}/related", digits(id)?), &[("limit", "20".into())]).await?;
+        Ok(Self::items(&v).filter_map(track).collect())
+    }
+
+    /// Профиль, плейлист или трек по ссылке (в том числе короткой on.soundcloud.com).
+    pub async fn resolve(&self, link: &str) -> Result<Resolved> {
+        let mut u = clean_link(link)?;
+        if u.host_str() == Some("on.soundcloud.com") {
+            u = clean_link(self.http.get(u).send().await?.url().as_str())?;
+        }
+        let v = self.api("/resolve", &[("url", u.to_string())]).await?;
+        match v.get("kind").and_then(Value::as_str) {
+            Some("user") => Ok(Resolved::User { user: user(&v) }),
+            Some("playlist") => Ok(Resolved::Playlist { playlist: self.fill(&v).await? }),
+            Some("track") => track(&v).map(|track| Resolved::Track { track }).ok_or_else(|| Error::Api("трек недоступен".into())),
+            _ => Err(Error::Api("по этой ссылке нет музыки".into())),
+        }
+    }
+
+    /// Публичные лайки профиля, до `limit`.
+    pub async fn likes(&self, user_id: u64, limit: usize) -> Result<Vec<Track>> {
+        let mut out = Vec::new();
+        let mut v = self.api(&format!("/users/{user_id}/track_likes"), &[("limit", "200".into())]).await?;
+        loop {
+            out.extend(Self::items(&v).filter_map(|x| x.get("track")).filter_map(track));
+            let next = v.get("next_href").and_then(Value::as_str).filter(|n| n.starts_with(API)).map(str::to_owned);
+            match next {
+                Some(n) if out.len() < limit => v = self.get(&n, &[]).await?,
+                _ => break,
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    pub async fn playlists(&self, user_id: u64) -> Result<Vec<Playlist>> {
+        let v = self.api(&format!("/users/{user_id}/playlists"), &[("limit", "100".into())]).await?;
+        Ok(Self::items(&v).map(playlist).collect())
+    }
+
+    pub async fn playlist(&self, id: u64) -> Result<Playlist> {
+        let v = self.api(&format!("/playlists/{id}"), &[]).await?;
+        self.fill(&v).await
+    }
+
+    /// Дополняет плейлист: у большинства треков в ответе есть только id.
+    async fn fill(&self, v: &Value) -> Result<Playlist> {
+        let mut p = playlist(v);
+        let raw = v.get("tracks").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut found: std::collections::HashMap<u64, Track> = Default::default();
+        let mut missing = Vec::new();
+        for t in &raw {
+            let Some(id) = t.get("id").and_then(Value::as_u64) else { continue };
+            match track(t) {
+                Some(x) => drop(found.insert(id, x)),
+                None => missing.push(id.to_string()),
+            }
+        }
+        for chunk in missing.chunks(50) {
+            let list = self.api("/tracks", &[("ids", chunk.join(","))]).await?;
+            for t in list.as_array().into_iter().flatten() {
+                if let (Some(id), Some(x)) = (t.get("id").and_then(Value::as_u64), track(t)) {
+                    found.insert(id, x);
+                }
+            }
+        }
+        p.tracks = raw.iter().filter_map(|t| t.get("id").and_then(Value::as_u64)).filter_map(|id| found.remove(&id)).collect();
+        Ok(p)
+    }
+
+    /// Адрес потока (m3u8 или файл). Живёт недолго — запрашивать перед игрой.
+    pub async fn stream_url(&self, id: &str) -> Result<String> {
+        let t = self.api(&format!("/tracks/{}", digits(id)?), &[]).await?;
+        let auth = text(&t, "track_authorization");
+        let list = streams(&t);
+        if list.is_empty() {
+            return Err(Error::Api("трек защищён и играет только на сайте SoundCloud".into()));
+        }
+        let mut last = Error::Api("нет потока".into());
+        // Часть вариантов SoundCloud объявляет, но не отдаёт (404) — идём к следующему.
+        for (url, _) in list {
+            match self.get::<Value>(&url, &[("track_authorization", auth.clone())]).await {
+                Ok(v) => match v.get("url").and_then(Value::as_str) {
+                    Some(u) => return Ok(u.to_owned()),
+                    None => continue,
+                },
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    /// Весь трек в память: для кэша плеера на ПК.
+    pub async fn fetch(&self, id: &str) -> Result<(Vec<u8>, &'static str)> {
+        let url = self.stream_url(id).await?;
+        Ok(vk_core::hls::download(&self.http, &url).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tc(preset: &str, proto: &str, snipped: bool) -> Value {
+        json!({ "url": format!("https://x/{preset}/{proto}"), "preset": preset, "snipped": snipped, "format": { "protocol": proto } })
+    }
+
+    #[test]
+    fn picks_best_plain_stream() {
+        let t = json!({ "id": 5, "title": "T", "duration": 1000, "policy": "MONETIZE", "user": { "username": "U" },
+            "media": { "transcodings": [tc("aac_256k", "ctr-encrypted-hls", false), tc("aac_96k", "hls", false), tc("aac_160k", "hls", false), tc("mp3_1_0", "progressive", true)] } });
+        assert_eq!(streams(&t)[0], ("https://x/aac_160k/hls".into(), false));
+        let x = track(&t).unwrap();
+        assert!(x.available && !x.preview);
+        assert_eq!((x.id.as_str(), x.artists[0].name.as_str()), ("sc:5", "U"));
+    }
+
+    #[test]
+    fn drm_only_is_unavailable_and_snipped_is_preview() {
+        let drm = json!({ "id": 1, "title": "D", "media": { "transcodings": [tc("aac_160k", "cbc-encrypted-hls", false)] } });
+        assert!(!track(&drm).unwrap().available);
+        let cut = json!({ "id": 2, "title": "S", "media": { "transcodings": [tc("mp3_1_0", "progressive", true)] } });
+        let c = track(&cut).unwrap();
+        assert!(c.available && c.preview);
+        assert!(track(&json!({ "id": 3 })).is_none());
+    }
+
+    #[test]
+    fn links_and_key() {
+        assert_eq!(clean_link("@someone").unwrap().as_str(), "https://soundcloud.com/someone");
+        assert_eq!(clean_link("m.soundcloud.com/a/b").unwrap().as_str(), "https://m.soundcloud.com/a/b");
+        assert!(clean_link("https://evil.example/soundcloud.com").is_err());
+        assert!(clean_link("https://notsoundcloud.com/a").is_err());
+        assert_eq!(parse_key(r#"x{"hydratable":"apiClient","data":{"id":"abcdefghijklmnop1234","isExpiring":true}}"#).unwrap(), "abcdefghijklmnop1234");
+        assert!(digits("sc:12a").is_err());
+    }
+
+    /// Живая проверка: `cargo test -p sc-core -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn live() {
+        let c = ScClient::new();
+        let t0 = std::time::Instant::now();
+        let list = c.search("lofi").await.unwrap();
+        println!("поиск: {} за {:?}, доступно {}", list.len(), t0.elapsed(), list.iter().filter(|t| t.available).count());
+        let t = list.iter().find(|t| t.available && !t.preview && t.duration_ms < 400_000).unwrap();
+        let t1 = std::time::Instant::now();
+        let (b, ext) = c.fetch(&t.id).await.unwrap();
+        println!("трек {} мс: {} КБ {ext} за {:?}", t.duration_ms, b.len() / 1024, t1.elapsed());
+        if let Ok(p) = std::env::var("SC_OUT") {
+            std::fs::write(p, &b).unwrap();
+        }
+        println!("похожие: {}", c.related(&t.id).await.unwrap().len());
+        let Resolved::User { user } = c.resolve("https://soundcloud.com/chillhopdotcom").await.unwrap() else { panic!() };
+        println!("лайки: {} из {}", c.likes(user.id, 1000).await.unwrap().len(), user.likes);
+        let pl = c.playlists(user.id).await.unwrap();
+        let full = c.playlist(pl[0].id).await.unwrap();
+        println!("плейлисты: {}, в первом {} из {}", pl.len(), full.tracks.len(), full.count);
+        assert!(!full.tracks.is_empty());
+    }
+}

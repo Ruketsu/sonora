@@ -127,7 +127,7 @@ fun rememberOnline(): Boolean {
 /** Раздел нижней панели для текущего маршрута. */
 private fun sectionOf(route: String?): String = when (route) {
     Routes.HOME, Routes.STATIONS -> Routes.HOME
-    Routes.LIBRARY, Routes.LIKES, Routes.LOCAL, Routes.LOCAL_TAB, Routes.STATS -> Routes.LIBRARY
+    Routes.LIBRARY, Routes.LIKES, Routes.LOCAL, Routes.LOCAL_TAB, Routes.STATS, Routes.HISTORY -> Routes.LIBRARY
     Routes.SETTINGS, Routes.SETTINGS + "?sec={sec}", Routes.SEARCH, Routes.SEARCH + "?q={q}", Routes.EQ -> ""
     else -> Routes.COLLECTION
 }
@@ -222,6 +222,7 @@ private fun MainScaffold() {
                     composable(Routes.SEARCH + "?q={q}", arguments = listOf(androidx.navigation.navArgument("q") { defaultValue = "" })) { e -> GlobalSearchScreen(e.arguments?.getString("q").orEmpty()) }
                     composable(Routes.EQ) { EqualizerScreen() }
                     composable(Routes.STATS) { StatsScreen() }
+                    composable(Routes.HISTORY) { HistoryScreen() }
                     composable(Routes.YA_COLL, listOf(navArgument("tab") { type = NavType.IntType })) { e ->
                         YandexGate { Column { BackHeader("Коллекция Яндекса"); CollectionScreen(e.arguments!!.getInt("tab")) } }
                     }
@@ -239,11 +240,14 @@ private fun MainScaffold() {
                             navArgument("id") { type = NavType.LongType },
                             navArgument("key") { type = NavType.StringType; defaultValue = "" },
                             navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("cover") { type = NavType.StringType; defaultValue = "" },
                         ),
                     ) { e ->
                         val a = e.arguments!!
-                        VkPlaylistScreen(a.getLong("owner"), a.getLong("id"), a.getString("key").orEmpty().ifEmpty { null }, a.getString("title").orEmpty())
+                        VkPlaylistScreen(a.getLong("owner"), a.getLong("id"), a.getString("key").orEmpty().ifEmpty { null }, a.getString("title").orEmpty(), a.getString("cover").orEmpty().ifEmpty { null })
                     }
+                    composable(Routes.SC_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> ScScreen(e.arguments!!.getInt("tab")) }
+                    composable(Routes.SC_PLAYLIST, listOf(navArgument("id") { type = NavType.LongType })) { e -> ScPlaylistScreen(e.arguments!!.getLong("id")) }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }
                     composable(
                         "playlist/{owner}/{kind}",

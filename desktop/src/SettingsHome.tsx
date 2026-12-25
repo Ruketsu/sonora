@@ -15,6 +15,7 @@ import { YandexAccountInfo } from "./SettingsView";
 import { redeemCode } from "./catPrefs";
 import { api } from "./api";
 import { useVk } from "./vk";
+import { useSc } from "./sc";
 
 /** Строка настроек: значок, название, подпись, справа — значение, переключатель или «›». */
 function Row({ icon, color, title, sub, value, right, onClick }: { icon: ReactNode; color: string; title: string; sub?: string; value?: string; right?: ReactNode; onClick?: () => void }) {
@@ -86,6 +87,7 @@ function CodeRow() {
 export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
   const nav = useNav();
   const vk = useVk();
+  const sc = useSc();
   const audio = useAudioPrefs();
   const ui = useUiPrefs();
   const discord = useDiscordOn();
@@ -142,6 +144,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
         has("яндекс музыка аккаунт вход выход плюс") && (
           <Row key="ya" icon={<b className="ya">Я</b>} color="#3d3414" title="Яндекс Музыка" sub={yandex.name ? `${yandex.name} · ${yandex.plus ? "Плюс активен" : "без Плюса"}` : "не подключена"} onClick={() => go("accounts")} />
         ),
+        has("soundcloud саундклауд аккаунт профиль") && <Row key="sc" icon={<b className="sc">SC</b>} color="#4a2410" title="SoundCloud" sub={sc.user?.name ?? "не подключён"} onClick={() => go("accounts")} />,
         has("vk вк аккаунт вход выход") && <Row key="vk" icon={<b className="vk">VK</b>} color="#16233d" title="VK Музыка" sub={vkName ?? "не подключена"} onClick={() => go("accounts")} />,
       ],
     },
@@ -190,7 +193,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
             }
           />
         ),
-        has("загрузки папка удалить скачанное") && <Row key="dls" icon={<Icon name="folder" size={16} />} color="#4a5568" title="Загрузки" sub="Папка и скачанное" onClick={() => go("downloads")} />,
+        has("загрузки папка имя файла теги обложка скачанное") && <Row key="dls" icon={<Icon name="folder" size={16} />} color="#4a5568" title="Загрузки" sub="Папка, имена файлов, теги" onClick={() => go("downloads")} />,
       ],
     },
     {

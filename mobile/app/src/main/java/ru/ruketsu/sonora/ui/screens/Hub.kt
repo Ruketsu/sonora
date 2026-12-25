@@ -1,5 +1,7 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.data.Sc
+import ru.ruketsu.sonora.data.playable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -94,18 +96,39 @@ private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 // ---------- Главная: волна и станции ----------
 
-const val ALL_WAVE = "Моя волна · Общая"
-private val SRC = listOf("all" to "Общая", "yandex" to "Яндекс", "vk" to "VK")
+/** Источники волны на главной: ключ, название, цвет. */
+private class Src(val key: String, val name: String, val color: Color)
+private val SRC = listOf(
+    Src("yandex", "Яндекс", Color(0xFFFF8A1E)),
+    Src("vk", "VK", Color(0xFF3F7EE8)),
+    Src("sc", "SoundCloud", Color(0xFFE2471A)),
+    Src("files", "Файлы", Color(0xFF2FA36B)),
+)
+
+/** Отмеченные источники. Старый выбор «Общая · Яндекс · VK» переносится. */
+private val waveSel by lazy {
+    val all = SRC.map { it.key }.toSet()
+    kotlinx.coroutines.flow.MutableStateFlow(
+        Local.setting("wave_srcs")?.split(",")?.filter { it in all }?.toSet()?.ifEmpty { null }
+            ?: Local.setting("wave_src")?.takeIf { it in all }?.let { setOf(it) } ?: all,
+    )
+}
+
+private fun setWaveSel(s: Set<String>) {
+    waveSel.value = s
+    Local.setSetting("wave_srcs", s.joinToString(","))
+}
 
 private fun ids(key: String) = Local.setting(key)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
 
 /** Включить станцию Яндекса целиком и запомнить её в недавних. */
 fun playStation(s: StationInfo) {
     Local.setSetting("recent_stations", (listOf(s.id) + ids("recent_stations").filter { it != s.id }).take(12).joinToString(","))
-    Local.setSetting("wave_src", "yandex")
+    setWaveSel(setOf("yandex"))
     PlayerHub.startWave(s.id, s.name)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WaveHomeScreen() {
     val nav = LocalNav.current
@@ -117,36 +140,61 @@ fun WaveHomeScreen() {
     val own by PlayerHub.own.collectAsState()
     val playing by PlayerHub.playing.collectAsState()
     val buffering by PlayerHub.buffering.collectAsState()
-    var src by rememberSaveable { mutableStateOf(Local.setting("wave_src") ?: "all") }
+    val scUser by Sc.user.collectAsState()
+    val scMine by Sc.mine.collectAsState()
+    val picked by waveSel.collectAsState()
+    val filters by PlayerHub.waveFilters.collectAsState()
+    var filterSheet by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var busy by remember { mutableStateOf(false) }
     val yaReady = account != null
     val forYou = rememberLoad(yaReady) { if (yaReady) Ym.stations() else emptyList() }
     val all = rememberLoad(yaReady) { if (yaReady) Ym.stationsAll() else emptyList() }
 
-    val active = when {
-        wave != null -> "yandex"
-        own == PlayerHub.VK_WAVE -> "vk"
-        own == ALL_WAVE -> "all"
-        else -> null
+    val connected = buildSet {
+        if (yaReady) add("yandex")
+        if (vkUser != null) add("vk")
+        if (scUser != null || scMine.isNotEmpty()) add("sc")
+        add("files")
     }
-    val mine = active == src
-    val canPlay = when (src) { "yandex" -> yaReady; "vk" -> vkUser != null; else -> true }
+    // Играть можно только из подключённого; если отмечено одно неподключённое — ведём подключать.
+    val sel = picked intersect connected
+    val names = SRC.filter { it.key in sel }.map { it.name }
+    val only = sel.singleOrNull()
+    val ownTitle = "Моя волна · " + if (sel == connected && sel.size > 2) "всё вместе" else names.joinToString(", ")
+    // Один Яндекс или один VK — их собственная волна, любое сочетание — общая из вашей музыки.
+    val mine = when (only) {
+        "yandex" -> wave != null
+        "vk" -> own == PlayerHub.VK_WAVE
+        else -> sel.isNotEmpty() && own == ownTitle
+    }
+
+    fun connect(key: String) = when (key) {
+        "yandex" -> nav.navigate(Routes.YANDEX)
+        "vk" -> nav.navigate(Routes.VK)
+        else -> nav.navigate(Routes.sc(0))
+    }
 
     fun play() {
         if (mine) return PlayerHub.toggle()
-        when (src) {
-            "yandex" -> PlayerHub.startWave()
+        when (only) {
+            "yandex" -> PlayerHub.startMyWave()
             "vk" -> PlayerHub.startVkWave()
             else -> scope.launch {
                 busy = true
                 val tracks = buildList {
-                    if (yaReady) addAll(runCatching { Ym.likedTracks() }.getOrDefault(emptyList()))
-                    addAll(vkMine.orEmpty())
-                    addAll(Downloads.done.value.values.map { it.track })
-                    addAll(Local.files.value.orEmpty())
-                }.distinctBy { it.id }
+                    if ("yandex" in sel) addAll(runCatching { Ym.likedTracks() }.getOrDefault(emptyList()))
+                    if ("vk" in sel) addAll(vkMine.orEmpty())
+                    if ("sc" in sel) addAll(scMine.filter { !it.preview })
+                    if ("files" in sel) {
+                        addAll(Downloads.done.value.values.map { it.track })
+                        addAll(Local.files.value.orEmpty())
+                    }
+                }.filter { it.playable }.distinctBy { it.id }
                 busy = false
-                if (tracks.isNotEmpty()) PlayerHub.startOwnWave(ALL_WAVE, tracks, 0.3f)
+                // «Новое» подмешивается из Яндекса — только если он отмечен.
+                if (tracks.isNotEmpty()) PlayerHub.startOwnWave(ownTitle, tracks, if ("yandex" in sel) 0.3f else 0f)
+                else android.widget.Toast.makeText(ctx, "Здесь пока нет треков — отметьте ещё один источник", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -159,31 +207,32 @@ fun WaveHomeScreen() {
         list.take(3)
     }
 
+    if (filterSheet) FilterSheet(all.data.orEmpty()) { filterSheet = false }
+
     LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         item { TopHeader() }
         item {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Bg2).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SRC.forEach { (k, label) ->
-                    val on = src == k
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) Bg3 else Color.Transparent)
-                            .clickable { src = k; Local.setSetting("wave_src", k) }.padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center,
+                SRC.forEach { s ->
+                    val ready = s.key in connected
+                    val on = ready && s.key in picked
+                    Row(
+                        Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) s.color.copy(alpha = 0.85f) else Bg2).clickable {
+                            when {
+                                !ready -> { setWaveSel(picked + s.key); connect(s.key) }
+                                !on -> setWaveSel(sel + s.key)
+                                sel.size > 1 -> setWaveSel(sel - s.key)
+                                else -> android.widget.Toast.makeText(ctx, "Нужен хотя бы один источник", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            label,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            color = when {
-                                !on -> Muted
-                                k == "yandex" -> Color(0xFFF2C94C)
-                                k == "vk" -> Color(0xFF6EA2FF)
-                                else -> Color.White
-                            },
-                        )
+                        if (on || !ready) Icon(if (on) Icons.Default.Check else Icons.Default.Add, if (on) "Отмечено" else "Подключить", tint = if (on) Color.White else Muted, modifier = Modifier.size(14.dp))
+                        Text((if (on || !ready) " " else "") + s.name, color = if (on) Color.White else Muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp, maxLines = 1)
                     }
                 }
             }
@@ -191,12 +240,12 @@ fun WaveHomeScreen() {
         item {
             val w = wave
             val title = if (mine && w != null && w.station != "user:onyourwave" && !w.station.startsWith("wave:")) w.title else "Моя волна"
-            Box(Modifier.fillMaxWidth().height(430.dp).padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
-                Horizon(waveBase(src), mine && playing, Modifier.matchParentSize())
+            Box(Modifier.fillMaxWidth().height(470.dp).padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
+                Horizon(waveColors(SRC.filter { it.key in sel }.map { it.color }), mine && playing, Modifier.matchParentSize())
                 Column(Modifier.padding(top = 46.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         Modifier.size(76.dp).clip(CircleShape).background(Color.White).clickable {
-                            if (canPlay) play() else nav.navigate(Routes.SETTINGS)
+                            if (sel.isNotEmpty()) play() else connect(picked.first())
                         },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -205,17 +254,28 @@ fun WaveHomeScreen() {
                     }
                     Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        when (src) {
-                            "all" -> "Яндекс, VK и ваши файлы — вперемешку"
-                            "yandex" -> if (yaReady) "По вашему вкусу в Яндекс Музыке" else "Войдите в Яндекс Музыку в настройках"
-                            else -> if (vkUser != null) "Рекомендации VK Музыки" else "Подключите VK в настройках"
+                        when {
+                            sel.isEmpty() -> "Подключите ${SRC.first { it.key in picked }.name}, чтобы слушать"
+                            only == "yandex" -> if (filters.isEmpty()) "По вашему вкусу в Яндекс Музыке" else filters.joinToString(" · ") { it.second }
+                            only == "vk" -> "Рекомендации VK Музыки"
+                            only == "sc" -> "Ваши лайки SoundCloud"
+                            only == "files" -> "Скачанное и свои файлы, без интернета"
+                            else -> names.joinToString(", ").replace(", Файлы", ", файлы") + " — вперемешку"
                         },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = Muted, fontSize = 13.sp,
                     )
+                    if (yaReady && "yandex" in sel) Row(
+                        Modifier.padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.3f)).clickable { filterSheet = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text(if (filters.isEmpty()) " Настроить" else " Фильтры: ${filters.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
-        if (src != "vk" && yaReady) {
+        if ("yandex" in sel) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Избранные и недавние", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -233,14 +293,64 @@ fun WaveHomeScreen() {
     }
 }
 
+/** Цвета волн: один источник — его цвет, два — переход от одного к другому, больше — цвет темы. */
 @Composable
-private fun waveBase(src: String): Color = when (src) {
-    "yandex" -> Color(0xFFFF8A1E)
-    "vk" -> Color(0xFF3F7EE8)
-    else -> Accent
+private fun waveColors(c: List<Color>): List<Color> = when (c.size) {
+    1 -> c
+    2 -> listOf(c[0], androidx.compose.ui.graphics.lerp(c[0], c[1], 0.5f), c[1])
+    else -> listOf(Accent)
 }
 
+/** «Настроить волну»: до трёх станций Яндекса сразу — настроение, занятие, жанр, эпоха, язык. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSheet(all: List<StationInfo>, onClose: () -> Unit) {
+    val active by PlayerHub.waveFilters.collectAsState()
+    var pick by remember { mutableStateOf(active) }
+    var more by remember { mutableStateOf(setOf<String>()) }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Bg2, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Настроить волну", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("До трёх сразу. Работает в волне Яндекса.", color = Muted, fontSize = 12.sp)
+            }
+            if (pick.isNotEmpty()) TextButton(onClick = { pick = emptyList() }) { Text("Сбросить") }
+            Button(onClick = {
+                setWaveSel(setOf("yandex"))
+                PlayerHub.setWaveFilters(pick)
+                onClose()
+            }) { Text("Слушать") }
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(18.dp, 4.dp, 18.dp, 24.dp)) {
+            if (all.isEmpty()) item { Text("Загружаю станции…", color = Muted, modifier = Modifier.padding(vertical = 20.dp)) }
+            items(FILTER_GROUPS) { (name, kind) ->
+                val list = all.filter { it.kind == kind }.distinctBy { it.id }
+                if (list.isEmpty()) return@items
+                val open = name in more
+                Text(name, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Выбранное видно всегда, даже если группа свёрнута.
+                    list.filterIndexed { i, s -> open || i < 10 || pick.any { it.first == s.id } }.forEach { s ->
+                        val on = pick.any { it.first == s.id }
+                        ChipPill(s.name, on) { pick = if (on) pick.filter { it.first != s.id } else (pick + (s.id to s.name)).takeLast(3) }
+                    }
+                    if (list.size > 10) ChipPill(if (open) "Свернуть" else "Ещё ${list.size - 10}", false) { more = if (open) more - name else more + name }
+                }
+            }
+        }
+    }
+}
+
+private val FILTER_GROUPS = listOf("Настроение" to "mood", "Занятие" to "activity", "Жанр" to "genre", "Эпоха" to "epoch", "Язык" to "local-language")
+
 private class HorizonPalette(val glow: Color, val layers: List<Color>, val edges: List<Color>)
+
+/** Палитра для нескольких цветов: дальняя волна — от первого, ближняя — от последнего. */
+private fun horizonPalette(c: List<Color>): HorizonPalette {
+    val p = c.map(::horizonPalette)
+    if (p.size == 1) return p[0]
+    return HorizonPalette(p[0].glow, List(3) { p[it].layers[it] }, List(3) { p[it].edges[it] })
+}
 
 /** Палитра из одного цвета: соседние оттенки, дальняя волна светлее, ближняя глубже. */
 private fun horizonPalette(base: Color): HorizonPalette {
@@ -261,7 +371,7 @@ private fun horizonPalette(base: Color): HorizonPalette {
 
 /** «Горизонт»: слои волн и свечение над ними; при игре волны выше и быстрее. */
 @Composable
-private fun Horizon(base: Color, playing: Boolean, modifier: Modifier) {
+private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier) {
     val pal = remember(base) { horizonPalette(base) }
     val amp by animateFloatAsState(if (playing) 1f else 0f, tween(1400), label = "horizon")
     val ampNow by rememberUpdatedState(amp)
@@ -280,11 +390,11 @@ private fun Horizon(base: Color, playing: Boolean, modifier: Modifier) {
         val h = size.height
         val s = h / 400f
         drawRect(Brush.radialGradient(0f to pal.glow.copy(alpha = 0.42f + amp * 0.18f), 0.5f to pal.glow.copy(alpha = 0.12f + amp * 0.06f), 1f to Color.Transparent, center = Offset(w / 2, h * 0.3f), radius = h * 0.42f))
-        val layers = listOf(Triple(0.5f, 0.9f, pal.layers[0]), Triple(0.64f, 0.95f, pal.layers[1]), Triple(0.8f, 1f, pal.layers[2]))
+        val layers = listOf(Triple(0.61f, 0.9f, pal.layers[0]), Triple(0.72f, 0.95f, pal.layers[1]), Triple(0.85f, 1f, pal.layers[2]))
         val step = maxOf(6f, w / 120f)
         val fx = 6f / w
         layers.forEachIndexed { i, (lv, alpha, c) ->
-            val a = (14f + amp * 26f) * (1f + i * 0.25f) * s
+            val a = (13f + amp * 13f) * (1f + i * 0.25f) * s
             val crest = Path()
             val path = Path().apply {
                 moveTo(0f, h)
@@ -409,8 +519,16 @@ fun CollectionHubScreen() {
     val yaReady = account != null
     val vkReady = vkUser != null
     var src by rememberSaveable { mutableStateOf(Local.setting("coll_src") ?: "all") }
-    val ya = yaReady && src != "vk"
-    val vkOn = vkReady && src != "yandex"
+    val ya = yaReady && (src == "all" || src == "yandex")
+    val vkOn = vkReady && (src == "all" || src == "vk")
+    val scUser by Sc.user.collectAsState()
+    val scMine by Sc.mine.collectAsState()
+    val vkMine by Vk.mine.collectAsState()
+    val scOn = src == "sc" || (src == "all" && (scUser != null || scMine.isNotEmpty()))
+    val scPl = rememberLoad(scUser?.id) { Sc.playlists() }
+    val personal = rememberLoad(yaReady) { if (yaReady) Ym.personalPlaylists() else emptyList() }
+    var scLink by remember { mutableStateOf(false) }
+    if (scLink) ScLinkDialog(onPlaylist = { nav.navigate(Routes.scPlaylist(it)) }) { scLink = false }
     val mine = rememberLoad(yaReady) { if (yaReady) Ym.myPlaylists() + Ym.likedPlaylists() else emptyList() }
     val albums = rememberLoad(yaReady) { if (yaReady) Ym.likedAlbums() else emptyList() }
     val artists = rememberLoad(yaReady) { if (yaReady) Ym.likedArtists() else emptyList() }
@@ -422,19 +540,33 @@ fun CollectionHubScreen() {
         item { TopHeader() }
         item {
             LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK")) { (k, label) ->
+                items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud")) { (k, label) ->
                     ChipPill(label, src == k) { src = k; Local.setSetting("coll_src", k) }
                 }
             }
         }
-        if (!yaReady && !vkReady) item { Empty("Подключите Яндекс Музыку или VK в настройках — здесь появятся плейлисты, альбомы и исполнители.") }
+        if (!yaReady && !vkReady && !scOn) item { Empty("Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.") }
+        if (!vkReady && src == "vk") item { ServiceCard("Войти в VK", "Свои аудио, плейлисты и подборки", Icons.Default.LibraryMusic, Color(0xFF2A5BD7)) { nav.navigate(Routes.VK) } }
+        if (!yaReady && src == "yandex") item { ServiceCard("Войти в Яндекс Музыку", "Плейлисты, альбомы и исполнители", Icons.Default.LibraryMusic, Color(0xFFB98A12)) { nav.navigate(Routes.YANDEX) } }
+        // Треки сервиса — первыми и крупно: раньше их искали под плейлистами.
+        if (vkOn) item {
+            ServiceCard("Мои аудио VK", vkMine?.let { "${it.size} треков · они же лайки VK" } ?: "загружаю…", Icons.Default.LibraryMusic, Color(0xFF2A5BD7), vkMine.orEmpty()) { nav.navigate(Routes.vk(0)) }
+        }
+        if (scOn) item {
+            if (scUser == null && scMine.isEmpty()) ServiceCard("Подключить SoundCloud", "По ссылке на профиль, без пароля", Icons.Default.Cloud, SC_ORANGE) { scLink = true }
+            else ServiceCard("Лайки SoundCloud", "${scMine.size} треков" + (scUser?.let { " · ${it.name}" } ?: ""), Icons.Default.Cloud, SC_ORANGE, scMine) { nav.navigate(Routes.sc(0)) }
+        }
         val yaLists = if (ya) mine.data.orEmpty() else emptyList()
         val vkLists = if (vkOn) vkPl.data.orEmpty() else emptyList()
-        if (yaLists.isNotEmpty() || vkLists.isNotEmpty()) item {
-            ShelfTitle("Плейлисты", "Все") { if (src == "vk") nav.navigate(Routes.vk(2)) else nav.navigate(Routes.yaColl(1)) }
+        val scLists = if (scOn) scPl.data.orEmpty() else emptyList()
+        if (yaLists.isNotEmpty() || vkLists.isNotEmpty() || scLists.isNotEmpty()) item {
+            ShelfTitle("Плейлисты", if (src == "all" && !yaReady) null else "Все") {
+                nav.navigate(when (src) { "vk" -> Routes.vk(2); "sc" -> Routes.sc(1); else -> Routes.yaColl(1) })
+            }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(yaLists) { PlaylistCard(it) }
-                items(vkLists) { p -> MediaCard(p.cover, p.title, "VK · ${p.count}") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title)) } }
+                items(vkLists) { p -> MediaCard(p.cover, p.title, "VK · ${p.count}") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) } }
+                items(scLists) { p -> ScPlaylistCard(p) { nav.navigate(Routes.scPlaylist(p.id)) } }
             }
         }
         if (ya && albums.data.orEmpty().isNotEmpty()) item {
@@ -445,11 +577,12 @@ fun CollectionHubScreen() {
             ShelfTitle("Исполнители", "Все") { nav.navigate(Routes.yaColl(3)) }
             CardRow(artists.data.orEmpty()) { ArtistCard(it) }
         }
-        if (vkOn) item {
-            ShelfTitle("VK Музыка")
+        if (vkOn || src == "sc") item {
+            ShelfTitle("Ещё в сервисах")
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HubLink("Мои аудио", Icons.Default.LibraryMusic, Modifier.weight(1f)) { nav.navigate(Routes.vk(0)) }
-                HubLink("Подборки", Icons.Default.AutoAwesome, Modifier.weight(1f)) { nav.navigate(Routes.vk(3)) }
+                if (vkOn) HubLink("Подборки VK", Icons.Default.AutoAwesome, Modifier.weight(1f)) { nav.navigate(Routes.vk(3)) }
+                if (vkOn && src == "vk") HubLink("Поиск в VK", Icons.Default.Search, Modifier.weight(1f)) { nav.navigate(Routes.vk(1)) }
+                if (src == "sc") HubLink("Поиск в SoundCloud", Icons.Default.Search, Modifier.weight(1f)) { nav.navigate(Routes.sc(2)) }
             }
         }
         val tracks = chart.data?.trackList()?.take(5)
@@ -461,6 +594,10 @@ fun CollectionHubScreen() {
             ShelfTitle("Новые релизы")
             CardRow(releases.data.orEmpty().take(20)) { AlbumCard(it) }
         }
+        if (ya && personal.data.orEmpty().isNotEmpty()) item {
+            ShelfTitle("Собрано для вас")
+            CardRow(personal.data.orEmpty()) { PlaylistCard(it) }
+        }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
@@ -470,6 +607,14 @@ private fun ShelfTitle(title: String, more: String? = null, onMore: () -> Unit =
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (more != null) TextButton(onClick = onMore) { Text("$more ›", color = Accent) }
+    }
+}
+
+/** Крупная карточка сервиса: открыть список или сразу слушать. */
+@Composable
+private fun ServiceCard(title: String, sub: String, icon: ImageVector, color: Color, tracks: List<Track>? = null, onOpen: () -> Unit) {
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) {
+        LibCard(title, sub, icon, listOf(color.copy(alpha = 0.85f), color.copy(alpha = 0.3f)), tracks.orEmpty(), play = tracks != null, onOpen = onOpen)
     }
 }
 
@@ -498,7 +643,8 @@ fun LibraryScreen() {
     val yaReady = account != null
     val likes = rememberLoad(yaReady) { if (yaReady) Ym.likedTracks() else emptyList() }
     LaunchedEffect(Unit) { if (Local.files.value == null) Local.rescan() }
-    val liked = (likes.data.orEmpty() + vkMine.orEmpty()).distinctBy { it.id }
+    val scMine by Sc.mine.collectAsState()
+    val liked = (likes.data.orEmpty() + vkMine.orEmpty() + scMine).distinctBy { it.id }
     val downloaded = done.values.sortedByDescending { it.added }.map { it.track }
     val paths = done.values.map { it.file }.toSet()
     val own = files.orEmpty().filter { it.file !in paths }
@@ -508,7 +654,7 @@ fun LibraryScreen() {
         item { TopHeader() }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val services = listOfNotNull(if (yaReady) "Яндекс" else null, if (vkUser != null) "VK" else null).joinToString(", ").ifEmpty { "нет сервисов" }
+                val services = listOfNotNull(if (yaReady) "Яндекс" else null, if (vkUser != null) "VK" else null, if (scMine.isNotEmpty()) "SoundCloud" else null).joinToString(", ").ifEmpty { "нет сервисов" }
                 LibCard("Мне нравится", "${liked.size} треков · $services", Icons.Default.Favorite, listOf(Color(0xFF8A2E5A), Color(0xFF4B2A8A)), liked) { nav.navigate(Routes.LIKES) }
                 LibCard(
                     "На устройстве",
@@ -532,7 +678,7 @@ fun LibraryScreen() {
             }
         }
         if (history.isNotEmpty()) {
-            item { ShelfTitle("Недавно слушали") }
+            item { ShelfTitle("Недавно слушали", "Вся история") { nav.navigate(Routes.HISTORY) } }
             itemsIndexed(history) { _, t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -540,7 +686,7 @@ fun LibraryScreen() {
 }
 
 @Composable
-private fun LibCard(title: String, sub: String, icon: ImageVector, colors: List<Color>, tracks: List<Track>, onOpen: () -> Unit) {
+private fun LibCard(title: String, sub: String, icon: ImageVector, colors: List<Color>, tracks: List<Track>, play: Boolean = true, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(colors)).clickable(onClick = onOpen).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -553,7 +699,7 @@ private fun LibCard(title: String, sub: String, icon: ImageVector, colors: List<
             Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 2)
         }
-        Box(
+        if (play) Box(
             Modifier.size(42.dp).clip(CircleShape).background(if (tracks.isEmpty()) Color.White.copy(alpha = 0.4f) else Color.White)
                 .clickable(enabled = tracks.isNotEmpty()) { PlayerHub.playTracks(tracks) },
             contentAlignment = Alignment.Center,
@@ -580,6 +726,7 @@ fun GlobalSearchScreen(initial: String = "") {
     }
     val yaRes = rememberLoad(query, account != null) { if (query.isBlank() || account == null) null else Ym.search(query, "all") }
     val vkRes = rememberLoad(query, vkUser != null) { if (query.isBlank() || vkUser == null) null else Vk.search(query) }
+    val scRes = rememberLoad(query) { if (query.isBlank()) null else Sc.search(query) }
     val norm = { s: String -> s.lowercase().replace('ё', 'е') }
     val local = if (query.isBlank()) emptyList() else (done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
         .filter { norm(it.title + " " + it.artistNames).contains(norm(query)) }
@@ -599,10 +746,10 @@ fun GlobalSearchScreen(initial: String = "") {
             )
         }
         LazyRow(contentPadding = PaddingValues(16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "files" to "Файлы")) { (k, label) -> ChipPill(label, src == k) { src = k } }
+            items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "files" to "Файлы")) { (k, label) -> ChipPill(label, src == k) { src = k } }
         }
         if (query.isBlank()) {
-            Empty("Ищите сразу в Яндекс Музыке, VK и своих файлах. Трек из поиска играет один, дальше — волна по нему.")
+            Empty("Ищите сразу в Яндекс Музыке, VK, SoundCloud и своих файлах. Трек из поиска играет один, дальше — волна по нему.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -623,6 +770,13 @@ fun GlobalSearchScreen(initial: String = "") {
                     item { ShelfTitle("VK Музыка") }
                     items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 }
+            }
+            if (src == "all" || src == "sc") {
+                val v = scRes.data.orEmpty()
+                if (v.isNotEmpty()) {
+                    item { ShelfTitle("SoundCloud") }
+                    items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                } else if (src == "sc") item { LoadBox(scRes) { Empty("Ничего не нашлось") } }
             }
             if ((src == "all" || src == "files") && local.isNotEmpty()) {
                 item { ShelfTitle("На телефоне") }

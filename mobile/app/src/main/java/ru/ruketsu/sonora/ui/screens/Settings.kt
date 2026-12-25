@@ -82,7 +82,7 @@ private val SECTIONS = listOf(
     SetSection("pet", "Питомец", "котик питомец стиль цвет эмоция шапка"),
     SetSection("sound", "Звук", "звук переход кроссфейд эквалайзер пресет бас частоты"),
     SetSection("accounts", "Аккаунты", "аккаунт вход выход яндекс vk вк плюс"),
-    SetSection("downloads", "Загрузки", "загрузки скачивание автоскачивание лайки wi-fi"),
+    SetSection("downloads", "Загрузки", "папка имя файла теги загрузки скачивание автоскачивание лайки wi-fi"),
     SetSection("about", "О приложении", "версия обновление о приложении"),
 )
 
@@ -120,6 +120,7 @@ private fun SettingsHome() {
     val prefs = remember { ctx.getSharedPreferences("sonora", android.content.Context.MODE_PRIVATE) }
     val ya by ru.ruketsu.sonora.data.YandexSession.account.collectAsState()
     val vk by ru.ruketsu.sonora.data.Vk.user.collectAsState()
+    val sc by ru.ruketsu.sonora.data.Sc.user.collectAsState()
     val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
     val ui by Prefs.ui.collectAsState()
     val cat by Prefs.cat.collectAsState()
@@ -140,6 +141,7 @@ private fun SettingsHome() {
             "аккаунт вход выход яндекс плюс", onClick = { open("accounts") }, badge = "Я"),
         R("Аккаунты", Icons.Default.MusicNote, Color(0xFF2787F5), "VK Музыка",
             vk?.let { "${it.first_name} ${it.last_name}".trim() } ?: "не подключено", "аккаунт вход выход vk вк", onClick = { open("accounts") }, badge = "VK"),
+        R("Аккаунты", Icons.Default.MusicNote, SC_ORANGE, "SoundCloud", sc?.name ?: "не подключено", "аккаунт soundcloud саундклауд профиль", onClick = { open("accounts") }, badge = "SC"),
         R("Звук", Icons.Default.GraphicEq, Color(0xFF3B2D6B), "Эквалайзер и переход",
             (if (a.eqOn) a.preset else "эквалайзер выключен") + " · переход " + (if (a.crossfade > 0) "${a.crossfade} с" else "выкл"),
             "звук эквалайзер переход кроссфейд пресет бас", onClick = { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }),
@@ -152,7 +154,7 @@ private fun SettingsHome() {
         R("Приложение", Icons.Default.Pets, Color(0xFF6B552D), "Питомец",
             Prefs.cats.styles.firstOrNull { it.id == cat.style }?.name ?: "питомец", "котик питомец стиль цвет эмоция шапка код секретный", onClick = { open("pet") }),
         R("Приложение", Icons.Default.Download, Color(0xFF2D5A6B), "Загрузки",
-            "${done.size} скачано · автоскачивание: ${mode.label.lowercase()}", "загрузки скачивание автоскачивание лайки", onClick = { open("downloads") }),
+            "${done.size} скачано · папка, имена файлов, теги", "папка имя файла теги обложка загрузки скачивание автоскачивание лайки", onClick = { open("downloads") }),
         R("Приложение", Icons.Default.Info, Color(0xFF4A2D6B), "О приложении", "отчёт о сбое, версия", "версия о приложении сбой отчёт", onClick = { open("about") }),
     )
     val shown = rows.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.words.contains(q) || it.group.lowercase().contains(q) }
@@ -354,6 +356,17 @@ private fun AccountsCard() {
             onLogin = { nav.navigate(ru.ruketsu.sonora.ui.Routes.VK) },
             onLogout = { ru.ruketsu.sonora.data.Vk.logout() },
         )
+        val sc by ru.ruketsu.sonora.data.Sc.user.collectAsState()
+        var scLink by remember { mutableStateOf(false) }
+        AccountRow(
+            badge = "SC", color = SC_ORANGE,
+            title = sc?.name ?: "SoundCloud",
+            sub = if (sc != null) "Профиль подключён по ссылке" else "По ссылке на профиль, без пароля",
+            loggedIn = sc != null,
+            onLogin = { scLink = true },
+            onLogout = { ru.ruketsu.sonora.data.Sc.disconnect() },
+        )
+        if (scLink) ScLinkDialog { scLink = false }
         Label("🔒 Пароли Sonora не видит: на телефоне хранится только токен доступа.")
     }
 }
@@ -503,17 +516,70 @@ private fun SecretCodeField() {
     msg?.let { (ok, text) -> Text(text, color = if (ok) Accent else Danger, fontSize = 13.sp) }
 }
 
+private val NAME_PATTERNS = listOf("artistTitle" to "Исполнитель - Название", "titleArtist" to "Название - Исполнитель", "title" to "Название")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadsCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dl = ru.ruketsu.sonora.data.Downloads
     val mode by AutoDownload.mode.collectAsState()
-    Card("Загрузки") {
-        Label("Автоскачивание новых лайков в Music/Sonora")
+    val o by dl.opts.collectAsState()
+    val done by dl.done.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    var changed by remember { mutableStateOf(false) }
+    fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
+    fun set(n: ru.ruketsu.sonora.data.Downloads.Opts) { if (n != o) { dl.setOpts(n); changed = true } }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val path = uri?.let(::treeToPath)
+        when {
+            uri == null -> {}
+            path == null || !dl.canSaveTo(path) -> say("Android не даёт сохранять музыку в эту папку. Выберите папку внутри «Музыка» или «Загрузки».")
+            else -> set(o.copy(folder = path))
+        }
+    }
+    Card("Файлы") {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { picker.launch(null) }.padding(vertical = 6.dp)) {
+            Text("Папка", fontWeight = FontWeight.SemiBold)
+            Text(dl.folder.path.replace("/storage/emulated/0/", "").replace("/", " / "), color = Muted, fontSize = 13.sp)
+        }
+        if (o.folder != null) androidx.compose.material3.TextButton(onClick = { set(o.copy(folder = null)) }) { Text("Вернуть Music / Sonora") }
+        Label("Имя файла")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { NAME_PATTERNS.forEach { (k, n) -> Chip(n, o.pattern == k) { set(o.copy(pattern = k)) } } }
+        SwitchLine("Обложка и теги в файле", "название, исполнитель и обложка видны в любом плеере", o.tags) { set(o.copy(tags = it)) }
+        SwitchLine("Папки по исполнителям", "Sonora / Исполнитель / трек", o.byArtist) { set(o.copy(byArtist = it)) }
+        if (done.isNotEmpty()) {
+            if (changed) Label("Новые правила действуют на следующие загрузки. Уже скачанное можно привести к ним кнопкой ниже.")
+            androidx.compose.material3.OutlinedButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    val (ok, bad) = dl.rearrange()
+                    say("Готово: $ok" + if (bad > 0) ", не удалось перенести: $bad" else "")
+                    busy = false
+                    changed = false
+                }
+            }) { Text(if (busy) "Обрабатываю…" else "Применить к скачанному (${done.size})") }
+        }
+    }
+    Card("Автоскачивание новых лайков") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AutoDownload.Mode.entries.forEach { m ->
                 Chip(m.label, mode == m) { AutoDownload.setMode(m, PlayerHub.liked.value) }
             }
         }
+        Label("Треки SoundCloud не скачиваются: сервис этого не разрешает.")
+    }
+}
+
+@Composable
+private fun SwitchLine(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
     }
 }
 

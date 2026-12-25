@@ -13,6 +13,7 @@ class SonoraApp : Application() {
         CrashLog.install(this)
         Ym.init(this)
         ru.ruketsu.sonora.data.Vk.init(this)
+        ru.ruketsu.sonora.data.Sc.init(this)
         Local.init(this)
         ru.ruketsu.sonora.player.AudioFx.init()
         AutoDownload.init(this)

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, Downloaded, errText, Track, trackCover } from "./api";
+import { api, canDownload, Downloaded, errText, Track, trackCover } from "./api";
 
 export type DlStatus = "queued" | "loading" | "error";
 
@@ -110,7 +110,7 @@ function pump() {
 /** Ставит треки в очередь скачивания (уже скачанные и недоступные пропускаются). */
 export function download(tracks: Track[]) {
   for (const t of tracks) {
-    if (t.available === false || state.done.has(t.id)) continue;
+    if (!canDownload(t) || state.done.has(t.id)) continue;
     const s = state.pending.get(t.id);
     if (s === "queued" || s === "loading") continue;
     queue.push(t);

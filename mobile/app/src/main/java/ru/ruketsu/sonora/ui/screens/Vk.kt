@@ -1,5 +1,8 @@
 package ru.ruketsu.sonora.ui.screens
 
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.ui.text.style.TextOverflow
+import ru.ruketsu.sonora.ui.Bg2
 import ru.ruketsu.sonora.data.Ym
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
@@ -428,29 +431,29 @@ fun VkGate(content: @Composable () -> Unit) {
 
 // ---------- раздел ----------
 
+/** Номера вкладок в маршрутах: 0 — мои, 1 — поиск, 2 — плейлисты, 3 — подборки. */
+private val VK_TABS = listOf(0 to "Мои аудио", 2 to "Плейлисты", 3 to "Подборки", 1 to "Поиск")
+
 @Composable
 fun VkScreen(initialTab: Int = 0) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    val user by Vk.user.collectAsState()
     var askLogout by remember { mutableStateOf(false) }
-    VkGate {
-        Column(Modifier.fillMaxSize()) {
-            SectionHeader("VK Музыка", user?.name) {
-                IconButton(onClick = { askLogout = true }) { Icon(Icons.AutoMirrored.Filled.Logout, "Выйти", tint = Muted) }
-            }
-            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = Color.Transparent) {
-                listOf("Мои", "Поиск", "Плейлисты", "Подборки").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp, maxLines = 1, softWrap = false) })
-                }
-            }
-            when (tab) {
-                0 -> VkMine()
-                1 -> VkSearch()
-                2 -> VkPlaylists()
-                else -> VkCatalog()
-            }
+    var spotify by remember { mutableStateOf(false) }
+    val user by Vk.user.collectAsState()
+    if (user == null) return VkGate {}
+    val top: @Composable () -> Unit = {
+        PageBar("VK Музыка") {
+            ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт из Spotify" to { spotify = true }, "Обновить список" to { Vk.loadMine() }, "Выйти из VK" to { askLogout = true }))
         }
+        PickChips(VK_TABS.map { it.second }, VK_TABS.indexOfFirst { it.first == tab }) { tab = VK_TABS[it].first }
     }
+    when (tab) {
+        0 -> VkMine(top)
+        1 -> VkSearch(top)
+        2 -> VkPlaylists(top)
+        else -> VkCatalog(top)
+    }
+    if (spotify) SpotifyImportDialog(defaultVk = true) { spotify = false }
     if (askLogout) {
         AlertDialog(
             onDismissRequest = { askLogout = false },
@@ -462,69 +465,93 @@ fun VkScreen(initialTab: Int = 0) {
     }
 }
 
-/** Волна VK — рекомендации самого VK (VK Микс). */
 @Composable
-private fun VkWaveCard() {
-    val own by PlayerHub.own.collectAsState()
-    val playing by PlayerHub.playing.collectAsState()
-    val on = own == PlayerHub.VK_WAVE
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(16.dp, 12.dp, 16.dp, 4.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.4f), Accent2.copy(alpha = 0.2f), Bg3)))
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Волна VK", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Бесконечные рекомендации VK Микс", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-        }
-        Box(
-            Modifier.size(52.dp).clip(CircleShape).background(Color.White)
-                .clickable { if (on) PlayerHub.toggle() else PlayerHub.startVkWave() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(if (on && playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Волна VK", tint = Color.Black)
-        }
-    }
-}
-
-@Composable
-private fun VkMine() {
+private fun VkMine(top: @Composable () -> Unit) {
     var transfer by remember { mutableStateOf(false) }
     val mine by Vk.mine.collectAsState()
     val mineError by Vk.mineError.collectAsState()
+    ServiceTracks(
+        top = top,
+        all = mine,
+        error = mineError,
+        onRetry = { Vk.loadMine() },
+        waveTitle = "Своя волна VK",
+        hint = "Это и есть ваши лайки VK: сердечко у трека VK добавляет его сюда. В «Мне нравится» они собраны вместе с другими сервисами.",
+        more = if (mine.orEmpty().isNotEmpty()) listOf("Перенести в Яндекс" to { transfer = true }) else emptyList(),
+        empty = "Здесь пока пусто",
+    )
+    if (transfer) {
+        val items = remember { Vk.wanted(mine.orEmpty()) }
+        TransferDialog("Мои аудиозаписи VK", "Яндекс", { p -> Ym.importTo("Мои аудиозаписи VK", items, p) }) { transfer = false }
+    }
+}
+
+/** Список треков сервиса: «Слушать» и значки, поиск по лупе, сортировка значком — как в «Мне нравится». */
+@Composable
+internal fun ServiceTracks(
+    top: @Composable () -> Unit,
+    all: List<Track>?,
+    error: String?,
+    onRetry: () -> Unit,
+    waveTitle: String,
+    hint: String,
+    more: List<Pair<String, () -> Unit>>,
+    empty: String,
+    download: Boolean = true,
+) {
     var filter by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(Sort.Added) }
-    val all = mine
-    val shown = all.orEmpty().filtered(filter).sortedBy(sort)
+    val own by PlayerHub.own.collectAsState()
+    val shown = remember(all, filter, sort) { all.orEmpty().filtered(filter).sortedBy(sort) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            VkWaveCard()
-            OwnWaveCard("Своя волна VK", "По вашим ${all?.size ?: "…"} аудиозаписям", all.orEmpty())
-            Box(Modifier.padding(16.dp, 4.dp, 16.dp, 4.dp)) {
-                ListActions(shown, more = if (all.orEmpty().isNotEmpty()) listOf("Перенести в Яндекс" to { transfer = true }) else emptyList())
+            top()
+            Box(Modifier.padding(16.dp, 6.dp)) {
+                ListActions(
+                    shown,
+                    download = false,
+                    more = buildList {
+                        if (download && shown.isNotEmpty()) add("Скачать все" to { ru.ruketsu.sonora.data.Downloads.download(shown) })
+                        addAll(more)
+                    },
+                ) {
+                    ActionIcon(Icons.Default.GraphicEq, waveTitle, enabled = all.orEmpty().isNotEmpty(), tint = if (own == waveTitle) Accent else MaterialTheme.colorScheme.onSurface) { PlayerHub.startOwnWave(waveTitle, all.orEmpty()) }
+                    ActionIcon(Icons.Default.Search, "Найти в списке", tint = if (searching) Accent else MaterialTheme.colorScheme.onSurface) { searching = !searching; if (!searching) filter = "" }
+                    SortButton(sort) { sort = it }
+                }
             }
-            if (transfer) {
-                val items = Vk.wanted(all.orEmpty())
-                TransferDialog("Мои аудиозаписи VK", "Яндекс", { p -> Ym.importTo("Мои аудиозаписи VK", items, p) }) { transfer = false }
-            }
-            SortAndFilter(sort, { sort = it }, filter, { filter = it })
+            if (searching) ListSearch(filter, { filter = it }) { searching = false }
+            if (all != null) Text("${shown.size} треков", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+            Text(hint, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(16.dp, 2.dp, 16.dp, 8.dp))
         }
         when {
-            all == null && mineError != null -> item { ErrorBox(mineError!!, { Vk.loadMine() }) }
+            all == null && error != null -> item { ErrorBox(error, onRetry) }
             all == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator(color = Accent) } }
-            shown.isEmpty() -> item { Empty("Здесь пока пусто") }
+            shown.isEmpty() -> item { Empty(if (filter.isBlank()) empty else "Ничего не нашлось") }
         }
         itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
+/** Поле поиска внутри раздела сервиса; запрос уходит через полсекунды после ввода. */
 @Composable
-private fun VkSearch() {
+internal fun ServiceSearchField(text: String, onText: (String) -> Unit, hint: String) {
+    OutlinedTextField(
+        value = text,
+        onValueChange = onText,
+        placeholder = { Text(hint) },
+        leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { onText("") }) { Icon(Icons.Default.Clear, "Очистить") } },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun VkSearch(top: @Composable () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(text) {
@@ -534,71 +561,33 @@ private fun VkSearch() {
     val res = rememberLoad(query) { if (query.isEmpty()) emptyList() else Vk.search(query) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text("Треки и исполнители в VK") },
-                leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Search, null) },
-                trailingIcon = { if (text.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { text = "" }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Clear, "Очистить") } },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            )
+            top()
+            ServiceSearchField(text, { text = it }, "Треки и исполнители в VK")
         }
         if (query.isEmpty()) item { Empty("Начните вводить запрос") }
-        else item {
-            LoadBox(res) { list ->
-                Column {
-                    if (list.isEmpty()) Empty("Ничего не нашлось")
-                    // Из поиска — только выбранный трек, дальше волна по нему.
-                    list.forEach { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
-                }
-            }
+        else {
+            val list = res.data
+            if (list == null) item { LoadBox(res) {} }
+            else if (list.isEmpty()) item { Empty("Ничего не нашлось") }
+            // Из поиска — только выбранный трек, дальше волна по нему.
+            else itemsIndexed(list, key = { i, t -> "${t.id}:$i" }) { _, t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
 @Composable
-private fun VkPlaylists() {
+private fun VkPlaylists(top: @Composable () -> Unit) {
     val nav = LocalNav.current
     val res = rememberLoad(Unit) { Vk.playlists() }
-    var spotify by remember { mutableStateOf(false) }
-    if (spotify) SpotifyImportDialog(defaultVk = true) { spotify = false }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-        TextButton(onClick = { spotify = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Импорт из Spotify") }
-        LoadBox(res) { list ->
-            if (list.isEmpty()) Empty("Плейлистов пока нет")
-            Box(Modifier.padding(horizontal = 16.dp)) {
-                ru.ruketsu.sonora.ui.CardGrid(list) { p ->
-                    MediaCard(p.cover, p.title, "${p.count} треков") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VkCatalog() {
-    val nav = LocalNav.current
-    val res = rememberLoad(Unit) { Vk.catalog() }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { VkWaveCard() }
+        item { top() }
         item {
-            LoadBox(res) { blocks ->
-                Column {
-                    if (blocks.isEmpty()) Empty("VK не прислал подборок")
-                    blocks.forEach { b ->
-                        val tracks = b.audios.map { it.toTrack() }
-                        SectionTitle(b.title) {
-                            if (tracks.isNotEmpty()) TextButton(onClick = { PlayerHub.playTracks(tracks) }) { Text("Слушать") }
-                        }
-                        tracks.take(6).forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }) }
-                        if (b.playlists.isNotEmpty()) {
-                            CardRow(b.playlists) { p ->
-                                MediaCard(p.cover, p.title, if (p.count > 0) "${p.count} треков" else null) {
-                                    nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title))
-                                }
-                            }
-                        }
+            LoadBox(res) { list ->
+                if (list.isEmpty()) Empty("Плейлистов пока нет")
+                Box(Modifier.padding(16.dp, 6.dp)) {
+                    ru.ruketsu.sonora.ui.CardGrid(list) { p ->
+                        MediaCard(p.cover, p.title, "${p.count} треков") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) }
                     }
                 }
             }
@@ -608,35 +597,83 @@ private fun VkCatalog() {
 }
 
 @Composable
-fun VkPlaylistScreen(owner: Long, id: Long, key: String?, title: String) {
+private fun VkCatalog(top: @Composable () -> Unit) {
     val nav = LocalNav.current
-    val res = rememberLoad(owner, id) { Vk.playlist(owner, id, key) }
-    var transfer by remember { mutableStateOf(false) }
-    VkGate {
-        LazyColumn(Modifier.fillMaxSize()) {
+    val res = rememberLoad(Unit) { Vk.catalog() }
+    val own by PlayerHub.own.collectAsState()
+    val playing by PlayerHub.playing.collectAsState()
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            top()
+            val on = own == PlayerHub.VK_WAVE
+            WaveRow("Волна VK", "Бесконечные рекомендации VK", Color(0xFF2A5BD7), on && playing) { if (on) PlayerHub.toggle() else PlayerHub.startVkWave() }
+        }
+        val blocks = res.data
+        if (blocks == null) item { LoadBox(res) {} }
+        else if (blocks.isEmpty()) item { Empty("VK не прислал подборок") }
+        else blocks.forEachIndexed { b, block ->
+            val tracks = block.audios.map { it.toTrack() }
             item {
-                Row(Modifier.padding(top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2)
+                SectionTitle(block.title) { if (tracks.isNotEmpty()) TextButton(onClick = { PlayerHub.playTracks(tracks) }) { Text("Слушать") } }
+            }
+            itemsIndexed(tracks.take(6), key = { i, t -> "$b:${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(tracks, i) }) }
+            if (block.playlists.isNotEmpty()) item {
+                CardRow(block.playlists) { p ->
+                    MediaCard(p.cover, p.title, if (p.count > 0) "${p.count} треков" else null) { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) }
                 }
             }
-            item {
-                LoadBox(res) { list ->
-                    Column {
-                        OwnWaveCard("Волна: $title", "Своя волна по этому плейлисту", list)
-                        Box(Modifier.padding(16.dp, 4.dp)) {
-                            ListActions(list, more = if (list.isNotEmpty()) listOf("Перенести в Яндекс" to { transfer = true }) else emptyList())
-                        }
-                        if (transfer) {
-                            val items = Vk.wanted(list)
-                            TransferDialog(title, "Яндекс", { p -> Ym.importTo(title, items, p) }) { transfer = false }
-                        }
-                        list.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(list, i) }) }
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(24.dp)) }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Узкая строка запуска волны: значок, название, круглая кнопка. */
+@Composable
+internal fun WaveRow(title: String, sub: String, color: Color, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(16.dp, 6.dp).clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(color.copy(alpha = 0.55f), Bg2))).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(sub, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+            Icon(if (on) Icons.Default.Pause else Icons.Default.PlayArrow, title, tint = Color(0xFF121018))
         }
     }
 }
 
+@Composable
+fun VkPlaylistScreen(owner: Long, id: Long, key: String?, title: String, cover: String? = null) {
+    val res = rememberLoad(owner, id) { Vk.playlist(owner, id, key) }
+    var transfer by remember { mutableStateOf(false) }
+    VkGate {
+        PlaylistPage(res, cover, "Плейлист VK", title, null) { list ->
+            if (transfer) {
+                val items = remember { Vk.wanted(list) }
+                TransferDialog(title, "Яндекс", { p -> Ym.importTo(title, items, p) }) { transfer = false }
+            }
+            ListActions(list, more = listOf("Своя волна по плейлисту" to { PlayerHub.startOwnWave("Волна: $title", list) }, "Перенести в Яндекс" to { transfer = true }).filter { list.isNotEmpty() })
+        }
+    }
+}
+
+/** Страница плейлиста VK и SoundCloud: та же шапка с размытой обложкой, что у Яндекса. */
+@Composable
+internal fun PlaylistPage(res: ru.ruketsu.sonora.ui.Load<List<Track>>, cover: String?, type: String, title: String, author: String?, actions: @Composable (List<Track>) -> Unit) {
+    val nav = LocalNav.current
+    val list = res.data
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            IconButton(onClick = { nav.popBackStack() }, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            val sub = listOfNotNull(author?.ifBlank { null }, list?.let { l -> "${l.size} треков · " + ru.ruketsu.sonora.data.fmtTime(l.sumOf { it.durationMs ?: 0 }) }).joinToString(" · ")
+            ru.ruketsu.sonora.ui.Header(cover ?: list?.firstNotNullOfOrNull { it.coverUri }, type, title, sub.ifEmpty { null }) { actions(list.orEmpty()) }
+        }
+        if (list == null) item { LoadBox(res) {} }
+        else if (list.isEmpty()) item { Empty("В плейлисте пока пусто") }
+        else itemsIndexed(list, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(list, i) }) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}

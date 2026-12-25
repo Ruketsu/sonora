@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  StationInfo,
   Album,
   api,
   Artist,
@@ -12,13 +11,12 @@ import {
   Playlist,
   playlistCover,
   playlistTracks,
-  Track,
-} from "./api";
-import { Async, Card, DownloadAll, FilterInput, Icon, MoreMenu, Section, TrackList, useAsync } from "./components";
+  Track } from "./api";
+import { Async, Card, DownloadAll, Icon, MoreMenu, Section, TrackList, useAsync, Chips } from "./components";
 import { useNav } from "./nav";
 import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
 import { useVk } from "./vk";
-import { clearWaveFilters, isMyWave, playTracks, startOwnWave, startWave, toggle, toggleWaveFilter, usePlayer } from "./player";
+import { playTracks, startWave } from "./player";
 
 // ---------- общие сетки ----------
 
@@ -77,7 +75,7 @@ function ArtistGrid({ artists }: { artists: Artist[] }) {
   );
 }
 
-function Header({
+export function Header({
   image,
   type,
   title,
@@ -108,7 +106,7 @@ function Header({
   );
 }
 
-function PlayAll({ tracks, shuffle }: { tracks: Track[]; shuffle?: boolean }) {
+export function PlayAll({ tracks, shuffle }: { tracks: Track[]; shuffle?: boolean }) {
   return (
     <>
       <button className="btn primary" disabled={!tracks.length} onClick={() => playTracks(tracks, 0)}>
@@ -126,73 +124,6 @@ function PlayAll({ tracks, shuffle }: { tracks: Track[]; shuffle?: boolean }) {
 const totalDuration = (tracks: Track[]) => tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000;
 
 // ---------- Главная ----------
-
-export function HomeView() {
-  const nav = useNav();
-  const p = usePlayer();
-  const stations = useAsync(api.stations, []);
-  const personal = useAsync(api.personalPlaylists, []);
-  const releases = useAsync(api.newReleases, []);
-  const newLists = useAsync(api.newPlaylists, []);
-  const waveOn = isMyWave(p.wave?.station);
-
-  return (
-    <div className="page">
-      <div className="wave-hero">
-        <div className="wave-anim" data-on={waveOn && p.playing ? "1" : "0"}>
-          {Array.from({ length: 5 }).map((_, i) => (
-            <span key={i} />
-          ))}
-        </div>
-        <div>
-          <h1>Моя волна</h1>
-          <p className="muted">Бесконечный поток под ваш вкус. Лайки и пропуски её настраивают.</p>
-          {p.waveFilters.length > 0 && (
-            <div className="wave-filters">
-              {p.waveFilters.map((f) => (
-                <button key={f.id} className="wave-filter" onClick={() => toggleWaveFilter(f)} title="Убрать фильтр">
-                  {f.name} <Icon name="close" size={14} />
-                </button>
-              ))}
-              <button className="link small" onClick={clearWaveFilters}>
-                Сбросить
-              </button>
-            </div>
-          )}
-          <button className="btn primary big" onClick={() => (waveOn ? toggle() : startWave())}>
-            <Icon name={waveOn && p.playing ? "pause" : "play"} size={20} />
-            {waveOn ? "Волна играет" : "Запустить"}
-          </button>
-        </div>
-      </div>
-
-      <StationsSection forYou={stations.data ?? []} />
-
-      <Section title="Собрано для вас">
-        <Async state={personal}>{(d) => <PlaylistGrid lists={d} />}</Async>
-      </Section>
-
-      <Section
-        title="Чарт"
-        action={
-          <button className="link" onClick={() => nav.go({ name: "chart" })}>
-            Открыть
-          </button>
-        }
-      >
-        <ChartPreview />
-      </Section>
-
-      <Section title="Новые релизы">
-        <Async state={releases}>{(d) => <AlbumGrid albums={d.slice(0, 18)} />}</Async>
-      </Section>
-
-      <Section title="Новые плейлисты">
-        <Async state={newLists}>{(d) => <PlaylistGrid lists={d.slice(0, 12)} />}</Async>
-      </Section>
-    </div>
-  );
-}
 
 export function ChartPreview() {
   const chart = useAsync(api.chart, []);
@@ -331,58 +262,28 @@ export function SearchView({ q }: { q?: string }) {
 
 // ---------- Коллекция ----------
 
-export function CollectionView({ tab = "tracks" }: { tab?: "tracks" | "playlists" | "albums" | "artists" }) {
+/** Плейлисты, альбомы и исполнители Яндекса (лайки — в «Мне нравится»). */
+export function CollectionView({ tab }: { tab?: "tracks" | "playlists" | "albums" | "artists" }) {
   const nav = useNav();
-  const tabs = [
-    ["tracks", "Мне нравится"],
-    ["playlists", "Плейлисты"],
-    ["albums", "Альбомы"],
-    ["artists", "Исполнители"],
-  ] as const;
+  const cur = !tab || tab === "tracks" ? "playlists" : tab;
   return (
     <div className="page">
-      <h1 className="page-title">Коллекция</h1>
-      <div className="tabs">
-        {tabs.map(([k, label]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => nav.go({ name: "collection", tab: k })}>
-            {label}
-          </button>
-        ))}
+      <div className="page-head">
+        <h1 className="page-title">Коллекция Яндекса</h1>
+        <Chips
+          items={[
+            ["playlists", "Плейлисты"],
+            ["albums", "Альбомы"],
+            ["artists", "Исполнители"],
+          ]}
+          value={cur}
+          onPick={(k) => nav.go({ name: "collection", tab: k })}
+        />
       </div>
-      {tab === "tracks" && <LikedTracks />}
-      {tab === "playlists" && <MyPlaylists />}
-      {tab === "albums" && <LikedAlbums />}
-      {tab === "artists" && <LikedArtists />}
+      {cur === "playlists" && <MyPlaylists />}
+      {cur === "albums" && <LikedAlbums />}
+      {cur === "artists" && <LikedArtists />}
     </div>
-  );
-}
-
-function LikedTracks() {
-  const s = useAsync(api.likedTracks, []);
-  const [filter, setFilter] = useState("");
-  return (
-    <Async state={s}>
-      {(tracks) => {
-        const f = filter.toLowerCase();
-        const shown = f
-          ? tracks.filter((t) => (t.title + " " + artistNames(t.artists)).toLowerCase().includes(f))
-          : tracks;
-        return (
-          <>
-            <YandexLikesWave tracks={tracks} />
-            <div className="toolbar">
-              <PlayAll tracks={shown} />
-              <DownloadAll tracks={tracks} />
-              <FilterInput placeholder="Фильтр" value={filter} onChange={setFilter} />
-              <span className="muted">
-                {tracks.length} треков · {fmtTime(totalDuration(tracks))}
-              </span>
-            </div>
-            <TrackList tracks={shown} />
-          </>
-        );
-      }}
-    </Async>
   );
 }
 
@@ -407,12 +308,10 @@ function MyPlaylists() {
         title="Мои плейлисты"
         action={
           <>
-            <button className="btn" onClick={() => setSpotify(true)} title="Перенести публичный плейлист Spotify по ссылке">
-              Импорт из Spotify
+            <button className="round-act" onClick={create} title="Создать плейлист">
+              <Icon name="plus" size={18} />
             </button>
-            <button className="btn" onClick={create}>
-              <Icon name="plus" size={16} /> Создать
-            </button>
+            <MoreMenu items={[{ label: "Импорт из Spotify", onClick: () => setSpotify(true) }]} />
           </>
         }
       >
@@ -675,132 +574,6 @@ export function ArtistView({ id }: { id: string }) {
           </>
         )}
       </Async>
-    </div>
-  );
-}
-
-// ---------- станции по категориям ----------
-
-/** Вкладки станций: какие типы Яндекса в них попадают. */
-const STATION_TABS: { id: string; name: string; kinds: string[] }[] = [
-  { id: "foryou", name: "Для вас", kinds: ["personal"] },
-  { id: "mood", name: "Настроение", kinds: ["mood", "mix-by-mood"] },
-  { id: "activity", name: "Занятия", kinds: ["activity", "tempo", "mix-by-activity", "mix-by-tempo"] },
-  { id: "genre", name: "Жанры", kinds: ["genre", "mix-by-genre"] },
-  { id: "micro", name: "Поджанры", kinds: ["micro-genre", "mix-by-micro-genre"] },
-  { id: "epoch", name: "Эпохи", kinds: ["epoch"] },
-  { id: "lang", name: "Языки", kinds: ["local-language"] },
-  { id: "more", name: "Подборки", kinds: ["editorial", "author"] },
-];
-
-function StationsSection({ forYou }: { forYou: StationInfo[] }) {
-  const p = usePlayer();
-  const all = useAsync(api.stationsAll, []);
-  const [tab, setTab] = useState("foryou");
-  const [q, setQ] = useState("");
-  const list = useMemo(() => {
-    const t = STATION_TABS.find((x) => x.id === tab)!;
-    const fromAll = (all.data ?? []).filter((s) => t.kinds.includes(s.kind ?? ""));
-    let res = tab === "foryou" ? [...forYou.filter((s) => s.id !== "user:onyourwave"), ...fromAll] : fromAll;
-    const f = q.trim().toLowerCase();
-    if (f) res = (all.data ?? []).filter((s) => s.name.toLowerCase().includes(f));
-    const seen = new Set<string>();
-    return res.filter((s) => !seen.has(s.id) && seen.add(s.id));
-  }, [all.data, forYou, tab, q]);
-  const total = all.data?.length ?? 0;
-  const [recent, setRecent] = useState<string[]>(() => JSON.parse(localStorage.getItem("recent_stations") ?? "[]"));
-  const play = (s: StationInfo) => {
-    const r = [s.id, ...recent.filter((x) => x !== s.id)].slice(0, 8);
-    setRecent(r);
-    localStorage.setItem("recent_stations", JSON.stringify(r));
-    toggleWaveFilter(s);
-  };
-  const byId = new Map([...forYou, ...(all.data ?? [])].map((s) => [s.id, s]));
-  const recentList = recent.map((id) => byId.get(id)).filter((s): s is StationInfo => !!s);
-
-  return (
-    <Section
-      title="Станции"
-      action={
-        <FilterInput
-          className="filter station-search"
-          placeholder={total ? `Поиск по ${total} станциям` : "Поиск станции"}
-          value={q}
-          onChange={setQ}
-        />
-      }
-    >
-      {!q && (
-        <div className="tabs">
-          {STATION_TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
-              {t.name}
-            </button>
-          ))}
-        </div>
-      )}
-      {!q && recentList.length > 0 && (
-        <>
-          <div className="muted small station-sub">Недавние</div>
-          <div className="station-row">
-            {recentList.map((s) => (
-              <StationTile key={s.id} s={s} on={p.waveFilters.some((f) => f.id === s.id)} onClick={() => play(s)} />
-            ))}
-          </div>
-        </>
-      )}
-      <div className="station-grid">
-        {list.map((s) => (
-          <StationTile key={s.id} s={s} on={p.waveFilters.some((f) => f.id === s.id)} onClick={() => play(s)} />
-        ))}
-      </div>
-      {!list.length && <div className="muted">{all.loading ? "Загружаю станции…" : "Ничего не нашлось"}</div>}
-    </Section>
-  );
-}
-
-/** Плитка станции: цвет станции фоном, иконка и название. */
-/** Запасной значок, если картинка станции не загрузилась. */
-const KIND_EMOJI: Record<string, string> = {
-  personal: "💜", mood: "😊", "mix-by-mood": "😊", activity: "🏃", "mix-by-activity": "🏃", tempo: "⏱️", "mix-by-tempo": "⏱️",
-  genre: "🎸", "mix-by-genre": "🎸", "micro-genre": "🎧", "mix-by-micro-genre": "🎧", epoch: "📻", "local-language": "🌐",
-  editorial: "✨", author: "🎤",
-};
-
-function StationTile({ s, on, onClick }: { s: StationInfo; on: boolean; onClick: () => void }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <button
-      className={"station-tile" + (on ? " on" : "")}
-      style={{ ["--st" as string]: s.color || "var(--accent)" }}
-      onClick={onClick}
-      title={on ? `Убрать «${s.name}» из Моей волны` : `Добавить «${s.name}» в Мою волну`}
-    >
-      {s.iconUri && !broken ? (
-        <img src={cover(s.iconUri, 100)} alt="" loading="lazy" onError={() => setBroken(true)} />
-      ) : (
-        <em className="station-emoji">{KIND_EMOJI[s.kind ?? ""] ?? "🎵"}</em>
-      )}
-      <span>{s.name}</span>
-      {on && <Icon name="check" size={18} />}
-    </button>
-  );
-}
-
-/** Своя волна по лайкам Яндекса — отдельно от общей «Мне нравится». */
-const YA_LIKES_WAVE = "Волна по лайкам Яндекса";
-function YandexLikesWave({ tracks }: { tracks: Track[] }) {
-  const p = usePlayer();
-  const on = p.own?.title === YA_LIKES_WAVE;
-  return (
-    <div className="wave-hero small">
-      <div>
-        <h2>Моя волна по лайкам</h2>
-        <p className="muted">Только ваши лайки в Яндекс Музыке — по истории прослушиваний и похожести.</p>
-      </div>
-      <button className="btn primary big" disabled={!tracks.length} onClick={() => (on ? toggle() : void startOwnWave(YA_LIKES_WAVE, tracks))}>
-        <Icon name={on && p.playing ? "pause" : "wave"} size={20} /> {on ? (p.playing ? "Пауза" : "Продолжить") : "Запустить"}
-      </button>
     </div>
   );
 }

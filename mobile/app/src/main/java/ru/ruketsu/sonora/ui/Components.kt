@@ -1,5 +1,7 @@
 package ru.ruketsu.sonora.ui
 
+import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.canDownload
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
@@ -127,6 +129,7 @@ object Routes {
     const val STATIONS = "stations"
     const val SEARCH = "search"
     const val STATS = "stats"
+    const val HISTORY = "history"
     fun search(q: String) = "search?q=" + android.net.Uri.encode(q)
     const val EQ = "eq"
     const val YA_COLL = "yacoll/{tab}"
@@ -135,9 +138,13 @@ object Routes {
     fun yaColl(tab: Int) = "yacoll/$tab"
     fun vk(tab: Int) = "vktab/$tab"
     fun local(tab: Int) = "localtab/$tab"
-    const val VK_PLAYLIST = "vkplaylist/{owner}/{id}?key={key}&title={title}"
-    fun vkPlaylist(owner: Long, id: Long, key: String?, title: String) =
-        "vkplaylist/$owner/$id?key=${android.net.Uri.encode(key.orEmpty())}&title=${android.net.Uri.encode(title)}"
+    const val VK_PLAYLIST = "vkplaylist/{owner}/{id}?key={key}&title={title}&cover={cover}"
+    fun vkPlaylist(owner: Long, id: Long, key: String?, title: String, cover: String? = null) =
+        "vkplaylist/$owner/$id?key=${android.net.Uri.encode(key.orEmpty())}&title=${android.net.Uri.encode(title)}&cover=${android.net.Uri.encode(cover.orEmpty())}"
+    const val SC_TAB = "soundcloud/{tab}"
+    fun sc(tab: Int) = "soundcloud/$tab"
+    const val SC_PLAYLIST = "scplaylist/{id}"
+    fun scPlaylist(id: Long) = "scplaylist/$id"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
     fun artist(id: String) = "artist/$id"
@@ -315,6 +322,7 @@ fun TrackRow(
                         }
                     pending[t.id] == DlStatus.Error -> Icon(Icons.Default.ErrorOutline, "Ошибка загрузки", tint = Danger, modifier = Modifier.size(14.dp))
                 }
+                if (t.preview) Text("30 с ", color = Accent2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (t.contentWarning == "explicit") Text("E ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(
                     t.artistNames + "  ·  " + fmtTime(t.durationMs ?: 0),
@@ -356,10 +364,18 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
                 DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
             } else if (dlState == DlStatus.Queued || dlState == DlStatus.Loading) {
                 DropdownMenuItem({ Text("Отменить скачивание") }, { Downloads.cancel(listOf(t.id)); onDismiss() })
-            } else {
+            } else if (t.canDownload) {
                 DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
             }
-            if (!t.isVk) {
+            if (t.isVk || t.isSc) DropdownMenuItem({ Text("Похожие треки") }, { PlayerHub.startTrackWave(t); onDismiss() })
+            if (t.isSc && t.link != null) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                DropdownMenuItem({ Text("Открыть на SoundCloud") }, {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(t.link))) }
+                    onDismiss()
+                })
+            }
+            if (!t.isVk && !t.isSc) {
             DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
             t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
             t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
@@ -463,7 +479,7 @@ fun DownloadAllButton(tracks: List<Track>) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val done by Downloads.done.collectAsState()
     val pending by Downloads.pending.collectAsState()
-    val playable = tracks.filter { it.playable }
+    val playable = tracks.filter { it.canDownload }
     val got = playable.count { done.containsKey(it.id) }
     val active = playable.count { pending[it.id] == DlStatus.Queued || pending[it.id] == DlStatus.Loading }
     val all = playable.isNotEmpty() && got == playable.size

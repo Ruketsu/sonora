@@ -6,9 +6,12 @@
 //! и WebView на ПК, и ExoPlayer на Android, и любые плееры.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use futures_util::stream::{self, StreamExt};
 use reqwest::Url;
+use tokio::time::timeout;
 
 use crate::{Error, Result};
 
@@ -70,6 +73,11 @@ pub fn parse_playlist(text: &str, base: &Url) -> Vec<Segment> {
         }
     }
     out
+}
+
+/// Адрес заголовка fMP4 (EXT-X-MAP), если поток не в TS.
+pub fn map_uri(text: &str, base: &Url) -> Option<String> {
+    text.lines().map(str::trim).find(|l| l.starts_with("#EXT-X-MAP:")).and_then(|l| attr(l, "URI")).map(|u| resolve(base, u))
 }
 
 /// AES-128-CBC; без IV в плейлисте IV = номер сегмента (big-endian), как в спецификации HLS.
@@ -141,39 +149,61 @@ pub fn ts_to_audio(ts: &[u8]) -> (Vec<u8>, &'static str) {
 
 /// ADTS (AAC): 0xFFF + layer 00; иначе считаем MP3.
 fn sniff(b: &[u8]) -> &'static str {
+    if b.get(4..8) == Some(b"ftyp") {
+        return "m4a";
+    }
     match b {
         [0xFF, x, ..] if x & 0xF6 == 0xF0 => "aac",
         _ => "mp3",
     }
 }
 
-/// Скачивает трек по ссылке VK (m3u8 или прямой mp3) и возвращает аудио + расширение.
-/// GET с повторами: мобильная сеть и CDN VK иногда рвут соединение на полпути.
-async fn get(http: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-    let mut last = None;
-    for attempt in 0..4u32 {
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(500 << attempt)).await;
-        }
-        let r = async { http.get(url).timeout(std::time::Duration::from_secs(60)).send().await?.error_for_status()?.bytes().await }.await;
-        match r {
-            Ok(b) => return Ok(b.to_vec()),
-            // 403/404 — ссылка протухла, повтор не поможет.
-            Err(e) if e.status().is_some_and(|s| s.is_client_error()) => return Err(e.into()),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(last.expect("хотя бы одна попытка").into())
+/// Сколько ждать начала ответа и каждой следующей порции данных. Именно «тишина», а не
+/// общее время: медленный интернет не рвём, а зависшее соединение меняем быстро.
+const STALL: Duration = Duration::from_secs(10);
+/// Сколько сегментов качаем одновременно.
+const PARALLEL: usize = 6;
+
+fn stalled() -> Error {
+    Error::Stream("сервер не ответил вовремя".into())
 }
 
+async fn get_once(http: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
+    let mut r = timeout(STALL, http.get(url).send()).await.map_err(|_| stalled())??.error_for_status()?;
+    let mut out = Vec::with_capacity(r.content_length().unwrap_or(0) as usize);
+    while let Some(chunk) = timeout(STALL, r.chunk()).await.map_err(|_| stalled())?? {
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// GET с повторами: мобильная сеть и CDN иногда рвут соединение на полпути.
+async fn get(http: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
+    let mut attempt = 0u32;
+    loop {
+        match get_once(http, url).await {
+            Ok(b) => return Ok(b),
+            // 403/404/410 — ссылка протухла, повтор не поможет.
+            Err(Error::Http(e)) if e.status().is_some_and(|s| matches!(s.as_u16(), 401 | 403 | 404 | 410)) => return Err(e.into()),
+            Err(e) if attempt >= 3 => return Err(e),
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(300 << attempt)).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
+/// Скачивает трек по ссылке (m3u8 или прямой файл) и возвращает аудио + расширение.
+/// Сегменты качаются параллельно, порядок сохраняется.
 pub async fn download(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, &'static str)> {
-    let base = Url::parse(url).map_err(|e| Error::Stream(format!("ссылка: {e}")))?;
+    let mut base = Url::parse(url).map_err(|e| Error::Stream(format!("ссылка: {e}")))?;
     if !base.path().ends_with(".m3u8") {
         let bytes = get(http, url).await?;
-        return Ok((bytes.to_vec(), sniff(&bytes)));
+        let ext = sniff(&bytes);
+        return Ok((bytes, ext));
     }
     let mut text = String::from_utf8_lossy(&get(http, url).await?).into_owned();
-    let mut base = base;
     // Мастер-плейлист: берём первый вариант потока.
     if text.contains("#EXT-X-STREAM-INF") {
         let variant = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_owned);
@@ -186,21 +216,38 @@ pub async fn download(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, &'s
         return Err(Error::Stream("в плейлисте нет сегментов".into()));
     }
     let mut keys: HashMap<String, Vec<u8>> = HashMap::new();
-    let mut ts = Vec::new();
-    for s in &segments {
-        let data = get(http, &s.uri).await?;
-        match &s.key {
-            Some(k) => {
-                if !keys.contains_key(&k.uri) {
-                    let kb = get(http, &k.uri).await?;
-                    keys.insert(k.uri.clone(), kb.to_vec());
-                }
-                ts.extend(decrypt(&data, &keys[&k.uri], k.iv, s.seq)?);
-            }
-            None => ts.extend_from_slice(&data),
+    for k in segments.iter().filter_map(|s| s.key.as_ref()) {
+        if !keys.contains_key(&k.uri) {
+            let kb = get(http, &k.uri).await?;
+            keys.insert(k.uri.clone(), kb);
         }
     }
-    Ok(ts_to_audio(&ts))
+    // fMP4 (SoundCloud): заголовок из EXT-X-MAP + фрагменты = обычный m4a.
+    let init = map_uri(&text, &base);
+    let mut out = match &init {
+        Some(u) => get(http, u).await?,
+        None => Vec::new(),
+    };
+    let uris: Vec<String> = segments.iter().map(|s| s.uri.clone()).collect();
+    let mut parts = stream::iter(uris)
+        .map(|u| {
+            let http = http.clone();
+            async move { get(&http, &u).await }
+        })
+        .buffered(PARALLEL);
+    let mut i = 0;
+    while let Some(data) = parts.next().await {
+        let s = &segments[i];
+        i += 1;
+        match &s.key {
+            Some(k) => out.extend(decrypt(&data?, &keys[&k.uri], k.iv, s.seq)?),
+            None => out.extend_from_slice(&data?),
+        }
+    }
+    if init.is_some() {
+        return Ok((out, "m4a"));
+    }
+    Ok(ts_to_audio(&out))
 }
 
 #[cfg(test)]
@@ -245,5 +292,44 @@ mod tests {
         assert_eq!(&out[..8], &mp3);
         // Первый пакет даёт 188 − 4 (TS) − 9 (PES) = 175 байт, дальше — второй пакет без заголовка.
         assert_eq!(&out[175..183], &mp3);
+    }
+
+    /// Локальный сервер: первый сегмент отвечает медленнее остальных, второй сначала обрывается.
+    #[tokio::test]
+    async fn parallel_keeps_order_and_retries() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let drops = Arc::new(AtomicU32::new(0));
+        let d2 = drops.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let (mut c, drops) = (c.unwrap(), d2.clone());
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 2048];
+                    let n = c.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let path = req.split(' ').nth(1).unwrap_or("").to_owned();
+                    let body = match path.as_str() {
+                        "/i.m3u8" => "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\n0.m4s\n#EXTINF:1,\n1.m4s\n#EXTINF:1,\n2.m4s\n".to_owned(),
+                        "/init.mp4" => "INIT".into(),
+                        "/0.m4s" => {
+                            std::thread::sleep(std::time::Duration::from_millis(400));
+                            "<0>".into()
+                        }
+                        "/1.m4s" if drops.fetch_add(1, Ordering::SeqCst) == 0 => return, // обрыв
+                        p => format!("<{}>", &p[1..2]),
+                    };
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let (data, ext) = download(&http, &format!("http://{addr}/i.m3u8")).await.unwrap();
+        assert_eq!(String::from_utf8(data).unwrap(), "INIT<0><1><2>");
+        assert_eq!(ext, "m4a");
+        assert!(drops.load(Ordering::SeqCst) >= 2);
     }
 }

@@ -50,6 +50,10 @@ data class Track(
     val localCover: String? = null,
     /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
     val vkId: String? = null,
+    /** SoundCloud: страница трека. */
+    val link: String? = null,
+    /** SoundCloud отдаёт только 30-секундный отрывок. */
+    val preview: Boolean = false,
 )
 
 /** Свой файл из папки (sonora-core/src/library.rs). */
@@ -82,6 +86,10 @@ fun LocalTrack.toTrack() = Track(
 
 val Track.isLocal get() = source == "local"
 val Track.isVk get() = source == "vk" || id.startsWith("vk:")
+val Track.isSc get() = source == "sc" || id.startsWith("sc:")
+
+/** Можно ли скачать: SoundCloud сохранять треки не разрешает. */
+val Track.canDownload get() = playable && !isLocal && !isSc
 
 // ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
 
@@ -353,3 +361,29 @@ fun VkAudio.toTrack(): Track {
         vkId = fullId(),
     )
 }
+
+// ---------- SoundCloud (sc-core) ----------
+
+@Serializable
+data class ScPlaylist(
+    val id: Long = 0,
+    val title: String = "",
+    val author: String = "",
+    val count: Int = 0,
+    val cover: String? = null,
+    val tracks: List<Track> = emptyList(),
+)
+
+@Serializable
+data class ScUser(
+    val id: Long = 0,
+    val name: String = "",
+    val avatar: String? = null,
+    val link: String = "",
+    val likes: Int = 0,
+    val playlists: Int = 0,
+)
+
+/** Что нашлось по ссылке: kind = user | playlist | track. */
+@Serializable
+data class ScResolved(val kind: String = "", val user: ScUser? = null, val playlist: ScPlaylist? = null, val track: Track? = null)

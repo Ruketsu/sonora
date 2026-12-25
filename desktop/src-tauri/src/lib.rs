@@ -13,6 +13,7 @@ use ym_core::*;
 mod downloads;
 mod local;
 mod vk;
+mod sc;
 mod stream;
 mod discord;
 mod hotkeys;
@@ -373,6 +374,46 @@ fn delete_download(st: State<'_, AppState>, id: String) {
     st.downloads.remove(&id);
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadOptions {
+    #[serde(flatten)]
+    options: downloads::Options,
+    /// Действующая папка — для показа.
+    current: String,
+}
+
+#[tauri::command]
+fn download_options(st: State<'_, AppState>) -> DownloadOptions {
+    DownloadOptions { options: st.downloads.options(), current: st.downloads.folder().to_string_lossy().into_owned() }
+}
+
+#[tauri::command]
+fn set_download_options(st: State<'_, AppState>, options: downloads::Options) -> std::result::Result<DownloadOptions, String> {
+    st.downloads.set_options(options)?;
+    Ok(download_options(st))
+}
+
+/// Перенести и переименовать уже скачанное по нынешним настройкам: (сделано, не вышло).
+#[tauri::command(async)]
+fn rearrange_downloads(st: State<'_, AppState>) -> (usize, usize) {
+    st.downloads.rearrange()
+}
+
+/// Открыть папку с музыкой в проводнике.
+#[tauri::command]
+fn open_downloads_folder(st: State<'_, AppState>) -> std::result::Result<(), String> {
+    let dir = st.downloads.folder();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let cmd = "explorer";
+    #[cfg(target_os = "macos")]
+    let cmd = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let cmd = "xdg-open";
+    std::process::Command::new(cmd).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn delete_all_downloads(st: State<'_, AppState>) {
     st.downloads.remove_all();
@@ -404,7 +445,10 @@ pub fn run() {
             let config = app.path().app_config_dir()?;
             let token_file = config.join("token");
             let account_file = config.join("account.json");
-            let downloads = Downloads::load(app.path().app_data_dir()?.join("downloads"));
+            let downloads = Downloads::load(
+                app.path().app_data_dir()?.join("downloads"),
+                app.path().audio_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Music")))?.join("Sonora"),
+            );
             let client = Client::new();
             if let Ok(t) = fs::read_to_string(&token_file) {
                 let t = t.trim();
@@ -429,6 +473,8 @@ pub fn run() {
             app.manage(discord::DiscordState::default());
             app.manage(vk::VkState::load(config, data.join("vk_cache")));
             let _ = app.asset_protocol_scope().allow_directory(data.join("vk_cache"), true);
+            app.manage(sc::ScState::new(data.join("sc_cache")));
+            let _ = app.asset_protocol_scope().allow_directory(data.join("sc_cache"), true);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -482,6 +528,10 @@ pub fn run() {
             download_track,
             delete_download,
             delete_all_downloads,
+            download_options,
+            set_download_options,
+            rearrange_downloads,
+            open_downloads_folder,
             local::record_play,
             local::history_add,
             local::history,
@@ -512,6 +562,14 @@ pub fn run() {
             vk::vk_delete,
             vk::vk_file,
             vk::vk_download,
+            sc::sc_search,
+            sc::sc_search_playlists,
+            sc::sc_related,
+            sc::sc_resolve,
+            sc::sc_likes,
+            sc::sc_playlists,
+            sc::sc_playlist,
+            sc::sc_file,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");

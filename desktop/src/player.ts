@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, artistNames, Candidate, errText, isLocal, isVk, Track, trackKey, vkToTrack } from "./api";
+import { api, artistNames, Candidate, errText, isLocal, isSc, isVk, Track, trackKey, vkToTrack } from "./api";
 import { onLiked, syncAutoDownload } from "./autodl";
 import { coverOf, getDownloaded } from "./downloads";
 import * as fx from "./audioFx";
@@ -151,6 +151,13 @@ let loadToken = 0;
 /** Сколько треков подряд не загрузилось — чтобы не пропускать бесконечно. */
 let failsInRow = 0;
 
+/** Заранее кладёт следующий трек VK или SoundCloud в кэш — «Дальше» срабатывает сразу. */
+function prefetch(t: Track | undefined) {
+  if (!t || state.shuffle || t.available === false || getDownloaded(t.id)) return;
+  if (isVk(t)) api.vkFile(t.vkId ?? t.id.slice(3)).catch(() => {});
+  else if (isSc(t)) api.scFile(t.id).catch(() => {});
+}
+
 async function loadIndex(i: number, autoplay = true) {
   const t = state.queue[i];
   if (!t) return;
@@ -169,7 +176,9 @@ async function loadIndex(i: number, autoplay = true) {
       ? local
       : isVk(t)
         ? await api.vkFile(t.vkId ?? t.id.slice(3))
-        : await api.trackUrl(t.id, fx.getAudioPrefs().quality ?? 0);
+        : isSc(t)
+          ? await api.scFile(t.id)
+          : await api.trackUrl(t.id, fx.getAudioPrefs().quality ?? 0);
     if (my !== loadToken) return;
     set({ offline: !!local, position: 0 });
     audio.src = fx.streamSrc(raw);
@@ -182,6 +191,7 @@ async function loadIndex(i: number, autoplay = true) {
     }
     sendWave("trackStarted", t, null);
     failsInRow = 0;
+    prefetch(state.queue[i + 1]);
   } catch (e) {
     if (my === loadToken) {
       set({ error: errText(e), playing: false });
@@ -243,7 +253,7 @@ export async function startOwnWave(title: string, tracks: Track[], novelty = 0) 
     set({ error: errText(e), loading: false });
   }
   // Пока есть сеть, дособираем граф похожести для треков Яндекса — волна станет «плавнее».
-  const yandexIds = playable.filter((t) => !isLocal(t) && !isVk(t)).map((t) => t.id);
+  const yandexIds = playable.filter((t) => !isLocal(t) && !isVk(t) && !isSc(t)).map((t) => t.id);
   if (yandexIds.length) api.similarBackfill(yandexIds, 25).catch(() => {});
 }
 
@@ -275,7 +285,7 @@ async function extendOwn() {
     const keys = await api.waveNext(ownPool, seed, session, 5);
     if (!state.own) return;
     let more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
-    if (ownNovelty > 0 && seed && !seed.startsWith("local:") && !seed.startsWith("vk:")) more = await mixNew(more, seed);
+    if (ownNovelty > 0 && seed && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) more = await mixNew(more, seed);
     set({ queue: [...state.queue, ...more] });
   } catch {
     /* повторим на следующем треке */
@@ -323,6 +333,12 @@ export function toggleWaveFilter(s: { id: string; name: string }) {
   void startWave();
 }
 
+/** Задать фильтры разом (окно «Настроить волну») и включить волну с ними. */
+export function setWaveFilters(filters: { id: string; name: string }[]) {
+  set({ waveFilters: filters.slice(-3) });
+  void startWave();
+}
+
 export function clearWaveFilters() {
   set({ waveFilters: [] });
   void startWave();
@@ -351,13 +367,16 @@ async function mixBatch(): Promise<Track[]> {
   const out: Track[] = [];
   if (vkSeeded) {
     // Похожие на последние треки по очереди, пока не наберём порцию.
-    const seeds = state.queue.slice(-3).reverse().filter(isVk);
+    const seeds = state.queue.slice(-3).reverse().filter((t) => isVk(t) || isSc(t));
     for (const s of seeds) {
-      const batch = (await api.vkSimilar(s.vkId ?? s.id.slice(3)).catch(() => [])).map(vkToTrack);
+      const batch = isSc(s)
+        ? (await api.scRelated(s.id).catch(() => [])).filter((t) => t.available !== false)
+        : (await api.vkSimilar(s.vkId ?? s.id.slice(3)).catch(() => [])).map(vkToTrack);
       for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id)) out.push(t);
       if (out.length >= 6) break;
     }
-    if (out.length) return out.slice(0, 10);
+    // Волна от трека SoundCloud не должна уходить в рекомендации VK.
+    if (out.length || seeds.some(isSc)) return out.slice(0, 10);
   }
   // VK отдаёт по 3–10 треков; берём пару порций, отбрасывая повторы.
   for (let i = 0; i < 3 && out.length < 6; i++) {
@@ -410,12 +429,12 @@ export async function startTrackWave(t: Track) {
       return;
     }
     let tracks: Track[];
-    if (isVk(t)) {
+    if (isVk(t) || isSc(t)) {
       vkWave = false;
       vkSeeded = true;
       set({ queue: keep });
       tracks = await mixBatch();
-      if (!tracks.length) throw new Error("VK не нашёл похожих треков");
+      if (!tracks.length) throw new Error(`${isSc(t) ? "SoundCloud" : "VK"} не нашёл похожих треков`);
       set({ queue: [...keep, ...tracks], wave: null, own: { title } });
       vkWave = true;
     } else {
@@ -636,7 +655,14 @@ let yandexLiked = new Set<string>();
 let vkLiked = new Set<string>();
 let vkLikedNames = new Set<string>();
 function union() {
-  return new Set([...yandexLiked, ...vkLiked]);
+  return new Set([...yandexLiked, ...vkLiked, ...scLiked]);
+}
+
+let scLiked = new Set<string>();
+/** SoundCloud сообщает свои лайки. */
+export function setScLiked(ids: Set<string>) {
+  scLiked = ids;
+  set({ liked: union() });
 }
 
 /** VK сообщает свои лайки; чужие треки, совпавшие с «моими» по названию, тоже отмечаются. */
@@ -651,6 +677,15 @@ export function vkLikedByName(t: Track) {
 }
 
 export async function toggleLike(t: Track) {
+  if (isSc(t)) {
+    try {
+      const { scToggleLike } = await import("./sc");
+      scToggleLike(t);
+    } catch (e) {
+      set({ error: errText(e) });
+    }
+    return;
+  }
   if (isVk(t)) {
     const was = state.liked.has(t.id) || vkLikedByName(t);
     try {

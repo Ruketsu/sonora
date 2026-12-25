@@ -22,6 +22,7 @@ pub struct VkState {
     token_file: PathBuf,
     user_file: PathBuf,
     cache: PathBuf,
+    locks: Locks,
     expires_at: Mutex<u64>,
     /// Не продлевать параллельно из нескольких запросов.
     renewing: tokio::sync::Mutex<()>,
@@ -60,6 +61,7 @@ impl VkState {
             token_file,
             user_file: config.join("vk_user.json"),
             cache,
+            locks: Default::default(),
             expires_at: Mutex::new(exp),
             renewing: Default::default(),
         }
@@ -343,14 +345,39 @@ fn safe(full_id: &str) -> String {
     full_id.split('_').take(2).collect::<Vec<_>>().join("_").chars().filter(|c| c.is_ascii_digit() || *c == '_' || *c == '-').collect()
 }
 
+/// Замки по имени файла: предзагрузка и плеер не качают один трек дважды.
+pub(crate) type Locks = Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
+
+pub(crate) fn lock_for(locks: &Locks, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut m = locks.lock().unwrap();
+    // Свободные замки больше не нужны.
+    m.retain(|k, l| k == name || Arc::strong_count(l) > 1);
+    m.entry(name.to_owned()).or_default().clone()
+}
+
+/// Готовый файл в кэше.
+pub(crate) fn cached(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
+    ["mp3", "aac", "m4a"].iter().map(|ext| dir.join(format!("{name}.{ext}"))).find(|p| p.exists())
+}
+
+/// Кладёт файл в кэш целиком (через временный — недописанный не попадёт в плеер).
+pub(crate) fn store_cached(dir: &PathBuf, name: &str, ext: &str, bytes: &[u8]) -> R<PathBuf> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let p = dir.join(format!("{name}.{ext}"));
+    let tmp = dir.join(format!("{name}.part"));
+    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    trim_cache(dir, 40);
+    Ok(p)
+}
+
 /// Скачивает поток трека в кэш (или берёт оттуда) — путь к файлу для плеера.
 async fn fetch(app: &AppHandle, vk: &VkState, full_id: &str) -> R<PathBuf> {
     let name = safe(full_id);
-    for ext in ["mp3", "aac"] {
-        let p = vk.cache.join(format!("{name}.{ext}"));
-        if p.exists() {
-            return Ok(p);
-        }
+    let lock = lock_for(&vk.locks, &name);
+    let _guard = lock.lock().await;
+    if let Some(p) = cached(&vk.cache, &name) {
+        return Ok(p);
     }
     let ids = [full_id.to_owned()];
     // Ссылка VK живёт недолго и привязана к узлу CDN: если поток не скачался,
@@ -365,15 +392,11 @@ async fn fetch(app: &AppHandle, vk: &VkState, full_id: &str) -> R<PathBuf> {
             .ok_or("VK не отдал ссылку на трек (возможно, он недоступен)")?;
         match hls::download(vk.client.http(), &url).await {
             Ok(v) => break v,
-            Err(_) if tries < 1 => tries += 1,
+            Err(_) if tries < 2 => tries += 1,
             Err(e) => return Err(err(e)),
         }
     };
-    fs::create_dir_all(&vk.cache).map_err(|e| e.to_string())?;
-    let p = vk.cache.join(format!("{name}.{ext}"));
-    fs::write(&p, bytes).map_err(|e| e.to_string())?;
-    trim_cache(&vk.cache, 40);
-    Ok(p)
+    store_cached(&vk.cache, &name, ext, &bytes)
 }
 
 /// Оставляет в кэше последние `keep` файлов.

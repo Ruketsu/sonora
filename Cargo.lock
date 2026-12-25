@@ -3752,6 +3752,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sc-core"
+version = "0.1.0"
+dependencies = [
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "vk-core",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4187,11 +4199,12 @@ dependencies = [
 
 [[package]]
 name = "sonora-desktop"
-version = "0.5.0-alpha"
+version = "0.6.0-alpha"
 dependencies = [
  "discord-rich-presence",
  "qrcode",
  "reqwest 0.12.28",
+ "sc-core",
  "serde",
  "serde_json",
  "sonora-core",
@@ -5406,6 +5419,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "cbc",
+ "futures-util",
  "qrcode",
  "reqwest 0.12.28",
  "rpassword",
@@ -6182,6 +6196,7 @@ version = "0.1.0"
 dependencies = [
  "qrcode",
  "reqwest 0.12.28",
+ "sc-core",
  "serde",
  "serde_json",
  "sonora-core",

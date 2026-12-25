@@ -12,11 +12,14 @@ export type Route =
   | { name: "stations" }
   | { name: "downloads"; tab?: "all" | "downloaded" | "files" }
   | { name: "stats" }
+  | { name: "history" }
   | { name: "album"; id: string }
   | { name: "artist"; id: string }
   | { name: "find"; q: string }
   | { name: "vk"; tab?: "mine" | "search" | "playlists" | "catalog" }
-  | { name: "vkPlaylist"; ownerId: number; id: number; accessKey?: string | null; title: string };
+  | { name: "vkPlaylist"; ownerId: number; id: number; accessKey?: string | null; title: string; cover?: string }
+  | { name: "sc"; tab?: "likes" | "playlists" | "search" }
+  | { name: "scPlaylist"; id: number };
 
 export interface Nav {
   route: Route;
