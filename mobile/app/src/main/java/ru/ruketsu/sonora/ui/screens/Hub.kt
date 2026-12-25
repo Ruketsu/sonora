@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,13 +101,13 @@ private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 // ---------- Главная: волна и станции ----------
 
 /** Источники волны на главной: ключ, название, цвет. */
-private class Src(val key: String, val name: String, val color: Color)
+private class Src(val key: String, val name: String, val mark: String, val color: Color)
 private val SRC = listOf(
-    Src("yandex", "Яндекс", Color(0xFFFF8A1E)),
-    Src("vk", "VK", Color(0xFF3F7EE8)),
-    Src("sc", "SoundCloud", Color(0xFFE2471A)),
-    Src("sp", "Spotify", SP_GREEN),
-    Src("files", "Файлы", Color(0xFF2FA36B)),
+    Src("yandex", "Яндекс", "Я", Color(0xFFFF8A1E)),
+    Src("vk", "VK", "VK", Color(0xFF3F7EE8)),
+    Src("sc", "SoundCloud", "SC", Color(0xFFE2471A)),
+    Src("sp", "Spotify", "SP", SP_GREEN),
+    Src("files", "Файлы", "♪", Color(0xFF2FA36B)),
 )
 
 /** Отмеченные источники. Старый выбор «Общая · Яндекс · VK» переносится. */
@@ -226,27 +227,13 @@ fun WaveHomeScreen() {
     LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         item { TopHeader() }
         item {
-            FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SRC.forEach { s ->
-                    val ready = s.key in connected
-                    val on = ready && s.key in picked
-                    Row(
-                        Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) s.color.copy(alpha = 0.85f) else Bg2).clickable {
-                            when {
-                                !ready -> { setWaveSel(picked + s.key); connect(s.key) }
-                                !on -> setWaveSel(sel + s.key)
-                                sel.size > 1 -> setWaveSel(sel - s.key)
-                                else -> android.widget.Toast.makeText(ctx, "Нужен хотя бы один источник", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (on || !ready) Icon(if (on) Icons.Default.Check else Icons.Default.Add, if (on) "Отмечено" else "Подключить", tint = if (on) Color.White else Muted, modifier = Modifier.size(14.dp))
-                        Text((if (on || !ready) " " else "") + s.name, color = if (on) Color.White else Muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp, maxLines = 1)
+            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.TopCenter) {
+                SourcePicker(sel, connected) { k ->
+                    when {
+                        k !in connected -> { setWaveSel(picked + k); connect(k) }
+                        k !in sel -> setWaveSel(sel + k)
+                        sel.size > 1 -> setWaveSel(sel - k)
+                        else -> android.widget.Toast.makeText(ctx, "Нужен хотя бы один источник", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -306,6 +293,63 @@ fun WaveHomeScreen() {
                     Modifier.padding(16.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Bg2).clickable { nav.navigate(Routes.STATIONS) },
                     contentAlignment = Alignment.Center,
                 ) { Text("Все станции  ›", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SrcIcon(s: Src, modifier: Modifier = Modifier) = Box(modifier.size(28.dp).clip(CircleShape).background(s.color), Alignment.Center) {
+    Text(s.mark, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp, maxLines = 1)
+}
+
+/** «Из чего волна»: одна кнопка, по нажатию — список с переключателями и подключением. */
+@Composable
+private fun SourcePicker(sel: Set<String>, connected: Set<String>, onToggle: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    // Нажатие на кнопку при открытом списке сначала закрывает его — не открываем тут же снова.
+    var closedAt by remember { mutableLongStateOf(0L) }
+    val on = SRC.filter { it.key in sel }
+    val label = when {
+        on.isEmpty() -> "Выберите источник"
+        on.size < 3 -> on.joinToString(" и ") { it.name }
+        else -> "${on.size} " + if (on.size < 5) "источника" else "источников"
+    }
+    Box(contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier.clip(RoundedCornerShape(23.dp)).background(if (open) Bg3 else Bg2)
+                .clickable(onClickLabel = "Из чего собирать волну") { if (android.os.SystemClock.uptimeMillis() - closedAt > 250) open = true }
+                .heightIn(min = 46.dp).padding(start = 10.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
+                on.forEach { s -> Box(Modifier.clip(CircleShape).background(Bg2).padding(1.5.dp)) { SrcIcon(s) } }
+            }
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp, end = 4.dp))
+            Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Muted, modifier = Modifier.size(20.dp))
+        }
+        if (open) androidx.compose.ui.window.Popup(
+            alignment = Alignment.TopCenter,
+            offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.roundToPx() }),
+            onDismissRequest = { open = false; closedAt = android.os.SystemClock.uptimeMillis() },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+        ) {
+            Surface(color = Bg2, shape = RoundedCornerShape(18.dp), shadowElevation = 16.dp, border = androidx.compose.foundation.BorderStroke(1.dp, Bg3)) {
+                Column(Modifier.width(290.dp).padding(6.dp)) {
+                    SRC.forEach { s ->
+                        val ready = s.key in connected
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (!ready) open = false; onToggle(s.key) }.heightIn(min = 50.dp).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SrcIcon(s)
+                            Text(s.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            if (ready) Switch(checked = s.key in sel, onCheckedChange = null, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
+                            else Text("Подключить", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }

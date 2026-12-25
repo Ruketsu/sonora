@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Horizon } from "./Horizon";
 import { api, cover, localToTrack, StationInfo, Track } from "./api";
 import { FilterInput, Icon, useAsync } from "./components";
@@ -14,12 +14,12 @@ import { useScDown } from "./scNet";
 
 /** Источники волны на главной. */
 type Src = "yandex" | "vk" | "sc" | "sp" | "files";
-const SRC: { key: Src; name: string; color: string }[] = [
-  { key: "yandex", name: "Яндекс", color: "#ff8a1e" },
-  { key: "vk", name: "VK", color: "#3f7ee8" },
-  { key: "sc", name: "SoundCloud", color: "#e2471a" },
-  { key: "sp", name: "Spotify", color: "#1fb45a" },
-  { key: "files", name: "Файлы", color: "#2fa36b" },
+const SRC: { key: Src; name: string; mark: string; color: string }[] = [
+  { key: "yandex", name: "Яндекс", mark: "Я", color: "#ff8a1e" },
+  { key: "vk", name: "VK", mark: "VK", color: "#3f7ee8" },
+  { key: "sc", name: "SoundCloud", mark: "SC", color: "#e2471a" },
+  { key: "sp", name: "Spotify", mark: "SP", color: "#1fb45a" },
+  { key: "files", name: "Файлы", mark: "♪", color: "#2fa36b" },
 ];
 const SEL_KEY = "wave_srcs";
 
@@ -81,6 +81,60 @@ export function playStation(s: StationInfo) {
   void startWave(s.id, s.name);
 }
 
+/** «Из чего волна»: одна кнопка, по нажатию — список с переключателями и подключением. */
+function SourcePicker({ sel, connected, onToggle }: { sel: Src[]; connected: Src[]; onToggle: (k: Src) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const on = SRC.filter((x) => sel.includes(x.key));
+  const label = !on.length ? "Выберите источник" : on.length < 3 ? on.map((x) => x.name).join(" и ") : `${on.length} ${on.length < 5 ? "источника" : "источников"}`;
+  return (
+    <div className="src-picker" ref={box}>
+      <button className="src-btn" onClick={() => setOpen(!open)} aria-expanded={open} title="Из чего собирать волну">
+        {on.length > 0 && (
+          <span className="src-stack">
+            {on.map((x) => (
+              <span key={x.key} className="src-ico" style={{ background: x.color }}>
+                {x.mark}
+              </span>
+            ))}
+          </span>
+        )}
+        {label}
+        <span className={"src-arrow" + (open ? " up" : "")}>▾</span>
+      </button>
+      {open && (
+        <div className="src-menu">
+          {SRC.map((x) => {
+            const ready = connected.includes(x.key);
+            const active = sel.includes(x.key);
+            const last = active && sel.length === 1;
+            return (
+              <button key={x.key} role={ready ? "switch" : undefined} aria-checked={ready ? active : undefined} disabled={last} title={last ? "Нужен хотя бы один источник" : undefined} onClick={() => onToggle(x.key)}>
+                <span className="src-ico" style={{ background: x.color }}>
+                  {x.mark}
+                </span>
+                <span className="src-name">{x.name}</span>
+                {ready ? <span className={"src-sw" + (active ? " on" : "")} /> : <span className="src-link">Подключить</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const cat = useCatPrefs();
   const nav = useNav();
@@ -114,7 +168,6 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
       connect(k);
     } else if (!sel.includes(k)) setPicked([...sel, k]);
     else if (sel.length > 1) setPicked(sel.filter((x) => x !== k));
-    else setHint("Нужен хотя бы один источник");
   };
 
   const shelf = useMemo(() => {
@@ -195,18 +248,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
 
   return (
     <div className="page wave-home">
-      <div className="src-picks">
-        {SRC.map((x) => {
-          const ready = connected.includes(x.key);
-          const on = sel.includes(x.key);
-          return (
-            <button key={x.key} className={"src-pick" + (on ? " on" : "")} style={{ ["--c" as string]: x.color }} onClick={() => toggleSrc(x.key)} title={ready ? (on ? "Убрать из волны" : "Добавить в волну") : "Подключить"}>
-              {(on || !ready) && <Icon name={on ? "check" : "plus"} size={15} />}
-              {x.name}
-            </button>
-          );
-        })}
-      </div>
+      <SourcePicker sel={sel} connected={connected} onToggle={toggleSrc} />
 
       <div className="horizon">
         <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} rider={cat.wave !== false && <Cat size={78} pick live />} />
