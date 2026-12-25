@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api } from "./api";
 
 /**
- * Есть ли интернет. navigator.onLine врёт при VPN и виртуальных адаптерах,
+ * Есть ли интернет. navigator.onLine врёт при виртуальных адаптерах,
  * поэтому при сбое проверяем сами, а пока сети нет — смотрим, не вернулась ли.
  */
 let online = true;

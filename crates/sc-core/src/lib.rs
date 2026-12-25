@@ -21,7 +21,7 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("SoundCloud недоступен — в некоторых сетях он открывается только через VPN или прокси")]
+    #[error("SoundCloud недоступен в этой сети")]
     Unreachable,
     #[error("{0}")]
     Proxy(String),

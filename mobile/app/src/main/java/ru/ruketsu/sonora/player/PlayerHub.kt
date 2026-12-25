@@ -195,7 +195,7 @@ object PlayerHub {
     private fun loadError(e: Exception): IOException {
         val m = e.text()
         if (Sc.isDownError(e)) return ScDown(m, e)
-        return if (listOf("недоступен", "не найдено", "защищён").any { it in m } && "VPN" !in m) Unavailable(m, e) else IOException(m, e)
+        return if (listOf("недоступен", "не найдено", "защищён").any { it in m } && "SoundCloud недоступен" !in m) Unavailable(m, e) else IOException(m, e)
     }
 
     /** Сетевые сбои повторяем долго, недоступный трек — ни разу. */
@@ -491,7 +491,7 @@ object PlayerHub {
                     player.play()
                 }
             } else {
-                _error.value = if (down) "SoundCloud недоступен — в этой сети он открывается только через VPN или прокси" else error.cause?.message ?: "Ошибка воспроизведения"
+                _error.value = if (down) "SoundCloud недоступен в этой сети. Свой прокси можно указать в разделе «Аккаунты»" else error.cause?.message ?: "Ошибка воспроизведения"
             }
         }
     }

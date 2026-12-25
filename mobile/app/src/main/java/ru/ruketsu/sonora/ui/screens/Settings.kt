@@ -1,6 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
-import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Info
@@ -224,7 +224,7 @@ private fun CodeRow() {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(Bg2).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF8A2E5A)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.VpnKey, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Key, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             androidx.compose.foundation.text.BasicTextField(
                 value = code,

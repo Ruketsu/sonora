@@ -116,7 +116,7 @@ object Sc {
 
     private fun watchNetwork(context: Context) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
-        // Срабатывает при запуске и при каждой смене сети, в том числе при включении VPN.
+        // Срабатывает при запуске и при каждой смене сети.
         runCatching {
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {

@@ -264,7 +264,7 @@ fun WaveHomeScreen() {
                         when {
                             sel.isEmpty() -> "Подключите ${SRC.first { it.key in picked }.name}, чтобы слушать"
                             offline -> "Нет интернета — играет скачанное"
-                            scDown && only == "sc" -> "SoundCloud недоступен — нужен VPN или прокси"
+                            scDown && only == "sc" -> "SoundCloud недоступен в этой сети"
                             scDown && "sc" in sel -> "SoundCloud недоступен — играем без него"
                             only == "yandex" -> if (filters.isEmpty()) "По вашему вкусу в Яндекс Музыке" else filters.joinToString(" · ") { it.second }
                             only == "vk" -> "Рекомендации VK Музыки"

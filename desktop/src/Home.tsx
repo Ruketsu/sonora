@@ -171,7 +171,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
       ? `Подключите ${SRC.find((x) => x.key === chosen[0])?.name}, чтобы слушать`
       : scDown && sel.includes("sc")
         ? only === "sc"
-          ? "SoundCloud недоступен — нужен VPN или прокси"
+          ? "SoundCloud недоступен в этой сети"
           : "SoundCloud недоступен — играем без него"
       : only === "yandex"
         ? p.waveFilters.length

@@ -410,7 +410,7 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
         // SoundCloud закрыт: в волне и очереди сразу идём к треку из другого места.
         const j = picked || !autoplay ? -1 : await afterSc(i);
         if (my === loadToken && j >= 0) return void loadIndex(j);
-        if (my === loadToken) set({ error: "SoundCloud недоступен — в этой сети он открывается только через VPN или прокси" });
+        if (my === loadToken) set({ error: "SoundCloud недоступен в этой сети. Свой прокси можно указать в разделе «Аккаунты»" });
         return;
       }
       // Удалённый или недоступный трек пропускаем, но не бесконечно.
