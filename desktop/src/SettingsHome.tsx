@@ -16,6 +16,7 @@ import { redeemCode } from "./catPrefs";
 import { api } from "./api";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useBlocked } from "./blocked";
 
 /** Строка настроек: значок, название, подпись, справа — значение, переключатель или «›». */
 function Row({ icon, color, title, sub, value, right, onClick }: { icon: ReactNode; color: string; title: string; sub?: string; value?: string; right?: ReactNode; onClick?: () => void }) {
@@ -89,6 +90,8 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
   const vk = useVk();
   const sc = useSc();
   const audio = useAudioPrefs();
+  const blocked = useBlocked();
+  const never = blocked.tracks.length + blocked.artists.length;
   const ui = useUiPrefs();
   const discord = useDiscordOn();
   const hk = useHotkeys();
@@ -157,6 +160,12 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
         has("качество битрейт трафик") && <Row key="q" icon={<Icon name="music" size={16} />} color="#3d6fd6" title="Качество потока" value={quality} onClick={() => go("sound")} />,
         has("волна после трека поиск") && (
           <Row key="w" icon={<Icon name="radio" size={16} />} color="#c9437a" title="Волна после трека" sub="Трек из поиска доиграл — дальше похожие" right={<Toggle on={audio.autoWave !== false} onChange={(v) => setAudioPrefs({ autoWave: v })} />} />
+        ),
+        has("одинаковая громкость выравнивание нормализация тихо громко") && (
+          <Row key="norm" icon={<Icon name="volume" size={16} />} color="#2f7d9e" title="Одинаковая громкость" sub="Тихие и громкие треки звучат ровно" right={<Toggle on={!!audio.norm} onChange={(v) => setAudioPrefs({ norm: v })} />} />
+        ),
+        has("не ставить волна заблокированные исполнитель трек скрыть") && (
+          <Row key="never" icon={<Icon name="ban" size={16} />} color="#8a3d3d" title="Не ставить в волне" value={never ? String(never) : "пусто"} onClick={() => go("never")} />
         ),
       ],
     },

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 /**
  * Доступность SoundCloud: в некоторых сетях он закрыт. Пока закрыт, волна и очередь
@@ -51,4 +51,38 @@ export async function scCall<T>(cmd: string, args: Record<string, unknown>): Pro
     if (String(e).includes(SC_DOWN)) setDown(true);
     throw e;
   }
+}
+
+// ---------- свой прокси: через него идут только запросы, звук и обложки SoundCloud ----------
+
+let proxy: string | null = null;
+function setProxy(p: string | null) {
+  proxy = p;
+  listeners.forEach((l) => l());
+}
+
+/** «HTTP адрес:порт» или null. */
+export function useScProxy() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => proxy,
+  );
+}
+
+export async function scProxyInit() {
+  setProxy(await invoke<string | null>("sc_proxy").catch(() => null));
+}
+
+/** Проверяет и включает прокси; пустая строка — выключить. */
+export async function scSetProxy(text: string) {
+  setProxy(await invoke<string | null>("sc_set_proxy", { text }));
+  void scCheck();
+}
+
+/** Обложка SoundCloud при включённом прокси тоже грузится через него. */
+export function scImage(url: string) {
+  return proxy && /^https:\/\/[^/]+\.sndcdn\.com\//.test(url) ? convertFileSrc(url, "scimg") : url;
 }

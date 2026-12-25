@@ -10,7 +10,7 @@ import android.graphics.Bitmap
 import android.widget.RemoteViews
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -117,7 +117,7 @@ class PlayerWidget : AppWidgetProvider() {
             cover?.let { (k, b) -> if (k == src) return b }
             val data: Any = if (local != null) File(local) else src
             val req = ImageRequest.Builder(ctx).data(data).size(256).allowHardware(false).build()
-            val b = (ImageLoader(ctx).execute(req) as? SuccessResult)?.image?.toBitmap()
+            val b = (SingletonImageLoader.get(ctx).execute(req) as? SuccessResult)?.image?.toBitmap()
             cover = src to b
             return b
         }

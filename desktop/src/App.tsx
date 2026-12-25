@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { StatsPage } from "./LikesView";
 import { ScPlaylistView, ScView } from "./ScView";
 import { scInit } from "./sc";
+import { useScProxy } from "./scNet";
 import { HistoryView } from "./HistoryView";
 import "./discord";
 import "./remote";
@@ -10,7 +11,8 @@ import { AccountStatus, api, errText } from "./api";
 import { Icon, Loader } from "./components";
 import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
-import { Cat } from "./Cat";
+import { Cat, HatToast } from "./Cat";
+import { ListsView, MyListView } from "./ListsView";
 import { Garland, Snow } from "./Festive";
 import { UpdateToast } from "./UpdateToast";
 import { LikesView } from "./LikesView";
@@ -19,7 +21,7 @@ import { SettingsHome } from "./SettingsHome";
 import { LocalView } from "./LocalView";
 import { VkGate, VkPlaylistView, VkView } from "./VkView";
 import { vkCheck } from "./vk";
-import { loadLikes, stop } from "./player";
+import { loadLikes, stop, setSubSource } from "./player";
 import { Karaoke, NowPlaying, NpTab, PlayerBar } from "./PlayerBar";
 import { GlobalSearchBox, GlobalSearchView } from "./GlobalSearch";
 import { StationsPage, WaveHome } from "./Home";
@@ -53,6 +55,7 @@ type Account = AccountStatus | null | undefined;
  * а вход в сервис предлагается только внутри его разделов.
  */
 export default function App() {
+  useScProxy(); // смена прокси меняет адреса обложек
   const [account, setAccount] = useState<Account>(undefined);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -72,6 +75,7 @@ export default function App() {
   }, []);
 
   useEffect(check, [check]);
+  useEffect(() => setSubSource("yandex", !!account?.plus?.hasPlus), [account]);
 
   // Лайки с других устройств: обновляем при возвращении в окно и раз в 2 минуты.
   useEffect(() => {
@@ -266,7 +270,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
           <Garland />
           {mini ? (
             <span className="side-pet">
-              <Cat size={34} pick />
+              <Cat size={34} pick live />
             </span>
           ) : (
             <div className="side-top">
@@ -274,7 +278,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
                 <Icon name="settings" size={18} />
               </button>
               <span className="side-pet">
-                <Cat size={34} pick />
+                <Cat size={34} pick live />
               </span>
               <button className={"side-ib" + (route.name === "find" ? " on" : "")} onClick={() => nav.go({ name: "find", q: "" })} title="Поиск (Ctrl+F)">
                 <Icon name="search" size={18} />
@@ -332,6 +336,10 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             </YandexGate>
           ) : route.name === "collection" && !route.tab ? (
             <CollectionHub yandexReady={!!account} />
+          ) : route.name === "lists" ? (
+            <ListsView yandexReady={!!account} />
+          ) : route.name === "myList" ? (
+            <MyListView key={route.id} id={route.id} />
           ) : route.name === "library" ? (
             <LibraryView yandexReady={!!account} />
           ) : route.name === "stats" ? (
@@ -379,6 +387,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
         {karaoke && <Karaoke onClose={() => setKaraoke(false)} />}
         <Snow />
         <UpdateToast />
+        <HatToast />
       </div>
     </NavContext.Provider>
   );

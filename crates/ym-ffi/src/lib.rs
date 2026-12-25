@@ -115,6 +115,10 @@ impl SonoraStore {
         js(Ok::<_, ym_core::Error>(vec![sonora_core::smart::Rules::forgotten(), sonora_core::smart::Rules::never()]))
     }
 
+    /// Для наград питомца: JSON [секунд всего, ночей подряд].
+    pub fn listened(&self) -> R {
+        serde_json::to_string(&self.inner.listened()?).map_err(|e| YmError::Other { msg: e.to_string() })
+    }
     pub fn listen_stats(&self, items_json: String) -> R {
         let items: Vec<sonora_core::smart::Item> = parse(&items_json)?;
         js(sonora_core::stats::summary(&self.inner, &items, 10).map_err(|e| ym_core::Error::Api(e.to_string())))
@@ -548,9 +552,21 @@ impl ScClient {
     pub async fn search(&self, q: String) -> R {
         sjs(self.inner.search(&q).await)
     }
+    /// Тот же трек на SoundCloud (JSON или null) — для замены недоступного.
+    pub async fn find_match(&self, artist: String, title: String, duration_ms: u64) -> R {
+        sjs(self.inner.find_match(&artist, &title, duration_ms).await)
+    }
     /// Есть ли связь с SoundCloud из этой сети.
     pub async fn ping(&self) -> bool {
         self.inner.ping().await
+    }
+    /// Включает сохранённый прокси без проверки; None — напрямую.
+    pub fn use_proxy(&self, proxy: Option<String>) {
+        let _ = self.inner.use_proxy(proxy.as_deref());
+    }
+    /// Проверяет прокси и включает его; возвращает полный адрес.
+    pub async fn connect_proxy(&self, text: String) -> R {
+        self.inner.connect_proxy(&text).await.map_err(|e| YmError::Other { msg: e.to_string() })
     }
     pub async fn search_playlists(&self, q: String) -> R {
         sjs(self.inner.search_playlists(&q).await)

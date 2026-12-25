@@ -1,4 +1,4 @@
-import { scCall } from "./scNet";
+import { scCall, scImage } from "./scNet";
 import { invoke } from "@tauri-apps/api/core";
 
 // Типы зеркалят ym-core/src/models.rs (serde camelCase).
@@ -391,6 +391,10 @@ export const api = {
   vkLogout: () => invoke<void>("vk_logout"),
   vkMy: () => invoke<VkAudio[]>("vk_my"),
   vkSearch: (q: string, offset = 0) => invoke<VkItems<VkAudio>>("vk_search", { q, offset }),
+  ymFind: (artist: string, title: string, durationMs: number) => invoke<Track | null>("ym_find", { artist, title, durationMs }),
+  vkFind: (artist: string, title: string, durationMs: number) => invoke<VkAudio | null>("vk_find", { artist, title, durationMs }),
+  scFind: (artist: string, title: string, durationMs: number) => scCall<Track | null>("sc_find", { artist, title, durationMs }),
+  netOk: () => invoke<boolean>("net_ok"),
   vkPlaylists: () => invoke<VkItems<VkPlaylist>>("vk_playlists"),
   vkPlaylist: (ownerId: number, playlistId: number, accessKey?: string | null) =>
     invoke<VkItems<VkAudio>>("vk_playlist", { ownerId, playlistId, accessKey: accessKey ?? null }),
@@ -432,6 +436,7 @@ export const api = {
   tracksByIds: (ids: string[]) => invoke<Track[]>("tracks_by_ids", { ids }),
   smartApply: (items: SmartItem[], rules: Rules) => invoke<string[]>("smart_apply", { items, rules }),
   smartPresets: () => invoke<Rules[]>("smart_presets"),
+  listened: () => invoke<[number, number]>("listened"),
   listenStats: (items: SmartItem[]) => invoke<Summary>("listen_stats", { items }),
   exportList: (path: string, format: "csv" | "m3u", items: (SmartItem & { location: string })[]) =>
     invoke<void>("export_list", { path, format, items }),
@@ -467,7 +472,7 @@ export function fmtSize(bytes: number) {
 /** Адреса обложек приходят как `avatars.yandex.net/.../%%` — подставляем размер. */
 export function cover(uri: string | null | undefined, size = 200): string | undefined {
   if (!uri) return undefined;
-  if (uri.startsWith("http")) return uri; // VK отдаёт полные адреса
+  if (uri.startsWith("http")) return scImage(uri); // VK отдаёт полные адреса
   return "https://" + uri.replace("%%", `${size}x${size}`);
 }
 

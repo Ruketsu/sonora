@@ -84,7 +84,15 @@ object Local {
     }
 
     fun recordPlay(key: String, playedMs: Long, durationMs: Long) {
-        scope.launch { runCatching { store.recordPlay(key, playedMs.toULong(), durationMs.toULong()) } }
+        scope.launch {
+            runCatching { store.recordPlay(key, playedMs.toULong(), durationMs.toULong()) }
+            ru.ruketsu.sonora.ui.Prefs.checkHats()
+        }
+    }
+
+    /** Для наград питомца: секунд всего и ночей подряд. */
+    suspend fun listened(): Pair<Long, Int>? = withContext(Dispatchers.IO) {
+        runCatching { Ym.json.decodeFromString<List<Long>>(store.listened()).let { it[0] to it[1].toInt() } }.getOrNull()
     }
 
     suspend fun waveNext(pool: List<Candidate>, seed: String?, session: List<String>, count: Int): List<String> =

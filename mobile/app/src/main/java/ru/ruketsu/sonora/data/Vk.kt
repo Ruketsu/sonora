@@ -327,6 +327,9 @@ object Vk {
     suspend fun transfer(title: String, tracks: List<Track>, cover: String? = null, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult =
         importTo(title, wanted(tracks), cover, progress)
 
+    /** Тот же трек в VK — для замены недоступного. */
+    suspend fun find(w: Wanted): Track? = call { findMatch(w.artist, w.title, (w.durationMs / 1000).toUInt()) }?.let { decode<VkAudio>(it).toTrack() }
+
     suspend fun importTo(title: String, items: List<Wanted>, cover: String? = null, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
         val ids = mutableListOf<String>()
         val missing = mutableListOf<String>()

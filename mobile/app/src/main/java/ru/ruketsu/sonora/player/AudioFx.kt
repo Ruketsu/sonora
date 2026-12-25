@@ -25,6 +25,8 @@ data class AudioPrefs(
     val qualityMobile: Int = 0,
     /** Когда очередь закончилась — включать волну по последнему треку (как в Яндексе). */
     val autoWave: Boolean = true,
+    /** Выравнивать громкость треков. */
+    val norm: Boolean = false,
 )
 
 /** Эквалайзер (системный, на звуковой сессии ExoPlayer) и плавные переходы. */
@@ -50,6 +52,7 @@ object AudioFx {
 
     fun init() {
         Local.setting(KEY)?.let { s -> runCatching { Ym.json.decodeFromString<AudioPrefs>(s) }.getOrNull()?.let { _prefs.value = it } }
+        Loudness.load()
     }
 
     fun set(p: AudioPrefs) {

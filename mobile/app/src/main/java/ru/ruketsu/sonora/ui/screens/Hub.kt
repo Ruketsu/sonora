@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -68,7 +69,7 @@ fun TopHeader(title: String? = null) {
             else Box(
                 Modifier.size(46.dp).clip(CircleShape).background(Bg2).border(2.dp, Color(0xFFC9437A), CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { PixelCat(32.dp, pick = true) }
+            ) { PixelCat(32.dp, pick = true, live = true) }
         }
         RoundIcon(Icons.Default.Search, "Поиск") { nav.navigate(Routes.SEARCH) }
     }
@@ -132,6 +133,7 @@ fun playStation(s: StationInfo) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WaveHomeScreen() {
+    val cat by Prefs.cat.collectAsState()
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val account by YandexSession.account.collectAsState()
@@ -165,7 +167,8 @@ fun WaveHomeScreen() {
     val only = sel.singleOrNull()
     val ownTitle = "Моя волна · " + if (sel == connected && sel.size > 2) "всё вместе" else names.joinToString(", ")
     // Один Яндекс или один VK — их собственная волна, любое сочетание — общая из вашей музыки.
-    val mine = when (only) {
+    val offline by PlayerHub.offlineWave.collectAsState()
+    val mine = offline || when (only) {
         "yandex" -> wave != null
         "vk" -> own == PlayerHub.VK_WAVE
         else -> sel.isNotEmpty() && own == ownTitle
@@ -245,7 +248,7 @@ fun WaveHomeScreen() {
             val w = wave
             val title = if (mine && w != null && w.station != "user:onyourwave" && !w.station.startsWith("wave:")) w.title else "Моя волна"
             Box(Modifier.fillMaxWidth().height(470.dp).padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
-                Horizon(waveColors(SRC.filter { it.key in sel }.map { it.color }), mine && playing, Modifier.matchParentSize())
+                Horizon(waveColors(SRC.filter { it.key in sel }.map { it.color }), mine && playing, Modifier.matchParentSize()) { if (cat.wave) PixelCat(63.dp, pick = true, live = true) }
                 Column(Modifier.padding(top = 46.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         Modifier.size(76.dp).clip(CircleShape).background(Color.White).clickable {
@@ -260,7 +263,8 @@ fun WaveHomeScreen() {
                     Text(
                         when {
                             sel.isEmpty() -> "Подключите ${SRC.first { it.key in picked }.name}, чтобы слушать"
-                            scDown && only == "sc" -> "SoundCloud недоступен — нужен VPN"
+                            offline -> "Нет интернета — играет скачанное"
+                            scDown && only == "sc" -> "SoundCloud недоступен — нужен VPN или прокси"
                             scDown && "sc" in sel -> "SoundCloud недоступен — играем без него"
                             only == "yandex" -> if (filters.isEmpty()) "По вашему вкусу в Яндекс Музыке" else filters.joinToString(" · ") { it.second }
                             only == "vk" -> "Рекомендации VK Музыки"
@@ -377,7 +381,7 @@ private fun horizonPalette(base: Color): HorizonPalette {
 
 /** «Горизонт»: слои волн и свечение над ними; при игре волны выше и быстрее. */
 @Composable
-private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier) {
+private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier, rider: @Composable () -> Unit) {
     val pal = remember(base) { horizonPalette(base) }
     val amp by animateFloatAsState(if (playing) 1f else 0f, tween(1400), label = "horizon")
     val ampNow by rememberUpdatedState(amp)
@@ -416,6 +420,21 @@ private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier) {
             }
             drawPath(path, Brush.verticalGradient(0f to c.copy(alpha = alpha), 0.5f to c.copy(alpha = alpha * 0.75f), 1f to Color.Transparent, startY = h * lv - a, endY = h))
             drawPath(crest, pal.edges[i].copy(alpha = 0.55f + amp * 0.25f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = maxOf(1f, 1.5f * h / 400f)))
+        }
+    }
+    // Питомец стоит на среднем гребне справа и качается вместе с ним.
+    androidx.compose.ui.layout.Layout(rider, modifier) { items, c ->
+        val p = items.map { it.measure(androidx.compose.ui.unit.Constraints()) }
+        layout(c.maxWidth, c.maxHeight) {
+            p.forEach {
+                val x = c.maxWidth * 0.8f
+                it.placeWithLayer((x - it.width / 2).toInt(), 0) {
+                    val h = c.maxHeight.toFloat()
+                    val a = (13f + amp * 13f) * 1.25f * h / 400f
+                    val k = x * 6f / c.maxWidth
+                    translationY = h * 0.72f + kotlin.math.sin(k * 1.6f + t * 0.85f + 1) * a + kotlin.math.sin(k * 4.5f + t * 0.9f + 2) * a * 0.35f - it.height + 3.dp.toPx()
+                }
+            }
         }
     }
 }
@@ -509,7 +528,7 @@ fun StationsScreen() {
 }
 
 @Composable
-private fun ChipPill(label: String, on: Boolean, onClick: () -> Unit) {
+fun ChipPill(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Accent else Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     ) { Text(label, color = if (on) Color.White else Color(0xFFC9C4DA), fontSize = 13.sp, maxLines = 1, softWrap = false) }
@@ -541,6 +560,7 @@ fun CollectionHubScreen() {
     val chart = rememberLoad(yaReady) { if (yaReady) Ym.chart() else null }
     val releases = rememberLoad(yaReady) { if (yaReady) Ym.newReleases() else emptyList() }
     val vkPl = rememberLoad(vkReady) { if (vkReady) Vk.playlists() else emptyList() }
+    val myLists by ru.ruketsu.sonora.data.MyLists.lists.collectAsState()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopHeader() }
@@ -549,6 +569,21 @@ fun CollectionHubScreen() {
                 items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud")) { (k, label) ->
                     ChipPill(label, src == k) { src = k; Local.setSetting("coll_src", k) }
                 }
+            }
+        }
+        // Вход в плейлисты виден всегда, какой бы сервис ни был выбран.
+        item {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Bg2).clickable { nav.navigate(Routes.LISTS) }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Accent)
+                Column(Modifier.weight(1f)) {
+                    Text("Плейлисты", fontWeight = FontWeight.Bold)
+                    Text(if (myLists.isEmpty()) "Соберите свой из любых сервисов" else myLists.take(3).joinToString(", ") { it.title }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("›", fontSize = 22.sp, color = Muted)
             }
         }
         if (!yaReady && !vkReady && !scOn) item { Empty("Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.") }
@@ -565,11 +600,15 @@ fun CollectionHubScreen() {
         val yaLists = if (ya) mine.data.orEmpty() else emptyList()
         val vkLists = if (vkOn) vkPl.data.orEmpty() else emptyList()
         val scLists = if (scOn) scPl.data.orEmpty() else emptyList()
-        if (yaLists.isNotEmpty() || vkLists.isNotEmpty() || scLists.isNotEmpty()) item {
-            ShelfTitle("Плейлисты", if (src == "all" && !yaReady) null else "Все") {
-                nav.navigate(when (src) { "vk" -> Routes.vk(2); "sc" -> Routes.sc(1); else -> Routes.yaColl(1) })
+        if (src == "all" || yaLists.isNotEmpty() || vkLists.isNotEmpty() || scLists.isNotEmpty()) item {
+            ShelfTitle("Плейлисты", "Все") {
+                nav.navigate(when (src) { "vk" -> Routes.vk(2); "sc" -> Routes.sc(1); "all" -> Routes.LISTS; else -> Routes.yaColl(1) })
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (src == "all") {
+                    if (myLists.isEmpty()) item { MyListCard(null) { nav.navigate(Routes.LISTS) } }
+                    items(myLists) { l -> MyListCard(l) { nav.navigate(Routes.myList(l.id)) } }
+                }
                 items(yaLists) { PlaylistCard(it) }
                 items(vkLists) { p -> MediaCard(p.cover, p.title, "VK · ${p.count}") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) } }
                 items(scLists) { p -> ScPlaylistCard(p) { nav.navigate(Routes.scPlaylist(p.id)) } }

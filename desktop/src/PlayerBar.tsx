@@ -8,6 +8,7 @@ import {
   clearError,
   cycleRepeat,
   dislikeCurrent,
+  neverPlay,
   next,
   playAt,
   playTracks,
@@ -72,7 +73,10 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
           <>
             <img src={coverOf(t, 100)} alt="" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }} />
             <div className="player-meta" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }}>
-              <div className="player-title">{t.title}</div>
+              <div className="player-title">
+                {t.title}
+                {p.sub && <span className="badge" title={`Трек недоступен — играет такой же из ${p.sub}`}>из {p.sub}</span>}
+              </div>
               <div className="player-artists">
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
@@ -91,8 +95,8 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
                 <Icon name="heart" filled={isLiked(t)} />
               </button>
             )}
-            {p.wave && (
-              <button className="icon-btn" onClick={dislikeCurrent} title="Не рекомендовать">
+            {(p.wave || p.own) && (
+              <button className="icon-btn" onClick={() => (p.wave ? dislikeCurrent() : neverPlay(t))} title={p.wave ? "Не рекомендовать" : "Больше не ставить в волне"}>
                 <Icon name="ban" />
               </button>
             )}

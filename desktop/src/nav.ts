@@ -19,7 +19,9 @@ export type Route =
   | { name: "vk"; tab?: "mine" | "search" | "playlists" | "catalog" }
   | { name: "vkPlaylist"; ownerId: number; id: number; accessKey?: string | null; title: string; cover?: string }
   | { name: "sc"; tab?: "likes" | "playlists" | "search" }
-  | { name: "scPlaylist"; id: number };
+  | { name: "scPlaylist"; id: number }
+  | { name: "lists" }
+  | { name: "myList"; id: string };
 
 export interface Nav {
   route: Route;

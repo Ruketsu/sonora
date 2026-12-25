@@ -7,6 +7,8 @@ import { useNav } from "./nav";
 import { isMyWave, isVkWave, setWaveFilters, startOwnWave, startVkWave, startWave, toggle, usePlayer } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { Cat } from "./Cat";
+import { useCatPrefs } from "./catPrefs";
 import { useScDown } from "./scNet";
 
 /** Источники волны на главной. */
@@ -78,6 +80,7 @@ export function playStation(s: StationInfo) {
 }
 
 export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
+  const cat = useCatPrefs();
   const nav = useNav();
   const p = usePlayer();
   const vk = useVk();
@@ -97,7 +100,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const only = sel.length === 1 ? sel[0] : null;
   const ownTitle = "Моя волна · " + (sel.length === connected.length && sel.length > 2 ? "всё вместе" : names.join(", "));
   // Один Яндекс или один VK — их собственная волна, любое сочетание — общая из вашей музыки.
-  const mine = only === "yandex" ? !!p.wave : only === "vk" ? isVkWave() && p.own?.title === "Волна VK" : sel.length > 0 && p.own?.title === ownTitle;
+  const mine = p.offlineWave || (only === "yandex" ? !!p.wave : only === "vk" ? isVkWave() && p.own?.title === "Волна VK" : sel.length > 0 && p.own?.title === ownTitle);
   const playingHere = mine && p.playing;
 
   const connect = (k: Src) => (k === "yandex" ? nav.go({ name: "collection", tab: "playlists" }) : k === "vk" ? nav.go({ name: "vk" }) : nav.go({ name: "sc" }));
@@ -162,11 +165,13 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const title = mine && p.wave && !isMyWave(p.wave.station) ? p.wave.title : "Моя волна";
   const sub = hint
     ? hint
+    : p.offlineWave
+      ? "Нет интернета — играет скачанное"
     : !sel.length
       ? `Подключите ${SRC.find((x) => x.key === chosen[0])?.name}, чтобы слушать`
       : scDown && sel.includes("sc")
         ? only === "sc"
-          ? "SoundCloud недоступен — нужен VPN"
+          ? "SoundCloud недоступен — нужен VPN или прокси"
           : "SoundCloud недоступен — играем без него"
       : only === "yandex"
         ? p.waveFilters.length
@@ -198,7 +203,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
       </div>
 
       <div className="horizon">
-        <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} />
+        <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} rider={cat.wave !== false && <Cat size={78} pick live />} />
         <div className="horizon-row">
           <button className="wave-play" onClick={() => void play()} title={playingHere ? "Пауза" : "Слушать"}>
             {busy || (mine && p.loading) ? <span className="spin" /> : <Icon name={playingHere ? "pause" : "play"} size={30} />}

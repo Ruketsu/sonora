@@ -286,8 +286,13 @@ fun PlayerScreen(onClose: () -> Unit) {
                             }
                         },
                     )
+                    val subName by PlayerHub.subName.collectAsState()
+                    subName[track.id]?.let { Text("Недоступен — играет такой же из $it", color = Muted, fontSize = 12.sp, maxLines = 1) }
                 }
-                if (wave != null) IconButton(onClick = { PlayerHub.dislikeCurrent() }) { Icon(Icons.Default.Block, "Не рекомендовать", tint = Muted) }
+                val ownWave by PlayerHub.own.collectAsState()
+                if (wave != null || ownWave != null) IconButton(onClick = { if (wave != null) PlayerHub.dislikeCurrent() else PlayerHub.neverPlay(track) }) {
+                    Icon(Icons.Default.Block, if (wave != null) "Не рекомендовать" else "Больше не ставить в волне", tint = Muted)
+                }
                 if (!track.isLocal) {
                     IconButton(onClick = { PlayerHub.toggleLike(track) }) {
                         val on = track.id in liked

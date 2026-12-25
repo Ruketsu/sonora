@@ -14,12 +14,16 @@ data class UiPrefs(val theme: String = "dark", val accent: String = "violet", va
 
 @Serializable
 data class CatPrefs(
-    val style: String = "sit",
+    val style: String = "cat",
     val color: String = "violet",
     val emotion: String = "normal",
     val hat: String = "none",
-    /** Открытое секретными кодами, например "style:furry". */
+    /** Открытое кодами и наградами, например "style:furry", "hat:top". */
     val unlocked: List<String> = emptyList(),
+    /** Реагирует на музыку. */
+    val live: Boolean = true,
+    /** Сидит на волне главной. */
+    val wave: Boolean = true,
 )
 
 // ---------- карты котиков из shared/cats.json ----------
@@ -38,9 +42,7 @@ data class CatStyle(
     val head: List<Int> = emptyList(),
     /** Пиксели эмоций поверх глаз: id эмоции → [[x, y, "цвет"]]. */
     val faces: Map<String, List<List<kotlinx.serialization.json.JsonPrimitive>>> = emptyMap(),
-    /** Свои эмоции питомца; "-" в пикселях эмоции стирает пиксель. */
-    val moods: List<CatOption> = emptyList(),
-    /** Группа в выборе стиля: Котики, Другие звери, Секретные. */
+    /** Группа в выборе: только у секретных. */
     val group: String = "",
     /** Открывается секретным кодом. */
     val locked: Boolean = false,
@@ -53,7 +55,24 @@ data class CatStyle(
 data class SecretCode(val hash: String, val unlocks: List<String> = emptyList(), val title: String = "")
 
 @Serializable
-data class CatOption(val id: String, val name: String, val map: List<String> = emptyList())
+data class CatOption(
+    val id: String,
+    val name: String,
+    val map: List<String> = emptyList(),
+    /** На сколько строк ниже макушки (наушники, шлем). */
+    val down: Int = 0,
+    /** Награда: сколько часов музыки или ночей подряд нужно. */
+    val hours: Int = 0,
+    val nights: Int = 0,
+    /** Название скрыто, пока не открыта. */
+    val secret: Boolean = false,
+) {
+    val prize get() = hours > 0 || nights > 0
+}
+
+/** Во что превращается старый вид котика. */
+@Serializable
+data class CatMove(val style: String, val emotion: String? = null, val hat: String? = null)
 
 @Serializable
 data class CatsData(
@@ -63,6 +82,8 @@ data class CatsData(
     val emotions: List<CatOption> = emptyList(),
     val hats: List<CatOption> = emptyList(),
     val codes: List<SecretCode> = emptyList(),
+    val moved: Map<String, CatMove> = emptyMap(),
+    val movedEmotions: Map<String, String> = emptyMap(),
 )
 
 data class AccentOption(val id: String, val name: String, val color: Long)
@@ -117,7 +138,38 @@ object Prefs {
         cats = Ym.json.decodeFromString(context.assets.open("cats.json").bufferedReader().use { it.readText() })
         themes = Ym.json.decodeFromString(context.assets.open("themes.json").bufferedReader().use { it.readText() })
         Local.setting("ui_prefs")?.let { s -> runCatching { _ui.value = Ym.json.decodeFromString(s) } }
-        Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = Ym.json.decodeFromString(s) } }
+        Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = migrate(Ym.json.decodeFromString(s)) } }
+    }
+
+    private fun migrate(p: CatPrefs): CatPrefs {
+        val emotion = cats.movedEmotions[p.emotion] ?: p.emotion
+        val m = cats.moved[p.style] ?: return p.copy(emotion = emotion)
+        return p.copy(style = m.style, emotion = if (emotion == "normal") m.emotion ?: emotion else emotion, hat = if (p.hat == "none") m.hat ?: p.hat else p.hat)
+    }
+
+    // ---------- шапки за музыку ----------
+
+    private val _listened = MutableStateFlow(0L to 0)
+    /** Наслушано: секунд и ночей подряд. */
+    val listened: StateFlow<Pair<Long, Int>> = _listened
+    private val _freshHats = MutableStateFlow<List<CatOption>>(emptyList())
+    /** Только что открытые шапки — для уведомления. */
+    val freshHats: StateFlow<List<CatOption>> = _freshHats
+    fun hideFreshHats() { _freshHats.value = emptyList() }
+
+    fun hatOpen(h: CatOption, p: CatPrefs = _cat.value) = !h.prize || opened("hat:${h.id}", p)
+
+    /** «all» — код, открывающий сразу всё, в том числе то, что появится позже. */
+    private fun opened(key: String, p: CatPrefs) = key in p.unlocked || "all" in p.unlocked
+
+    /** Считает часы и открывает заработанные шапки. Открытое остаётся навсегда. */
+    suspend fun checkHats() {
+        val l = Local.listened() ?: return
+        _listened.value = l
+        val won = cats.hats.filter { h -> !hatOpen(h) && ((h.hours > 0 && l.first >= h.hours * 3600L) || (h.nights > 0 && l.second >= h.nights)) }
+        if (won.isEmpty()) return
+        setCat(_cat.value.let { p -> p.copy(unlocked = p.unlocked + won.map { "hat:${it.id}" }) })
+        _freshHats.value += won
     }
 
     fun setUi(p: UiPrefs) {
@@ -127,7 +179,7 @@ object Prefs {
 
     fun styleAvailable(id: String, p: CatPrefs = _cat.value): Boolean {
         val s = cats.styles.firstOrNull { it.id == id } ?: return false
-        return !s.locked || "style:$id" in p.unlocked
+        return !s.locked || opened("style:$id", p)
     }
 
     /** Ввод секретного кода: название открытого или null, если такого кода нет. */

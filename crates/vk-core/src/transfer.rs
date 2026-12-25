@@ -19,6 +19,16 @@ pub fn normalize(s: &str) -> String {
     out.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Похоже ли найденное на другую запись (кавер, ремикс, концерт…), хотя просили не её.
+pub fn other_version(found: &str, wanted: &str) -> bool {
+    const MARKS: [&str; 19] = [
+        "cover", "кавер", "remix", "ремикс", "karaoke", "караоке", "instrumental", "минус", "минусовка", "live", "концерт", "slowed", "speed", "sped", "nightcore", "reverb", "bass", "acoustic", "пародия",
+    ];
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_owned).collect::<Vec<_>>();
+    let (f, w) = (words(found), words(wanted));
+    MARKS.iter().any(|m| f.iter().any(|x| x == m) && !w.iter().any(|x| x == m))
+}
+
 /// Оценка совпадения (больше — лучше); `None` — точно не тот трек.
 pub fn score(a: &Audio, artist: &str, title: &str, duration_s: u32) -> Option<i32> {
     let (ta, tt) = (normalize(artist), normalize(title));
@@ -61,7 +71,7 @@ pub fn best<'a>(found: &'a [Audio], artist: &str, title: &str, duration_s: u32) 
     found
         .iter()
         .filter(|a| !a.url.contains("audio_api_unavailable") || a.url.is_empty())
-        .filter_map(|a| score(a, artist, title, duration_s).map(|s| (s, a)))
+        .filter_map(|a| score(a, artist, title, duration_s).map(|s| (s - if other_version(&a.title, title) { 50 } else { 0 }, a)))
         .max_by_key(|(s, _)| *s)
         .map(|(_, a)| a)
 }
@@ -80,6 +90,13 @@ mod tests {
         assert!(score(&a, "Король и Шут", "Проклятый старый дом", 253).is_some());
         let b = audio("Artist feat. Other", "Song (Remastered 2011)", 200);
         assert!(score(&b, "Artist", "Song", 201).is_some());
+    }
+
+    #[test]
+    fn sees_other_versions() {
+        assert!(other_version("Группа Крови (GERMAN COVER)", "Группа крови"));
+        assert!(!other_version("Song (Remix)", "Song (Remix)"));
+        assert!(!other_version("Alive", "Alive"));
     }
 
     #[test]

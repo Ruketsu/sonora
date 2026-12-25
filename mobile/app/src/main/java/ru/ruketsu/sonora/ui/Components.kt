@@ -1,6 +1,7 @@
 package ru.ruketsu.sonora.ui
 
 import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.src
 import ru.ruketsu.sonora.data.canDownload
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -145,6 +146,8 @@ object Routes {
     fun sc(tab: Int) = "soundcloud/$tab"
     const val SC_PLAYLIST = "scplaylist/{id}"
     fun scPlaylist(id: Long) = "scplaylist/$id"
+    const val LISTS = "lists"
+    fun myList(id: String) = "mylist/$id"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
     fun artist(id: String) = "artist/$id"
@@ -275,6 +278,8 @@ fun TrackRow(
     onPlay: () -> Unit,
     number: Int? = null,
     onRemove: (() -> Unit)? = null,
+    /** Показывать, из какого сервиса трек. */
+    tagged: Boolean = false,
 ) {
     val current by PlayerHub.current.collectAsState()
     val playing by PlayerHub.playing.collectAsState()
@@ -288,7 +293,7 @@ fun TrackRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = t.playable, onClick = onPlay)
+            .clickable(onClick = onPlay)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -312,7 +317,9 @@ fun TrackRow(
                 color = if (active) Accent else MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (tagged) ru.ruketsu.sonora.ui.screens.SrcTag(t.src)
                 when {
+                    t.isLocal && tagged -> {}
                     t.isLocal -> Icon(Icons.Default.Folder, "Свой файл", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     done.containsKey(t.id) -> Icon(Icons.Default.CheckCircle, "Скачан", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     pending[t.id] == DlStatus.Loading || pending[t.id] == DlStatus.Queued ->
@@ -357,6 +364,7 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem({ Text("Играть следующим") }, { PlayerHub.playNext(t); onDismiss() })
         DropdownMenuItem({ Text("Добавить в очередь") }, { PlayerHub.addToQueue(t); onDismiss() })
+        DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
         // Для своих файлов действия сервиса не имеют смысла.
         if (!t.isLocal) {
             val dlState = Downloads.pending.value[t.id]
@@ -376,7 +384,6 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
                 })
             }
             if (!t.isVk && !t.isSc) {
-            DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
             t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
             t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
             DropdownMenuItem({ Text("Похожие треки") }, {
@@ -385,43 +392,13 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
             })
             }
         }
+        DropdownMenuItem({ Text("Не ставить в волне") }, { PlayerHub.neverPlay(t); onDismiss() })
+        t.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }?.let { a ->
+            DropdownMenuItem({ Text("Не ставить исполнителя") }, { PlayerHub.neverPlayArtist(a); onDismiss() })
+        }
         if (onRemove != null) DropdownMenuItem({ Text("Удалить из плейлиста", color = Danger) }, { onRemove(); onDismiss() })
     }
-    if (pickPlaylist) AddToPlaylistDialog(t) { pickPlaylist = false }
-}
-
-@Composable
-fun AddToPlaylistDialog(t: Track, onClose: () -> Unit) {
-    val lists = rememberLoad { Ym.myPlaylists() }
-    val scope = rememberCoroutineScope()
-    var msg by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Добавить в плейлист") },
-        text = {
-            Column {
-                if (msg != null) Text(msg!!)
-                else LoadBox(lists) { ls ->
-                    if (ls.isEmpty()) Text("Нет своих плейлистов", color = Muted)
-                    ls.forEach { p ->
-                        Text(
-                            p.title,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                scope.launch {
-                                    msg = try {
-                                        Ym.playlistAddTrack(p.kind, t); "Добавлено в «${p.title}»"
-                                    } catch (e: Exception) {
-                                        e.text()
-                                    }
-                                }
-                            }.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text(if (msg != null) "Готово" else "Отмена") } },
-    )
+    if (pickPlaylist) ru.ruketsu.sonora.ui.screens.AddToPlaylistDialog(t) { pickPlaylist = false }
 }
 
 // ---------- кнопки над списками ----------
@@ -517,7 +494,7 @@ fun DownloadAllButton(tracks: List<Track>) {
  * исполнитель — круглое фото по центру.
  */
 @Composable
-fun Header(image: String?, type: String, title: String, subtitle: String?, round: Boolean = false, actions: @Composable () -> Unit) {
+fun Header(image: String?, type: String, title: String, subtitle: String?, round: Boolean = false, art: (@Composable () -> Unit)? = null, actions: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth()) {
         if (image != null) {
             AsyncImage(
@@ -538,7 +515,7 @@ fun Header(image: String?, type: String, title: String, subtitle: String?, round
         } else {
             Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.shadow(14.dp, RoundedCornerShape(14.dp))) { CoverImage(image, 124.dp, RoundedCornerShape(14.dp)) }
+                    Box(Modifier.shadow(14.dp, RoundedCornerShape(14.dp))) { art?.invoke() ?: CoverImage(image, 124.dp, RoundedCornerShape(14.dp)) }
                     Column(Modifier.padding(start = 14.dp)) {
                         Text(type.uppercase(), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 1.sp)
                         Text(title, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))

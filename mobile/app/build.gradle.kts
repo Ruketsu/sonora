@@ -16,8 +16,8 @@ android {
         applicationId = "ru.ruketsu.sonora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.6.1-alpha"
+        versionCode = 20
+        versionName = "0.7.0-alpha"
         // Rust-ядро собрано под эти ABI (mobile/build-rust.ps1).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -81,6 +81,7 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.7.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
     implementation("androidx.media3:media3-session:1.7.1")
 
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")

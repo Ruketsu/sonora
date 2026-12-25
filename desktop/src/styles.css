@@ -3866,3 +3866,285 @@ kbd {
 .dl-files .acc-line {
   align-self: stretch;
 }
+
+/* Поле в столбце окна не растягивается по высоте. */
+.modal > .filter {
+  flex: none;
+}
+
+/* ---------- питомец под музыку ---------- */
+.pet-live {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+.pet-body {
+  display: inline-block;
+  transform-origin: 50% 100%;
+}
+.pet-live.calm .pet-body {
+  animation: pet-sway 2.6s ease-in-out infinite alternate;
+}
+.pet-live.sleep .pet-body {
+  animation: pet-breathe 2.8s ease-in-out infinite alternate;
+}
+.pet-live.joy .pet-body {
+  animation: pet-joy 0.4s ease-out infinite alternate;
+}
+.pet-note {
+  position: absolute;
+  font: 700 clamp(10px, 1em, 22px) / 1 system-ui;
+  color: var(--accent2);
+  opacity: 0;
+  pointer-events: none;
+  animation: pet-note 2.4s linear infinite;
+}
+.pet-note.a {
+  right: -14%;
+  top: 26%;
+}
+.pet-note.b {
+  left: -14%;
+  top: 34%;
+  animation-delay: 1.2s;
+}
+.pet-live.calm .pet-note {
+  animation-duration: 4.5s;
+}
+@keyframes pet-sway {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(5deg);
+  }
+}
+@keyframes pet-breathe {
+  to {
+    transform: scaleY(0.95);
+  }
+}
+@keyframes pet-joy {
+  to {
+    transform: translateY(-16%) rotate(4deg);
+  }
+}
+@keyframes pet-note {
+  0% {
+    opacity: 0;
+    transform: translate(0, 40%);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(35%, -130%) rotate(14deg);
+  }
+}
+.wave-rider {
+  position: absolute;
+  top: 0;
+  right: clamp(40px, 13%, 220px);
+  z-index: 1;
+  font-size: 20px;
+}
+.wave-rider .cat-pick {
+  display: block;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-body,
+  .pet-note {
+    animation: none !important;
+  }
+}
+.pet-opt small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.pet-opt.locked {
+  opacity: 0.5;
+  cursor: default;
+}
+.pet-opt.locked svg {
+  filter: grayscale(1);
+}
+.pet-q {
+  height: 50px;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+}
+.hat-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+.hat-bar {
+  flex-basis: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+.hat-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.hat-toast .grow {
+  flex: 1;
+}
+
+/* ---------- плейлисты Sonora ---------- */
+.pl-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 18px;
+}
+.pl-sec h3,
+.add-modal h4 {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+button.pl-row:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.pl-row.off {
+  opacity: 0.5;
+  cursor: default;
+}
+.pl-pic {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg3);
+  color: var(--muted);
+}
+.pl-pic img,
+.mosaic,
+.side-cov .mosaic {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pl-new .pl-pic {
+  background: none;
+  border: 1.5px dashed var(--line);
+  color: var(--accent2);
+}
+.pl-new .filter {
+  flex: 1;
+}
+.pl-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pl-txt b,
+.pl-txt small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pl-txt small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.pl-tags {
+  display: flex;
+  gap: 4px;
+}
+.pl-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg3);
+}
+.pl-mark.on {
+  background: var(--accent);
+  color: #fff;
+}
+.mosaic {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.mosaic img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+.add-modal {
+  width: min(460px, 92vw);
+  gap: 4px;
+}
+.add-modal h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.add-modal > .filter {
+  flex: none;
+}
+.src-tag.yandex {
+  color: #ffb14a;
+}
+.src-tag.sc {
+  color: #ff7a4d;
+}
+.src-tag.file {
+  color: #58c793;
+}
+.track-artists .src-tag {
+  margin-right: 6px;
+}
+.track.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.track.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
+}
+button.side-lbl {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+button.side-lbl:hover,
+button.side-lbl.on {
+  color: var(--text);
+}

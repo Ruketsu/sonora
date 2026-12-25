@@ -59,7 +59,7 @@ function push(force = false) {
       title: t.title,
       artist: artistNames(t.artists ?? []) || "Неизвестный исполнитель",
       album: t.albums?.[0]?.title,
-      cover: isLocal(t) ? undefined : trackCover(t, 400),
+      cover: isLocal(t) ? undefined : t.coverUri?.startsWith("https://") ? t.coverUri : trackCover(t, 400),
       source: isVk(t) ? "VK Музыка" : isSc(t) ? "SoundCloud" : isLocal(t) ? "С устройства" : "Яндекс Музыка",
       position: p.position,
       duration: p.duration || (t.durationMs ?? 0) / 1000,

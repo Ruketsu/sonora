@@ -50,7 +50,8 @@ function blend(c: RGB[]) {
  * «Горизонт»: слои волн во всю ширину и свечение-«солнце» над ними.
  * На паузе волны почти спокойны, при игре — выше и быстрее.
  */
-export function Horizon({ colors, playing }: { colors: string[]; playing: boolean }) {
+export function Horizon({ colors, playing, rider }: { colors: string[]; playing: boolean; rider?: React.ReactNode }) {
+  const pet = useRef<HTMLDivElement>(null);
   const color = colors.join("|");
   const ref = useRef<HTMLCanvasElement>(null);
   const state = useRef({ playing, color });
@@ -136,6 +137,14 @@ export function Horizon({ colors, playing }: { colors: string[]; playing: boolea
         g.stroke(crest);
       });
 
+      // Питомец стоит на среднем гребне и качается вместе с ним.
+      if (pet.current) {
+        const x = (pet.current.offsetLeft + pet.current.offsetWidth / 2) * (W / Math.max(1, cv.clientWidth));
+        const a = (14 + amp * 16) * 1.25 * s;
+        const y = H * 0.7 + Math.sin(x * (6 / W) * 1.6 + t * 0.85 + 1) * a + Math.sin(x * (6 / W) * 4.5 + t * 0.9 + 2) * a * 0.35;
+        pet.current.style.transform = `translateY(${(y * cv.clientHeight) / H - pet.current.offsetHeight + 3}px)`;
+      }
+
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -146,5 +155,14 @@ export function Horizon({ colors, playing }: { colors: string[]; playing: boolea
     };
   }, []);
 
-  return <canvas ref={ref} className="horizon-cv" />;
+  return (
+    <>
+      <canvas ref={ref} className="horizon-cv" />
+      {rider && (
+        <div className="wave-rider" ref={pet}>
+          {rider}
+        </div>
+      )}
+    </>
+  );
 }

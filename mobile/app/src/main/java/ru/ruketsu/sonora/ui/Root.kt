@@ -171,6 +171,7 @@ private fun MainScaffold() {
                             TextButton(onClick = { PlayerHub.clearError(); Downloads.clearError() }) { Text("OK", color = Color.White) }
                         }
                     }
+                    HatToast()
                     UpdateToast()
                     if (current != null) MiniPlayer { showPlayer = true }
                     PillBar(section) { route ->
@@ -248,6 +249,8 @@ private fun MainScaffold() {
                     }
                     composable(Routes.SC_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> ScScreen(e.arguments!!.getInt("tab")) }
                     composable(Routes.SC_PLAYLIST, listOf(navArgument("id") { type = NavType.LongType })) { e -> ScPlaylistScreen(e.arguments!!.getLong("id")) }
+                    composable(Routes.LISTS) { ListsScreen() }
+                    composable("mylist/{id}") { e -> MyListScreen(e.arguments!!.getString("id")!!) }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }
                     composable(
                         "playlist/{owner}/{kind}",

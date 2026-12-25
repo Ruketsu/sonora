@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errText, Track, VkUser, vkToTrack } from "./api";
-import { setVkLiked } from "./player";
+import { setSubSource, setVkLiked } from "./player";
 
 /** Состояние VK: undefined — проверяем вход, null — не вошли. */
 interface VkState {
@@ -16,6 +16,7 @@ let state: VkState = { user: undefined, error: null, mine: null, mineError: null
 const listeners = new Set<() => void>();
 function set(patch: Partial<VkState>) {
   state = { ...state, ...patch };
+  setSubSource("vk", !!state.user);
   listeners.forEach((l) => l());
 }
 

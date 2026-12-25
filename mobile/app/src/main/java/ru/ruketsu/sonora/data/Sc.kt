@@ -83,6 +83,37 @@ object Sc {
         if (_down.value && !blocked) scope.launch { check() }
     }
 
+    /** Тот же трек на SoundCloud — для замены недоступного. */
+    suspend fun find(w: Wanted): Track? = io { findMatch(w.artist, w.title, w.durationMs.toULong()) }.takeIf { it != "null" }?.let { decode<Track>(it) }
+
+    // ---------- свой прокси ----------
+
+    private val _proxy = MutableStateFlow<String?>(null)
+    /** Полный адрес включённого прокси; показывать — через ScProxy.label. */
+    val proxy: StateFlow<String?> = _proxy
+
+    private fun applyProxy(url: String?) {
+        ScProxy.set(url)
+        client.useProxy(url)
+        _proxy.value = url
+    }
+
+    /** Проверяет прокси и включает; если SoundCloud через него не открылся — ошибка, всё остаётся как было. */
+    suspend fun setProxy(text: String) {
+        val url = withContext(Dispatchers.IO) { client.connectProxy(text) }
+        ScProxy.set(url)
+        _proxy.value = url
+        prefs.edit().putString("sc_proxy", url).apply()
+        setDown(false)
+        if (_user.value != null) refresh()
+    }
+
+    fun clearProxy() {
+        prefs.edit().remove("sc_proxy").apply()
+        applyProxy(null)
+        scope.launch { check() }
+    }
+
     private fun watchNetwork(context: Context) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
         // Срабатывает при запуске и при каждой смене сети, в том числе при включении VPN.
@@ -109,6 +140,7 @@ object Sc {
     fun init(context: Context) {
         prefs = context.getSharedPreferences("sonora", Context.MODE_PRIVATE)
         dir = File(context.filesDir, "soundcloud").apply { mkdirs() }
+        prefs.getString("sc_proxy", null)?.let { applyProxy(it) }
         own = read("likes.json")
         _user.value = prefs.getString("sc_user", null)?.let { runCatching { decode<ScUser>(it) }.getOrNull() }
         if (_user.value != null) profile = read("profile.json")

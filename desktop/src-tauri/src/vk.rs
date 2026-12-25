@@ -295,6 +295,12 @@ pub async fn vk_search(app: AppHandle, vk: State<'_, VkState>, q: String, offset
     vk_call!(app, vk, vk.client.search(&q, 100, offset))
 }
 
+/// Тот же трек в VK — для замены недоступного.
+#[tauri::command]
+pub async fn vk_find(app: AppHandle, vk: State<'_, VkState>, artist: String, title: String, duration_ms: u64) -> R<Option<Audio>> {
+    vk_call!(app, vk, vk.client.find_match(&artist, &title, (duration_ms / 1000) as u32))
+}
+
 #[tauri::command]
 pub async fn vk_playlists(app: AppHandle, vk: State<'_, VkState>) -> R<Items<AudioPlaylist>> {
     vk_call!(app, vk, vk.client.playlists(200))

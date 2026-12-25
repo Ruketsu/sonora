@@ -198,6 +198,24 @@ impl Store {
     }
 
     /// Сколько миллисекунд прослушано по каждому треку.
+    /// Для наград питомца: сколько всего наслушано (сек) и самая длинная серия ночей подряд с музыкой.
+    pub fn listened(&self) -> Result<(u64, u32)> {
+        let c = self.conn.lock().unwrap();
+        let ms: i64 = c.query_row("SELECT COALESCE(SUM(played_ms), 0) FROM plays", [], |r| r.get(0))?;
+        let mut st = c.prepare(
+            "SELECT DISTINCT CAST(julianday(date(at, 'unixepoch', 'localtime')) AS INTEGER) FROM plays
+             WHERE played_ms > 30000 AND CAST(strftime('%H', at, 'unixepoch', 'localtime') AS INTEGER) < 5 ORDER BY 1",
+        )?;
+        let days = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let (mut best, mut run, mut last) = (0u32, 0u32, i64::MIN);
+        for d in days {
+            run = if last != i64::MIN && d == last + 1 { run + 1 } else { 1 };
+            best = best.max(run);
+            last = d;
+        }
+        Ok((ms as u64 / 1000, best))
+    }
+
     pub fn played_ms_by_key(&self) -> Result<HashMap<String, u64>> {
         let conn = self.conn.lock().unwrap();
         let mut st = conn.prepare("SELECT key, SUM(played_ms) FROM plays GROUP BY key")?;
@@ -356,5 +374,20 @@ mod tests {
         assert_eq!(s.missing_similar(&["a".into(), "b".into()]).unwrap(), vec!["b"]);
         s.set_setting("k", "v").unwrap();
         assert_eq!(s.setting("k").unwrap().as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn listened_counts_time_and_nights() {
+        let s = Store::memory().unwrap();
+        s.record_play("a", 3_600_000, 3_600_000).unwrap();
+        assert_eq!(s.listened().unwrap().0, 3600);
+        {
+            let c = s.conn.lock().unwrap();
+            c.execute("DELETE FROM plays", []).unwrap();
+            for day in [1, 2, 3, 5] {
+                c.execute("INSERT INTO plays VALUES ('a', CAST(strftime('%s', ?1, 'utc') AS INTEGER), 60000, 60000, 1, 0)", [format!("2026-03-0{day} 02:00:00")]).unwrap();
+            }
+        }
+        assert_eq!(s.listened().unwrap(), (240, 3));
     }
 }

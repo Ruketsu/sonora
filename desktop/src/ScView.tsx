@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, errText, fmtTime, ScPlaylist } from "./api";
+import { scSetProxy, useScProxy } from "./scNet";
+import { cover, api, errText, fmtTime, ScPlaylist } from "./api";
 import { Async, Card, Chips, Icon, MoreMenu, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave } from "./player";
@@ -126,12 +127,64 @@ export function ScLinkDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Свой прокси только для SoundCloud. */
+export function ScProxyDialog({ onClose }: { onClose: () => void }) {
+  const now = useScProxy();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (v: string) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await scSetProxy(v);
+      onClose();
+    } catch (e) {
+      setErr(errText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Прокси для SoundCloud</h2>
+        <p className="muted">HTTP или SOCKS5. Через него пойдёт только SoundCloud, Яндекс и VK останутся напрямую. Адрес и пароль хранятся только на этом компьютере.</p>
+        {now && <p>Сейчас: {now}</p>}
+        <input
+          className="filter"
+          style={{ width: "100%" }}
+          autoFocus
+          spellCheck={false}
+          placeholder="адрес:порт или логин:пароль@адрес:порт"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && text.trim() && !busy && void save(text)}
+        />
+        {err && <p className="error-text">{err}</p>}
+        <div className="toolbar" style={{ justifyContent: "flex-end" }}>
+          {now && (
+            <button className="btn" disabled={busy} onClick={() => void save("")}>
+              Выключить
+            </button>
+          )}
+          <button className="btn" onClick={onClose}>
+            Отмена
+          </button>
+          <button className="btn primary" disabled={!text.trim() || busy} onClick={() => void save(text)}>
+            {busy ? "Проверяю…" : "Проверить и включить"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Grid({ lists }: { lists: ScPlaylist[] }) {
   const nav = useNav();
   return (
     <div className="grid">
       {lists.map((p) => (
-        <Card key={p.id} image={p.cover ?? undefined} title={p.title} subtitle={`${p.author} · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
+        <Card key={p.id} image={cover(p.cover)} title={p.title} subtitle={`${p.author} · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
       ))}
     </div>
   );
@@ -186,7 +239,7 @@ export function ScPlaylistView({ id }: { id: number }) {
   return (
     <div className="page">
       <Header
-        image={p?.cover ?? undefined}
+        image={cover(p?.cover)}
         type="Плейлист SoundCloud"
         title={p?.title ?? "Загружаю…"}
         sub={p ? `${p.author} · ${tracks.length} треков · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}

@@ -103,6 +103,9 @@ object Ym {
     /** Публичный плейлист или альбом Spotify по ссылке (без входа, до 100 треков). */
     suspend fun spotifyRead(url: String): SpotifyList = call { spotifyRead(url) }
 
+    /** Тот же трек в Яндексе — для замены недоступного. */
+    suspend fun find(w: Wanted): Track? = withContext(Dispatchers.IO) { client.findMatch(json.encodeToString(w)) }?.let { json.decodeFromString<Track>(it) }
+
     /** Ищет каждый трек в Яндекс Музыке и складывает найденное в новый плейлист `title`. */
     suspend fun importTo(title: String, items: List<Wanted>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult {
         val found = mutableListOf<Track>()

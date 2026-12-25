@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, errText, ScUser, Track } from "./api";
 import { setScLiked } from "./player";
-import { scCheck } from "./scNet";
+import { scCheck, scProxyInit } from "./scNet";
 
 /**
  * SoundCloud: поиск и потоки без входа, профиль — по публичной ссылке (лайки и плейлисты).
@@ -55,6 +55,7 @@ function sync() {
 }
 
 export async function scInit() {
+  void scProxyInit();
   own = await read<Track[]>(OWN, []);
   const user = await read<ScUser | null>(USER, null);
   if (user) profile = await read<Track[]>(PROFILE, []);

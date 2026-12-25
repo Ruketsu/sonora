@@ -172,6 +172,24 @@ async fn liked_tracks(st: State<'_, AppState>) -> R<Vec<Track>> {
     st.client.liked_tracks().await
 }
 
+/// Тот же трек в Яндексе — для замены недоступного.
+#[tauri::command]
+async fn ym_find(st: State<'_, AppState>, artist: String, title: String, duration_ms: u64) -> R<Option<Track>> {
+    st.client.find_match(&ym_core::import::Wanted { artist, title, duration_ms }).await
+}
+
+/// Есть ли интернет: отвечает хотя бы один из сервисов (любым кодом).
+#[tauri::command]
+async fn net_ok() -> bool {
+    let Ok(http) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(4)).build() else { return true };
+    for url in ["https://api.music.yandex.net/", "https://vk.com/"] {
+        if http.head(url).send().await.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
 #[tauri::command]
 async fn tracks_by_ids(st: State<'_, AppState>, ids: Vec<String>) -> R<Vec<Track>> {
     st.client.tracks(&ids).await
@@ -441,6 +459,10 @@ pub fn run() {
                 });
             }
         })
+        .register_asynchronous_uri_scheme_protocol("scimg", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move { responder.respond(sc::image(app, request).await) });
+        })
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let token_file = config.join("token");
@@ -469,11 +491,12 @@ pub fn run() {
                 .unwrap_or_default();
             local::allow_folders(app.handle(), &saved);
             let _ = app.asset_protocol_scope().allow_directory(data.join("covers"), true);
+            let sc_proxy = store.setting(sc::PROXY).ok().flatten();
             app.manage(local::LocalState { store, covers: data.join("covers") });
             app.manage(discord::DiscordState::default());
             app.manage(vk::VkState::load(config, data.join("vk_cache")));
             let _ = app.asset_protocol_scope().allow_directory(data.join("vk_cache"), true);
-            app.manage(sc::ScState::new(data.join("sc_cache")));
+            app.manage(sc::ScState::new(data.join("sc_cache"), sc_proxy));
             let _ = app.asset_protocol_scope().allow_directory(data.join("sc_cache"), true);
             Ok(())
         })
@@ -492,6 +515,8 @@ pub fn run() {
             open_login_window,
             logout,
             liked_ids,
+            ym_find,
+            net_ok,
             liked_tracks,
             tracks_by_ids,
             set_track_like,
@@ -544,6 +569,7 @@ pub fn run() {
             local::smart_apply,
             local::smart_presets,
             local::listen_stats,
+            local::listened,
             local::export_list,
             local::import_parse,
             local::get_setting,
@@ -553,6 +579,7 @@ pub fn run() {
             vk::vk_logout,
             vk::vk_my,
             vk::vk_search,
+            vk::vk_find,
             vk::vk_playlists,
             vk::vk_playlist,
             vk::vk_catalog,
@@ -563,7 +590,10 @@ pub fn run() {
             vk::vk_file,
             vk::vk_download,
             sc::sc_ping,
+            sc::sc_proxy,
+            sc::sc_set_proxy,
             sc::sc_search,
+            sc::sc_find,
             sc::sc_search_playlists,
             sc::sc_related,
             sc::sc_resolve,

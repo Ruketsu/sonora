@@ -110,6 +110,12 @@ pub fn smart_presets() -> Vec<smart::Rules> {
     vec![smart::Rules::forgotten(), smart::Rules::never()]
 }
 
+/// Для наград питомца: [секунд всего, ночей подряд].
+#[tauri::command]
+pub fn listened(st: State<'_, LocalState>) -> R<(u64, u32)> {
+    st.store.listened().map_err(e)
+}
+
 #[tauri::command]
 pub fn listen_stats(st: State<'_, LocalState>, items: Vec<smart::Item>) -> R<stats::Summary> {
     stats::summary(&st.store, &items, 10).map_err(e)

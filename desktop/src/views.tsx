@@ -82,8 +82,11 @@ export function Header({
   sub,
   round,
   actions,
+  art,
 }: {
   image?: string;
+  /** Своя обложка вместо картинки (мозаика). */
+  art?: React.ReactNode;
   type: string;
   title: string;
   sub?: React.ReactNode;
@@ -94,7 +97,7 @@ export function Header({
     <div className={"hero hero-c" + (round ? " is-round" : "")}>
       {image && <div className="hero-bg" style={{ backgroundImage: `url("${image}")` }} />}
       <div className={"hero-img" + (round ? " round" : "")}>
-        {image ? <img src={image} alt="" /> : <Icon name="wave" size={64} />}
+        {art ?? (image ? <img src={image} alt="" /> : <Icon name="wave" size={64} />)}
       </div>
       <div className="hero-info">
         <div className="hero-type">{type}</div>

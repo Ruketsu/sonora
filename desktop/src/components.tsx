@@ -1,8 +1,10 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, canDownload, errText, fmtTime, isLocal, isSc, isVk, Playlist, Track } from "./api";
+import { api, canDownload, errText, fmtTime, isLocal, isSc, isVk, Track } from "./api";
 import { cancelDownloads, coverOf, download, removeDownload, useDownloads } from "./downloads";
+import { AddDialog } from "./ListsView";
+import { SRC_TAG, srcOf } from "./mylists";
 import { useNav } from "./nav";
-import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer, startTrackWave } from "./player";
+import { addToQueue, isLiked, playTracks, toggle, toggleLike, usePlayer, startTrackWave, neverPlay, neverPlayArtist } from "./player";
 
 // ---------- иконки ----------
 
@@ -161,18 +163,25 @@ export function TrackList({
   numbered = false,
   onRemove,
   single = false,
+  tagged = false,
+  onMove,
 }: {
   tracks: Track[];
   showAlbum?: boolean;
   numbered?: boolean;
   /** Результаты поиска: играть только выбранный трек, дальше — волна по нему (как в Яндексе). */
   single?: boolean;
+  /** Показывать, из какого сервиса трек. */
+  tagged?: boolean;
+  /** Можно перетаскивать: откуда → куда. */
+  onMove?: (from: number, to: number) => void;
   onRemove?: (index: number) => void;
 }) {
   const p = usePlayer();
   const dl = useDownloads();
   const nav = useNav();
   const [menu, setMenu] = useState<{ i: number; x: number; y: number } | null>(null);
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const cur = p.queue[p.index];
 
   if (!tracks.length) return <div className="empty">Здесь пока пусто</div>;
@@ -185,8 +194,23 @@ export function TrackList({
         return (
           <div
             key={t.id + ":" + i}
-            className={"track" + (active ? " active" : "") + (off ? " off" : "")}
-            onDoubleClick={() => !off && (single ? playTracks([t]) : playTracks(tracks, i))}
+            className={"track" + (active ? " active" : "") + (off ? " off" : "") + (drag && drag.over === i && drag.from !== i ? (drag.from < i ? " drop-after" : " drop-before") : "")}
+            draggable={!!onMove}
+            onDragStart={onMove && ((e) => {
+              e.dataTransfer.effectAllowed = "move";
+              setDrag({ from: i, over: i });
+            })}
+            onDragOver={onMove && ((e) => {
+              e.preventDefault();
+              if (drag && drag.over !== i) setDrag({ ...drag, over: i });
+            })}
+            onDragEnd={onMove && (() => setDrag(null))}
+            onDrop={onMove && ((e) => {
+              e.preventDefault();
+              if (drag && drag.from !== i) onMove(drag.from, i);
+              setDrag(null);
+            })}
+            onDoubleClick={() => (single ? playTracks([t]) : playTracks(tracks, i))}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({ i, x: e.clientX, y: e.clientY });
@@ -194,9 +218,8 @@ export function TrackList({
           >
             <button
               className="track-num"
-              disabled={off}
               onClick={() => (active ? toggle() : (single ? playTracks([t]) : playTracks(tracks, i)))}
-              title={active && p.playing ? "Пауза" : "Играть"}
+              title={active && p.playing ? "Пауза" : off ? "Недоступен — попробуем найти в другом сервисе" : "Играть"}
             >
               <span className="n">{numbered ? i + 1 : ""}</span>
               <Icon name={active && p.playing ? "pause" : "play"} size={16} />
@@ -210,6 +233,7 @@ export function TrackList({
                 {t.preview && <span className="badge" title="SoundCloud отдаёт только отрывок этого трека">30 с</span>}
               </div>
               <div className="track-artists">
+                {tagged && <span className={"src-tag " + srcOf(t)} title={SRC_TAG[srcOf(t)][1]}>{SRC_TAG[srcOf(t)][0]}</span>}
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
@@ -369,7 +393,7 @@ function TrackMenu({
   const nav = useNav();
   const dl = useDownloads();
   const ref = useRef<HTMLDivElement>(null);
-  const [lists, setLists] = useState<Playlist[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -385,6 +409,7 @@ function TrackMenu({
     };
   }, [onClose]);
 
+  if (adding) return <AddDialog track={track} onClose={onClose} />;
   const left = Math.min(x, window.innerWidth - 240);
   const top = Math.min(y, window.innerHeight - 320);
   const act = (f: () => void) => () => {
@@ -396,25 +421,6 @@ function TrackMenu({
     <div className="menu" ref={ref} style={{ left, top }}>
       {msg ? (
         <div className="menu-msg">{msg}</div>
-      ) : lists ? (
-        <>
-          <div className="menu-head">Добавить в плейлист</div>
-          {lists.map((pl) => (
-            <button
-              key={pl.kind}
-              onClick={() =>
-                api
-                  .playlistAddTrack(pl.kind, track)
-                  .then(() => setMsg(`Добавлено в «${pl.title}»`))
-                  .catch((e) => setMsg(errText(e)))
-                  .finally(() => setTimeout(onClose, 900))
-              }
-            >
-              {pl.title}
-            </button>
-          ))}
-          {!lists.length && <div className="menu-msg">Нет своих плейлистов</div>}
-        </>
       ) : (
         <>
           <button onClick={act(() => addToQueue(track, true))}>Играть следующим</button>
@@ -429,11 +435,7 @@ function TrackMenu({
               <button onClick={act(() => download([track]))}>Скачать</button>
             ) : null)}
           {(isVk(track) || isSc(track)) && <button onClick={act(() => void startTrackWave(track))}>Похожие треки</button>}
-          {!isLocal(track) && !isVk(track) && !isSc(track) && (
-            <button onClick={() => api.myPlaylists().then(setLists).catch((e) => setMsg(errText(e)))}>
-              Добавить в плейлист…
-            </button>
-          )}
+          <button onClick={() => setAdding(true)}>Добавить в плейлист…</button>
           {track.albums[0]?.id && (
             <button onClick={act(() => nav.go({ name: "album", id: track.albums[0].id }))}>К альбому</button>
           )}
@@ -455,6 +457,10 @@ function TrackMenu({
           >
             Похожие треки
           </button>}
+          <button onClick={act(() => neverPlay(track))}>Не ставить в волне</button>
+          {track.artists[0]?.name && (
+            <button onClick={act(() => neverPlayArtist(track.artists[0].name))}>Не ставить исполнителя</button>
+          )}
           {onRemove && (
             <button className="danger" onClick={act(onRemove)}>
               Удалить из плейлиста

@@ -12,12 +12,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import kotlinx.coroutines.flow.combine
 import ru.ruketsu.sonora.data.Vk
 import ru.ruketsu.sonora.data.isVk
 import ru.ruketsu.sonora.data.isSc
 import ru.ruketsu.sonora.data.Sc
+import ru.ruketsu.sonora.data.ScProxy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -34,7 +37,10 @@ import kotlinx.coroutines.runBlocking
 import ru.ruketsu.sonora.data.AutoDownload
 import ru.ruketsu.sonora.data.Candidate
 import ru.ruketsu.sonora.data.Downloads
+import kotlinx.coroutines.flow.first
+import ru.ruketsu.sonora.data.Blocked
 import ru.ruketsu.sonora.data.Local
+import ru.ruketsu.sonora.data.Net
 import kotlin.math.abs
 import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.Track
@@ -108,7 +114,10 @@ object PlayerHub {
 
     fun init(context: Context) {
         appContext = context.applicationContext
-        val upstream = DefaultDataSource.Factory(context)
+        // Встроенный загрузчик Android не входит на HTTP-прокси с паролем, поэтому при своём прокси берём OkHttp.
+        val plainHttp = DefaultHttpDataSource.Factory()
+        val proxyHttp by lazy { OkHttpDataSource.Factory(ScProxy.http) }
+        val upstream = DefaultDataSource.Factory(context) { if (ScProxy.on) proxyHttp.createDataSource() else plainHttp.createDataSource() }
         val resolving = ResolvingDataSource.Factory(upstream) { spec ->
             if (spec.uri.scheme != "ym") {
                 // Сегменты потока VK отдаёт только «своему» клиенту.
@@ -119,7 +128,11 @@ object PlayerHub {
             val uri = resolve(id)
             if (VK_CDN.any { it in uri.host.orEmpty() }) spec.withUri(uri).withAdditionalHeaders(mapOf("User-Agent" to Vk.userAgent)) else spec.withUri(uri)
         }
-        player = ExoPlayer.Builder(context)
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(Loudness)).build()
+        }
+        player = ExoPlayer.Builder(context, renderers)
             // Больше повторов загрузки: при гашении экрана телефон часто переключает
             // Wi-Fi ↔ мобильную сеть, и соединение рвётся на несколько секунд.
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(LoadPolicy))
@@ -132,6 +145,7 @@ object PlayerHub {
             .build()
         player.addListener(listener)
         AudioFx.attach(player.audioSessionId)
+        scope.launch { Net.online.collect { if (it) goBack() else goOffline() } }
         scope.launch { combine(_liked, Vk.liked, Sc.liked) { a, b, c -> a + b + c }.collect { combinedLiked.value = it } }
         scope.launch {
             var tick = 0
@@ -173,7 +187,7 @@ object PlayerHub {
     private val VK_CDN = listOf("vkuser", "userapi", "vk.com", "vk.ru", "vk-cdn")
 
     /** Трек недоступен насовсем (удалён, закрыт, защищён) — ждать и повторять бесполезно. */
-    private class Unavailable(msg: String, cause: Throwable) : IOException(msg, cause)
+    private class Unavailable(msg: String, cause: Throwable?) : IOException(msg, cause)
 
     /** SoundCloud закрыт в этой сети. */
     private class ScDown(msg: String, cause: Throwable?) : IOException(msg, cause)
@@ -187,7 +201,7 @@ object PlayerHub {
     /** Сетевые сбои повторяем долго, недоступный трек — ни разу. */
     private object LoadPolicy : DefaultLoadErrorHandlingPolicy(8) {
         override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-            if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is Unavailable || it is ScDown }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is Unavailable || it is ScDown } || (!Net.online.value && back != null)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
     }
 
     /**
@@ -196,7 +210,63 @@ object PlayerHub {
     private val plain = ConcurrentHashMap.newKeySet<String>()
 
     /** Играть потоком HLS: звук начинается после первого куска, а не после всего трека. */
-    private fun asStream(t: Track) = t.file == null && t.id !in plain && Downloads.get(t.id) == null && (t.isVk || (t.isSc && !t.preview))
+    private fun asStream(t: Track): Boolean {
+        val s = subs[t.id] ?: t
+        return t.file == null && t.id !in plain && Downloads.get(t.id) == null && (s.isVk || (s.isSc && !s.preview))
+    }
+
+    // ---------- замена недоступного трека ----------
+
+    /** Недоступные треки и то, что играет вместо них. */
+    private val subs = ConcurrentHashMap<String, Track>()
+    /** Для каких уже искали и не нашли. */
+    private val noSub = ConcurrentHashMap.newKeySet<String>()
+    private val _subName = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** id трека → откуда он играет на самом деле («VK», «SoundCloud», «Яндекса»). */
+    val subName: StateFlow<Map<String, String>> = _subName
+
+    private suspend fun findSub(t: Track): Track? {
+        subs[t.id]?.let { return it }
+        val artist = t.artists.firstOrNull()?.name.orEmpty()
+        if (t.isLocal || t.id in noSub || t.title.isBlank() || artist.isBlank() || !Net.online.value) return null
+        // У отрывка длина не настоящая — сравнивать по ней нельзя.
+        val w = ru.ruketsu.sonora.data.Wanted(artist, t.title, if (t.preview && (t.durationMs ?: 0) <= 31_000) 0 else t.durationMs ?: 0)
+        var failed = false
+        suspend fun ask(f: suspend () -> Track?): Track? = try {
+            f()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+            null
+        }
+        // Яндекс без Плюса отдаёт отрывки — не подходит.
+        val plus = ru.ruketsu.sonora.data.YandexSession.account.value?.plus?.hasPlus == true
+        val r = (if (plus && (t.isVk || t.isSc)) ask { Ym.find(w) } else null)
+            ?: (if (!t.isVk && Vk.user.value != null) ask { Vk.find(w) } else null)
+            ?: (if (!t.isSc && !Sc.blocked) ask { Sc.find(w) } else null)
+        if (r != null) {
+            subs[t.id] = r
+            _subName.value += t.id to if (r.isVk) "VK" else if (r.isSc) "SoundCloud" else "Яндекса"
+        } else if (!failed) noSub += t.id
+        return r
+    }
+
+    /** Ставит замену вместо текущего трека; false — не нашлась. */
+    private suspend fun trySub(id: String): Boolean {
+        val t = tracks[id] ?: return false
+        if (subs.containsKey(id) || findSub(t) == null) return false // замена уже не помогла
+        if (player.currentMediaItem?.mediaId != id) return true
+        plain -= id
+        urlCache.remove(id)
+        retries = 0
+        val i = player.currentMediaItemIndex
+        player.replaceMediaItem(i, mediaItem(t))
+        player.seekTo(i, 0)
+        player.prepare()
+        player.play()
+        return true
+    }
 
     /** Вызывается на потоке загрузчика ExoPlayer: блокировка здесь допустима. */
     private fun resolve(id: String): Uri {
@@ -205,19 +275,25 @@ object PlayerHub {
         urlCache[id]?.let { (url, at) -> if (System.currentTimeMillis() - at < 10 * 60_000) return Uri.parse(url) }
         val url = try {
             // Качество зависит от сети: на мобильной (лимитной) — своя настройка.
-            tracks[id]?.let { t ->
+            tracks[id]?.let { orig ->
+                // Целый трек из другого сервиса лучше отрывка.
+                if (orig.preview && !subs.containsKey(id)) runBlocking { kotlinx.coroutines.withTimeoutOrNull(6000) { findSub(orig) } }?.let { if (it.isVk || it.isSc) plain += id }
+                val t = subs[id] ?: orig
+                if (t === orig && !t.playable) throw Unavailable("Трек недоступен, в других сервисах он не нашёлся", null)
                 if (t.isVk) {
                     // Запасной путь: весь трек в кэш обычным файлом.
                     if (id in plain) return Uri.fromFile(File(runBlocking { Vk.cached(t) }))
                     return Uri.parse(runBlocking { Vk.streamUrl(t) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
                 }
                 if (t.isSc && Sc.blocked && id != userPick) throw ScDown("SoundCloud недоступен", null)
-                if (t.isSc) return Uri.parse(runBlocking { Sc.streamUrl(id) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
+                if (t.isSc) return Uri.parse(runBlocking { Sc.streamUrl(t.id) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
             }
             val p = AudioFx.prefs.value
             val metered = appContext?.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-            runBlocking { Ym.trackUrl(id, if (metered) p.qualityMobile else p.quality) }
+            runBlocking { Ym.trackUrl(subs[id]?.id ?: id, if (metered) p.qualityMobile else p.quality) }
         } catch (e: ScDown) {
+            throw e
+        } catch (e: Unavailable) {
             throw e
         } catch (e: Exception) {
             throw loadError(e)
@@ -232,7 +308,8 @@ object PlayerHub {
         val art = local ?: t.coverUrl(400)?.let(Uri::parse)
         return MediaItem.Builder()
             .setMediaId(t.id)
-            .setUri(Uri.Builder().scheme("ym").authority("track").appendPath(t.id).build())
+            // Вид источника — в адресе: при том же адресе плеер обновит запись «на месте» и не сменит способ загрузки.
+            .setUri(Uri.Builder().scheme("ym").authority("track").appendPath(t.id).appendQueryParameter("as", (if (asStream(t)) "hls" else "file") + (subs[t.id]?.id ?: "")).build())
             .setMimeType(if (asStream(t)) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
             .setMediaMetadata(
                 MediaMetadata.Builder()
@@ -287,6 +364,7 @@ object PlayerHub {
                 feedback("trackFinished", prev, (_duration.value / 1000.0))
             }
             finishListening(completed = auto)
+            Loudness.start(item?.mediaId)
             startListening(item?.mediaId?.let { tracks[it] })
             syncQueue()
             _position.value = 0
@@ -323,6 +401,13 @@ object PlayerHub {
 
         override fun onPlayerError(error: PlaybackException) {
             val id = player.currentMediaItem?.mediaId
+            // Сети нет и волна уже перешла на скачанное — не ждём, идём к нему.
+            if (!Net.online.value && back != null && player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+                return
+            }
             // Сбой сети — не повод бросать трек: ждём и продолжаем с того же места
             // (ссылку берём заново — старая могла протухнуть).
             val network = error.errorCode in setOf(
@@ -366,11 +451,15 @@ object PlayerHub {
                 }
                 return
             }
-            _error.value = error.cause?.message ?: error.message ?: "Ошибка воспроизведения"
-            // Недоступный трек не должен останавливать всю очередь.
-            if (player.hasNextMediaItem()) {
-                scope.launch {
+            scope.launch {
+                // Сначала ищем такой же трек в другом сервисе.
+                if (id != null && Net.online.value && trySub(id)) return@launch
+                if (player.currentMediaItem?.mediaId != id) return@launch
+                _error.value = generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.firstOrNull { m -> m.any { it in 'а'..'я' } } ?: "Не удалось воспроизвести трек"
+                // Недоступный трек не должен останавливать всю очередь.
+                if (player.hasNextMediaItem()) {
                     delay(1500)
+                    if (player.currentMediaItem?.mediaId != id) return@launch
                     player.seekToNextMediaItem()
                     player.prepare()
                     player.play()
@@ -390,6 +479,8 @@ object PlayerHub {
         scope.launch {
             val down = knownDown || !Sc.check()
             if (player.currentMediaItem?.mediaId != id) return@launch
+            // В волне закрытый SoundCloud просто обходим; в очереди и по выбору — ищем такой же в другом сервисе.
+            if (down && (_own.value == null || id == userPick) && trySub(id)) return@launch
             if (down && id != userPick && skipSc()) return@launch
             if (retries < (if (id == userPick) 1 else 4)) {
                 retries++
@@ -400,7 +491,7 @@ object PlayerHub {
                     player.play()
                 }
             } else {
-                _error.value = if (down) "SoundCloud недоступен — в этой сети он открывается только через VPN" else error.cause?.message ?: "Ошибка воспроизведения"
+                _error.value = if (down) "SoundCloud недоступен — в этой сети он открывается только через VPN или прокси" else error.cause?.message ?: "Ошибка воспроизведения"
             }
         }
     }
@@ -423,8 +514,172 @@ object PlayerHub {
     }
 
     /** Набор волны без SoundCloud, пока он закрыт. Если кроме него ничего нет — как есть. */
-    private fun livePool(): List<Candidate> =
-        if (Sc.usable) ownPool else ownPool.filter { !it.key.startsWith("sc:") }.ifEmpty { ownPool }
+    private fun livePool(): List<Candidate> {
+        val pool = ownPool.filter { c -> ownTracks[c.key]?.let { !Blocked.has(it) } ?: true }
+        return if (Sc.usable) pool else pool.filter { !it.key.startsWith("sc:") }.ifEmpty { pool }
+    }
+
+    private fun candidate(t: Track) = Candidate(t.id, t.artists.firstOrNull()?.name.orEmpty(), t.id in liked.value)
+
+    // ---------- без интернета ----------
+
+    private sealed interface Back {
+        val title: String
+        class Station(val id: String, override val title: String) : Back
+        class VkMix(val seeded: Boolean, override val title: String) : Back
+        class Own(override val title: String, val pool: List<Candidate>, val tracks: Map<String, Track>, val novelty: Float) : Back
+    }
+
+    /** Волна, к которой вернёмся, когда появится сеть. */
+    @Volatile private var back: Back? = null
+    private val _offlineWave = MutableStateFlow(false)
+    /** Нет интернета — вместо волны играет скачанное. */
+    val offlineWave: StateFlow<Boolean> = _offlineWave
+    private var netJob: Job? = null
+
+    private fun currentWave(): Back? {
+        _wave.value?.let { return Back.Station(it.station, it.title) }
+        val title = _own.value ?: return null
+        return if (vkWave) Back.VkMix(vkSeeded, title) else Back.Own(title, ownPool, ownTracks, ownNovelty)
+    }
+
+    /** Пользователь включил что-то другое — возвращать нечего. */
+    private fun dropOffline() {
+        netJob?.cancel()
+        back = null
+        _offlineWave.value = false
+    }
+
+    private fun trimAfterCurrent() {
+        val cur = player.currentMediaItemIndex
+        if (player.mediaItemCount > cur + 1) player.removeMediaItems(cur + 1, player.mediaItemCount)
+    }
+
+    /** Сети нет: волна идёт дальше по скачанному и своим файлам. `fresh` — волну только что включили. */
+    private fun goOffline(from: Back? = currentWave(), fresh: Boolean = false) {
+        if (from == null || back != null) return
+        netJob?.cancel()
+        netJob = scope.launch {
+            if (Local.files.value == null) Local.rescan()
+            val files = kotlinx.coroutines.withTimeoutOrNull(8000) { Local.files.first { it != null } }.orEmpty()
+            val all = (Downloads.done.value.values.map { it.track } + files).distinctBy { it.id }.filter { !Blocked.has(it) }
+            // Если в самой волне хватает скачанного — остаёмся в ней.
+            val same = if (from is Back.Own) all.filter { it.id in from.tracks } else emptyList()
+            val list = if (same.size >= 10) same else all
+            if (list.isEmpty()) {
+                _error.value = "Нет интернета, а скачанных треков пока нет"
+                _buffering.value = false
+                return@launch
+            }
+            back = from
+            vkWave = false
+            ownNovelty = 0f
+            ownTracks = list.associateBy { it.id }
+            ownPool = list.map(::candidate)
+            val next = Local.waveNext(ownPool, null, if (fresh) emptyList() else _queue.value.takeLast(60).map { it.id }, 6).mapNotNull { ownTracks[it] }
+            _wave.value = null
+            _own.value = from.title
+            _offlineWave.value = true
+            _error.value = null
+            player.shuffleModeEnabled = false
+            if (fresh) {
+                player.setMediaItems(next.map(::mediaItem), 0, 0)
+                player.prepare()
+                player.play()
+                return@launch
+            }
+            trimAfterCurrent()
+            player.addMediaItems(next.map(::mediaItem))
+            // Сетевой трек доигрывает то, что успел загрузить; застрял — сразу дальше.
+            val id = player.currentMediaItem?.mediaId
+            while (player.currentMediaItem?.mediaId == id && id != null && tracks[id]?.let { it.isLocal || Downloads.get(it.id) != null } == false) {
+                if (player.playWhenReady && player.playbackState != Player.STATE_READY) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                    break
+                }
+                delay(500)
+            }
+        }
+    }
+
+    /** Сеть вернулась: текущий трек доигрывает, дальше — прежняя волна. */
+    private fun goBack() {
+        val b = back ?: return
+        netJob?.cancel()
+        netJob = scope.launch {
+            while (back === b && Net.online.value) {
+                val ok = runCatching {
+                    when (b) {
+                        is Back.Station -> {
+                            val r = Ym.stationTracks(b.id, null)
+                            val list = r.sequence.map { it.track }.filter { it.playable && !Blocked.has(it) }
+                            if (list.isEmpty()) return@runCatching false
+                            _wave.value = WaveSource(b.id, r.batchId, b.title)
+                            _own.value = null
+                            trimAfterCurrent()
+                            player.addMediaItems(list.map(::mediaItem))
+                            runCatching { Ym.stationFeedback(b.id, r.batchId, "radioStarted", null, null) }
+                        }
+                        is Back.VkMix -> {
+                            vkSeeded = b.seeded
+                            val list = mixBatch()
+                            if (list.isEmpty()) return@runCatching false
+                            vkWave = true
+                            trimAfterCurrent()
+                            player.addMediaItems(list.map(::mediaItem))
+                        }
+                        is Back.Own -> {
+                            extendingOwn?.cancel()
+                            ownPool = b.pool
+                            ownTracks = b.tracks
+                            ownNovelty = b.novelty
+                            trimAfterCurrent()
+                            extendOwn()
+                        }
+                    }
+                    true
+                }.getOrDefault(false)
+                if (ok) {
+                    back = null
+                    _offlineWave.value = false
+                    return@launch
+                }
+                delay(10_000) // сеть есть, но сервис ещё не отвечает
+            }
+        }
+    }
+
+    // ---------- «не ставить такое» ----------
+
+    fun neverPlay(t: Track) {
+        Blocked.add(t)
+        applyBlocked()
+    }
+
+    fun neverPlayArtist(name: String) {
+        Blocked.addArtist(name)
+        applyBlocked()
+    }
+
+    /** Убирает лишнее из идущей волны; если такое играет сейчас — идёт дальше. */
+    private fun applyBlocked() {
+        if (_wave.value == null && _own.value == null) return
+        for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1)
+            if (tracks[player.getMediaItemAt(i).mediaId]?.let(Blocked::has) == true) player.removeMediaItem(i)
+        val skip = _current.value?.let(Blocked::has) == true
+        scope.launch {
+            if (!player.hasNextMediaItem()) {
+                when {
+                    _wave.value != null -> { extendWave(); extending?.join() }
+                    vkWave -> { extendVkWave(); extendingVk?.join() }
+                    else -> { extendOwn(); extendingOwn?.join() }
+                }
+            }
+            if (skip) next()
+        }
+    }
 
     private fun syncQueue() {
         val list = (0 until player.mediaItemCount).mapNotNull { tracks[player.getMediaItemAt(it).mediaId] }
@@ -436,8 +691,10 @@ object PlayerHub {
     // ---------- воспроизведение ----------
 
     fun playTracks(list: List<Track>, start: Int = 0) {
+        dropOffline()
         vkWave = false
-        val playable = list.filter { it.playable }
+        // Недоступный трек попробуем найти в другом сервисе; совсем пустые записи пропускаем.
+        val playable = list.filter { it.playable || (it.title.isNotBlank() && it.artists.firstOrNull()?.name?.isNotBlank() == true) }
         if (playable.isEmpty()) return
         val startTrack = list.getOrNull(start)
         val idx = playable.indexOf(startTrack).coerceAtLeast(0)
@@ -465,7 +722,7 @@ object PlayerHub {
         if (vkSeeded) {
             val seeds = _queue.value.takeLast(3).reversed().filter { it.isVk || it.isSc }
             for (s in seeds) {
-                for (t in runCatching { if (s.isSc) Sc.related(s.id) else Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id }) out += t
+                for (t in runCatching { if (s.isSc) Sc.related(s.id) else Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id } && !Blocked.has(t)) out += t
                 if (out.size >= 6) break
             }
             // Волна от трека SoundCloud не должна уходить в рекомендации VK.
@@ -473,12 +730,14 @@ object PlayerHub {
         }
         repeat(3) {
             if (out.size >= 6) return@repeat
-            for (t in Vk.mix()) if (t.id !in recent && out.none { it.id == t.id }) out += t
+            for (t in Vk.mix()) if (t.id !in recent && out.none { it.id == t.id } && !Blocked.has(t)) out += t
         }
         return out
     }
 
     fun startVkWave() {
+        dropOffline()
+        if (!Net.online.value) return goOffline(Back.VkMix(false, VK_WAVE), fresh = true)
         scope.launch {
             try {
                 _error.value = null
@@ -524,6 +783,7 @@ object PlayerHub {
      */
     fun startTrackWave(t: Track) {
         if (t.id.startsWith("local:")) return
+        dropOffline()
         val title = "Моя волна · " + t.title
         scope.launch {
             try {
@@ -542,7 +802,7 @@ object PlayerHub {
                     vkWave = false
                     val station = "track:" + t.id
                     val r = Ym.stationTracks(station, t.id)
-                    list = r.sequence.map { it.track }.filter { it.playable && it.id != t.id }
+                    list = r.sequence.map { it.track }.filter { it.playable && it.id != t.id && !Blocked.has(it) }
                     if (list.isEmpty()) throw IllegalStateException("Яндекс не нашёл похожих треков")
                     _wave.value = WaveSource(station, r.batchId, title)
                     _own.value = null
@@ -597,6 +857,8 @@ object PlayerHub {
     }
 
     fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {
+        dropOffline()
+        if (!Net.online.value) return goOffline(Back.Station(station, title), fresh = true)
         vkWave = false
         vkSeeded = false
         scope.launch {
@@ -604,7 +866,7 @@ object PlayerHub {
                 _error.value = null
                 _buffering.value = true
                 val r = Ym.stationTracks(station, null)
-                val list = r.sequence.map { it.track }.filter { it.playable }
+                val list = r.sequence.map { it.track }.filter { it.playable && !Blocked.has(it) }
                 _wave.value = WaveSource(station, r.batchId, title)
                 _own.value = null
                 player.shuffleModeEnabled = false
@@ -630,7 +892,7 @@ object PlayerHub {
                 val r = Ym.stationTracks(w.station, last?.id)
                 if (_wave.value?.station != w.station) return@launch
                 val have = _queue.value.map { it.id }.toSet()
-                val fresh = r.sequence.map { it.track }.filter { it.playable && it.id !in have }
+                val fresh = r.sequence.map { it.track }.filter { it.playable && it.id !in have && !Blocked.has(it) }
                 player.addMediaItems(fresh.map(::mediaItem))
                 _wave.value = w.copy(batchId = r.batchId)
             }
@@ -650,14 +912,18 @@ object PlayerHub {
      */
     fun startOwnWave(title: String, list: List<Track>, novelty: Float = 0f) {
         vkWave = false
-        val playable = list.filter { it.playable }
-        if (playable.isEmpty()) return
+        dropOffline()
+        val playable = list.filter { it.playable && !Blocked.has(it) }
+        if (playable.isEmpty()) {
+            _error.value = "В этой волне не осталось треков — проверьте список «Не ставить»"
+            return
+        }
         ownNovelty = novelty.coerceIn(0f, 1f)
         ownTracks = playable.associateBy { it.id }
-        val liked = _liked.value
         userPick = null
         Sc.recheck()
-        ownPool = playable.map { Candidate(it.id, it.artists.firstOrNull()?.name.orEmpty(), it.id in liked) }
+        ownPool = playable.map(::candidate)
+        if (!Net.online.value) return goOffline(Back.Own(title, ownPool, ownTracks, ownNovelty), fresh = true)
         scope.launch {
             try {
                 _error.value = null
@@ -687,7 +953,7 @@ object PlayerHub {
         if (slots.none { it }) return batch
         val similar = runCatching { Ym.similarTracks(seed) }.getOrNull() ?: return batch
         val inQueue = _queue.value.map { it.id }.toSet()
-        val fresh = similar.filter { it.playable && it.id !in ownTracks && it.id !in inQueue }.toMutableList()
+        val fresh = similar.filter { it.playable && it.id !in ownTracks && it.id !in inQueue && !Blocked.has(it) }.toMutableList()
         return batch.mapIndexed { i, t -> if (slots[i] && fresh.isNotEmpty()) fresh.removeAt(0) else t }
     }
 
@@ -794,6 +1060,7 @@ object PlayerHub {
     }
 
     fun toggleLike(t: Track) {
+        if (t.id !in liked.value) PetLive.joy()
         if (t.isSc) {
             runCatching { Sc.toggleLike(t) }.onFailure { _error.value = it.text() }
             return
@@ -859,6 +1126,8 @@ object PlayerHub {
     }
 
     fun stop() {
+        dropOffline()
+        Loudness.start(null)
         vkWave = false
         finishListening(completed = false)
         player.stop()

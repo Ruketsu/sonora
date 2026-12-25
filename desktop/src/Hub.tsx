@@ -7,6 +7,8 @@ import { playTracks } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
 import { ScLinkDialog } from "./ScView";
+import { countText, Mosaic } from "./ListsView";
+import { useMyLists } from "./mylists";
 import { ChartPreview } from "./views";
 
 type Src = "all" | "yandex" | "vk" | "sc";
@@ -35,6 +37,7 @@ function Shelf({ title, more, onMore, children }: { title: string; more?: string
 export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
   const nav = useNav();
   const vk = useVk();
+  const my = useMyLists();
   const vkReady = !!vk.user;
   const [src, setSrc] = useState<Src>(() => (localStorage.getItem("coll_src") as Src) || "all");
   const pick = (s: Src) => {
@@ -101,8 +104,30 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
       {!yandexReady && !vkReady && !scOn && <div className="empty">Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.</div>}
       {loading && !yaLists.length && !(vkPl.data ?? []).length && <Loader />}
 
-      {((ya && yaLists.length > 0) || (vkOn && (vkPl.data ?? []).length > 0) || (scOn && (scPl.data ?? []).length > 0)) && (
-        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : src === "sc" ? nav.go({ name: "sc", tab: "playlists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
+      {(src === "all" || (ya && yaLists.length > 0) || (vkOn && (vkPl.data ?? []).length > 0) || (scOn && (scPl.data ?? []).length > 0)) && (
+        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : src === "sc" ? nav.go({ name: "sc", tab: "playlists" }) : src === "all" ? nav.go({ name: "lists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
+          {src === "all" && (
+            <>
+              {my.map((l) => (
+                <button key={l.id} className="card" onClick={() => nav.go({ name: "myList", id: l.id })} title={l.title}>
+                  <div className="card-img">
+                    <Mosaic list={l} />
+                  </div>
+                  <div className="card-title">{l.title}</div>
+                  <div className="card-sub">Sonora · {countText(l.tracks.length)}</div>
+                </button>
+              ))}
+              {!my.length && (
+                <button className="card" onClick={() => nav.go({ name: "lists" })}>
+                  <div className="card-img">
+                    <Icon name="plus" size={40} />
+                  </div>
+                  <div className="card-title">Новый плейлист</div>
+                  <div className="card-sub">из любых сервисов</div>
+                </button>
+              )}
+            </>
+          )}
           {ya &&
             yaLists.map((p) => (
               <Card
@@ -125,7 +150,7 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
             ))}
           {scOn &&
             (scPl.data ?? []).map((p) => (
-              <Card key={"s" + p.id} image={p.cover ?? undefined} title={p.title} subtitle={`SoundCloud · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
+              <Card key={"s" + p.id} image={cover(p.cover)} title={p.title} subtitle={`SoundCloud · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
             ))}
         </Shelf>
       )}
@@ -299,17 +324,28 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
   const vk = useVk();
   const mine = useAsync(() => (yandexReady ? api.myPlaylists() : Promise.resolve([] as Playlist[])), [yandexReady]);
   const vkPl = useAsync(() => (vk.user ? api.vkPlaylists().then((r) => r.items) : Promise.resolve([] as VkPlaylist[])), [!!vk.user]);
+  const my = useMyLists();
   if (mini) return null;
   const route = nav.route;
   return (
     <div className="side-pl">
-      <div className="side-lbl">Плейлисты</div>
+      <button className={"side-lbl link" + (route.name === "lists" ? " on" : "")} onClick={() => nav.go({ name: "lists" })} title="Все плейлисты">
+        Плейлисты ›
+      </button>
       <button className={"side-item" + (route.name === "likes" ? " on" : "")} onClick={() => nav.go({ name: "likes" })}>
         <span className="side-cov likes">
           <Icon name="heart" size={13} filled />
         </span>
         Мне нравится
       </button>
+      {my.map((l) => (
+        <button key={l.id} className={"side-item" + (route.name === "myList" && route.id === l.id ? " on" : "")} onClick={() => nav.go({ name: "myList", id: l.id })} title={l.title}>
+          <span className="side-cov">
+            <Mosaic list={l} size={50} />
+          </span>
+          <span className="side-txt">{l.title}</span>
+        </button>
+      ))}
       {(mine.data ?? []).map((p) => (
         <button
           key={p.uid + ":" + p.kind}

@@ -1,9 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { SC_DOWN, scBlocked, scRecheck, scUsable } from "./scNet";
-import { api, artistNames, Candidate, errText, isLocal, isSc, isVk, Track, trackKey, vkToTrack } from "./api";
+import { api, artistNames, Candidate, errText, isLocal, isSc, isVk, localToTrack, Track, trackKey, vkToTrack } from "./api";
 import { onLiked, syncAutoDownload } from "./autodl";
-import { coverOf, getDownloaded } from "./downloads";
+import { coverOf, getDownloaded, getDownloadedList } from "./downloads";
 import * as fx from "./audioFx";
+import { blockArtist, blockTrack, isBlocked } from "./blocked";
+import { checkHats } from "./catPrefs";
+import { petJoy } from "./petLive";
+import { checkNet, isOnline, onBackOnline } from "./net";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -37,6 +41,10 @@ export interface PlayerState {
   offline: boolean;
   /** Станции, прикреплённые к Моей волне как фильтры (как в Яндексе). */
   waveFilters: { id: string; name: string }[];
+  /** Трек недоступен и играет из другого сервиса: его название. */
+  sub: string | null;
+  /** Нет интернета — вместо волны играет скачанное. */
+  offlineWave: boolean;
 }
 
 function loadNum(key: string, def: number) {
@@ -79,6 +87,8 @@ let state: PlayerState = {
   sleep: null,
   offline: false,
   waveFilters: [],
+  sub: null,
+  offlineWave: false,
 };
 audio.volume = state.volume;
 
@@ -124,7 +134,7 @@ function finishPlay(completed = false) {
   if (!p) return;
   const played = completed ? p.durationMs : p.maxSec * 1000;
   if (played < 1000 && !completed) return; // случайный клик — не считаем
-  api.recordPlay(p.key, played, p.durationMs).catch(() => {});
+  api.recordPlay(p.key, played, p.durationMs).then(checkHats).catch(() => {});
 }
 audio.addEventListener("durationchange", () => {
   if (isFinite(audio.duration)) set({ duration: audio.duration });
@@ -144,6 +154,8 @@ audio.addEventListener("ended", () => void onEnded());
 audio.addEventListener("error", () => {
   if (!audio.src) return;
   set({ error: "не удалось воспроизвести трек", playing: false });
+  // Сеть пропала посреди трека: волна продолжается скачанным.
+  if (waving() && !state.offline) void checkNet().then((ok) => !ok && goOffline());
 });
 
 // ---------- загрузка трека ----------
@@ -170,10 +182,181 @@ async function afterSc(i: number) {
 
 /** Набор волны без SoundCloud, пока он закрыт. Если кроме него ничего нет — как есть. */
 function livePool() {
-  if (scUsable()) return ownPool;
-  const rest = ownPool.filter((c) => !c.key.startsWith("sc:"));
-  return rest.length ? rest : ownPool;
+  const pool = ownPool.filter((c) => {
+    const t = ownTracks.get(c.key);
+    return !t || !isBlocked(t);
+  });
+  if (scUsable()) return pool;
+  const rest = pool.filter((c) => !c.key.startsWith("sc:"));
+  return rest.length ? rest : pool;
 }
+
+// ---------- замена недоступного трека ----------
+
+/** Найденные замены (null — не нашлось), до перезапуска приложения. */
+const subs = new Map<string, Track | null>();
+/** Куда можно пойти за заменой. Яндекс без Плюса отдаёт отрывки — не подходит. */
+const subSources = { yandex: false, vk: false };
+export function setSubSource(k: "yandex" | "vk", on: boolean) {
+  if (on && !subSources[k]) subs.forEach((v, id) => v === null && subs.delete(id));
+  subSources[k] = on;
+}
+const serviceOf = (t: Track) => (isVk(t) ? "VK" : isSc(t) ? "SoundCloud" : "Яндекса");
+
+async function findSub(t: Track): Promise<Track | null> {
+  if (isLocal(t) || !t.title || !t.artists[0]?.name) return null;
+  const hit = subs.get(t.id);
+  if (hit !== undefined) return hit;
+  const artist = t.artists[0].name;
+  // У отрывка длина не настоящая — сравнивать по ней нельзя.
+  const ms = t.preview && (t.durationMs ?? 0) <= 31_000 ? 0 : (t.durationMs ?? 0);
+  let failed = false;
+  const ask = <T,>(p: Promise<T | null>) => p.catch(() => ((failed = true), null));
+  let r: Track | null = null;
+  if (!r && subSources.yandex && (isVk(t) || isSc(t))) r = await ask(api.ymFind(artist, t.title, ms));
+  if (!r && subSources.vk && !isVk(t)) {
+    const a = await ask(api.vkFind(artist, t.title, ms));
+    r = a && vkToTrack(a);
+  }
+  if (!r && !isSc(t) && !scBlocked()) r = await ask(api.scFind(artist, t.title, ms));
+  if (r || !failed) subs.set(t.id, r);
+  return r;
+}
+
+/** Адрес звука самого трека или его замены. */
+async function source(t: Track, picked: boolean): Promise<{ raw: string; local: boolean; sub: string | null }> {
+  // Свои файлы и скачанные треки играем с диска — без сети и без трафика.
+  const file = t.file ?? getDownloaded(t.id)?.file;
+  if (file) return { raw: file, local: true, sub: null };
+  const url = (x: Track) =>
+    isVk(x) ? api.vkFile(x.vkId ?? x.id.slice(3)) : isSc(x) ? scFile(x, picked) : api.trackUrl(x.id, fx.getAudioPrefs().quality ?? 0);
+  const viaSub = async () => {
+    const s = await findSub(t);
+    return s && { raw: await url(s), local: false, sub: serviceOf(s) };
+  };
+  if (t.preview) {
+    const r = await viaSub().catch(() => null);
+    if (r) return r; // целый трек лучше отрывка
+  }
+  try {
+    if (t.available === false || subs.get(t.id)) throw new Error("Трек недоступен, в других сервисах он не нашёлся");
+    return { raw: await url(t), local: false, sub: null };
+  } catch (e) {
+    // В волне закрытый SoundCloud просто обходим — так быстрее, чем искать каждый трек.
+    if (!picked && state.own && isSc(t) && errText(e).includes(SC_DOWN)) throw e;
+    if (!isOnline() || !(await checkNet())) throw e;
+    const r = await viaSub().catch(() => null);
+    if (r) return r;
+    throw e;
+  }
+}
+
+// ---------- без интернета ----------
+
+type Back =
+  | { kind: "wave"; station: string; title: string }
+  | { kind: "vk"; seeded: boolean; title: string }
+  | { kind: "own"; title: string; pool: Candidate[]; tracks: Map<string, Track>; novelty: number };
+/** Волна, к которой вернёмся, когда появится сеть. */
+let back: Back | null = null;
+
+const waving = () => !!state.wave || !!state.own;
+
+function currentWave(): Back | null {
+  if (state.wave) return { kind: "wave", station: state.wave.station, title: state.wave.title };
+  if (vkWave && state.own) return { kind: "vk", seeded: vkSeeded, title: state.own.title };
+  if (state.own) return { kind: "own", title: state.own.title, pool: ownPool, tracks: ownTracks, novelty: ownNovelty };
+  return null;
+}
+
+/** Пользователь включил что-то другое — возвращать нечего. */
+function dropOffline() {
+  back = null;
+  if (state.offlineWave) set({ offlineWave: false });
+}
+
+/** Сети нет: волна идёт дальше по скачанному и своим файлам. false — играть нечего. */
+async function goOffline(from: Back | null = currentWave(), keepQueue = true): Promise<boolean> {
+  if (back || !from) return false;
+  const my = loadToken;
+  const files = (await api.localScan().catch(() => [])).map(localToTrack);
+  const all = [...getDownloadedList(), ...files].filter((t) => !isBlocked(t));
+  // Если в самой волне хватает скачанного — остаёмся в ней.
+  const same = from.kind === "own" ? all.filter((t) => from.tracks.has(t.id)) : [];
+  const list = same.length >= 10 ? same : all;
+  if (my !== loadToken || back) return false;
+  if (!list.length) {
+    set({ error: "Нет интернета, а скачанных треков пока нет", loading: false });
+    return false;
+  }
+  back = from;
+  vkWave = false;
+  ownNovelty = 0;
+  ownTracks = new Map(list.map((t) => [t.id, t]));
+  ownPool = list.map(candidate);
+  const keep = keepQueue ? state.queue.slice(0, state.index + 1) : [];
+  const keys = await api.waveNext(ownPool, null, keep.slice(-60).map((t) => t.id), 6);
+  if (my !== loadToken) return false;
+  const more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
+  set({ queue: [...keep, ...more], wave: null, own: { title: from.title }, offlineWave: true, shuffle: false, error: null });
+  await loadIndex(keep.length);
+  return true;
+}
+
+/** Сеть вернулась: текущий трек доигрывает, дальше — прежняя волна. */
+async function goBack() {
+  const b = back;
+  if (!b) return;
+  const keep = () => state.queue.slice(0, state.index + 1);
+  try {
+    if (b.kind === "wave") {
+      const r = await api.stationTracks(b.station, null);
+      const tracks = r.sequence.map((s) => s.track).filter((t) => !isBlocked(t));
+      if (back !== b || !tracks.length) return;
+      set({ queue: [...keep(), ...tracks], wave: { station: b.station, batchId: r.batchId, title: b.title }, own: null });
+      api.stationFeedback(b.station, r.batchId, "radioStarted", null, null).catch(() => {});
+    } else if (b.kind === "vk") {
+      vkSeeded = b.seeded;
+      const tracks = await mixBatch();
+      if (back !== b || !tracks.length) return;
+      set({ queue: [...keep(), ...tracks], own: { title: b.title } });
+      vkWave = true;
+    } else {
+      ownPool = b.pool;
+      ownTracks = b.tracks;
+      ownNovelty = b.novelty;
+      set({ queue: keep() });
+      await extendOwn();
+      if (back !== b) return;
+    }
+    back = null;
+    set({ offlineWave: false });
+  } catch {
+    window.setTimeout(() => isOnline() && void goBack(), 15_000);
+  }
+}
+onBackOnline(() => void goBack());
+
+// ---------- «не ставить такое» ----------
+
+/** Убирает лишнее из идущей волны; если такое играет сейчас — идёт дальше. */
+function applyBlocked() {
+  if (!waving()) return;
+  const cur = currentTrack();
+  set({ queue: state.queue.filter((t, i) => i <= state.index || !isBlocked(t)) });
+  if (cur && isBlocked(cur)) next(true);
+  else if (state.own && !vkWave) void extendOwn();
+}
+export function neverPlay(t: Track) {
+  blockTrack(t);
+  applyBlocked();
+}
+export function neverPlayArtist(name: string) {
+  blockArtist(name);
+  applyBlocked();
+}
+
+const candidate = (t: Track): Candidate => ({ key: t.id, artist: t.artists[0]?.name ?? "", liked: state.liked.has(t.id) });
 
 /** Заранее кладёт следующий трек VK или SoundCloud в кэш — «Дальше» срабатывает сразу. */
 function prefetch(t: Track | undefined) {
@@ -192,24 +375,16 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
   // Убираем старый файл: иначе, если новый не загрузится, «Играть» продолжит предыдущий трек.
   audio.removeAttribute("src");
   audio.load();
-  set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null });
+  set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null, sub: null });
   updateMediaSession(t);
   try {
-    // Свои файлы и скачанные треки играем с диска — без сети и без трафика.
-    const local = t.file ?? getDownloaded(t.id)?.file;
-    const raw = local
-      ? local
-      : isVk(t)
-        ? await api.vkFile(t.vkId ?? t.id.slice(3))
-        : isSc(t)
-          ? await scFile(t, picked)
-          : await api.trackUrl(t.id, fx.getAudioPrefs().quality ?? 0);
+    const { raw, local, sub } = await source(t, picked);
     if (my !== loadToken) return;
-    set({ offline: !!local, position: 0 });
+    set({ offline: local, sub, position: 0 });
     audio.src = fx.streamSrc(raw);
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
     historyFor = null;
-    fx.trackStarted();
+    fx.trackStarted(t.id);
     if (autoplay) {
       await fx.beforePlay();
       await audio.play();
@@ -220,12 +395,22 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
   } catch (e) {
     if (my === loadToken) {
       set({ error: errText(e), playing: false });
+      // Нет интернета: волна переходит на скачанное, очередь честно останавливается.
+      if (autoplay && !(await checkNet())) {
+        if (my !== loadToken) return;
+        failsInRow = 0;
+        if (back) return void loadIndex(i + 1);
+        if (await goOffline()) return;
+        if (my === loadToken && !waving()) set({ error: "Нет интернета" });
+        return;
+      }
+      if (my !== loadToken) return;
       if (isSc(t) && errText(e).includes(SC_DOWN)) {
         failsInRow = 0;
         // SoundCloud закрыт: в волне и очереди сразу идём к треку из другого места.
         const j = picked || !autoplay ? -1 : await afterSc(i);
         if (my === loadToken && j >= 0) return void loadIndex(j);
-        if (my === loadToken) set({ error: "SoundCloud недоступен — в этой сети он открывается только через VPN" });
+        if (my === loadToken) set({ error: "SoundCloud недоступен — в этой сети он открывается только через VPN или прокси" });
         return;
       }
       // Удалённый или недоступный трек пропускаем, но не бесконечно.
@@ -245,8 +430,10 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
 
 /** Играть список с позиции `start` (обычный режим, не волна). */
 export function playTracks(tracks: Track[], start = 0) {
+  dropOffline();
   vkWave = false;
-  const playable = tracks.filter((t) => t.available !== false);
+  // Недоступный трек попробуем найти в другом сервисе; совсем пустые записи пропускаем.
+  const playable = tracks.filter((t) => t.available !== false || (!!t.title && !!t.artists[0]?.name));
   const startTrack = tracks[start];
   const idx = Math.max(0, startTrack ? playable.indexOf(startTrack) : 0);
   set({ queue: playable, wave: null, own: null });
@@ -266,17 +453,14 @@ let ownNovelty = 0;
  * подбирает следующие треки по истории, лайкам и графу похожести.
  */
 export async function startOwnWave(title: string, tracks: Track[], novelty = 0) {
+  dropOffline();
   vkWave = false;
-  const playable = tracks.filter((t) => t.available !== false);
-  if (!playable.length) return;
+  const playable = tracks.filter((t) => t.available !== false && !isBlocked(t));
+  if (!playable.length) return set({ error: "В этой волне не осталось треков — проверьте список «Не ставить»" });
   scRecheck();
   ownNovelty = Math.min(1, Math.max(0, novelty));
   ownTracks = new Map(playable.map((t) => [t.id, t]));
-  ownPool = playable.map((t) => ({
-    key: t.id,
-    artist: t.artists[0]?.name ?? "",
-    liked: state.liked.has(t.id),
-  }));
+  ownPool = playable.map(candidate);
   try {
     set({ loading: true, error: null });
     const keys = await api.waveNext(livePool(), null, [], 6);
@@ -305,7 +489,7 @@ async function mixNew(batch: Track[], seed: string): Promise<Track[]> {
     return batch; // нет сети — только знакомое
   }
   const inQueue = new Set(state.queue.map((t) => t.id));
-  const fresh = similar.filter((t) => t.available !== false && !ownTracks.has(t.id) && !inQueue.has(t.id));
+  const fresh = similar.filter((t) => t.available !== false && !ownTracks.has(t.id) && !inQueue.has(t.id) && !isBlocked(t));
   return batch.map((t, i) => (slots[i] && fresh.length ? fresh.shift()! : t));
 }
 
@@ -407,7 +591,7 @@ async function mixBatch(): Promise<Track[]> {
       const batch = isSc(s)
         ? (await api.scRelated(s.id).catch(() => [])).filter((t) => t.available !== false)
         : (await api.vkSimilar(s.vkId ?? s.id.slice(3)).catch(() => [])).map(vkToTrack);
-      for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id)) out.push(t);
+      for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id) && !isBlocked(t)) out.push(t);
       if (out.length >= 6) break;
     }
     // Волна от трека SoundCloud не должна уходить в рекомендации VK.
@@ -416,12 +600,13 @@ async function mixBatch(): Promise<Track[]> {
   // VK отдаёт по 3–10 треков; берём пару порций, отбрасывая повторы.
   for (let i = 0; i < 3 && out.length < 6; i++) {
     const batch = (await api.vkMix()).map(vkToTrack);
-    for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id)) out.push(t);
+    for (const t of batch) if (!recent.has(t.id) && !out.some((x) => x.id === t.id) && !isBlocked(t)) out.push(t);
   }
   return out;
 }
 
 export async function startVkWave() {
+  dropOffline();
   try {
     set({ loading: true, error: null });
     vkWave = false;
@@ -432,6 +617,7 @@ export async function startVkWave() {
     vkWave = true;
     await loadIndex(0);
   } catch (e) {
+    if (!(await checkNet()) && (await goOffline({ kind: "vk", seeded: false, title: "Волна VK" }, false))) return;
     set({ error: errText(e), loading: false });
   }
 }
@@ -454,6 +640,7 @@ async function extendVkWave() {
  * Прежняя очередь остаётся — «Назад» вернёт к ней. Яндекс — станция track:<id>, VK — похожие из VK.
  */
 export async function startTrackWave(t: Track) {
+  dropOffline();
   const title = "Моя волна · " + t.title;
   const keep = state.queue.slice(0, state.index + 1);
   try {
@@ -476,7 +663,7 @@ export async function startTrackWave(t: Track) {
       vkWave = false;
       const station = "track:" + t.id;
       const r = await api.stationTracks(station, t.id);
-      tracks = r.sequence.map((s) => s.track).filter((x) => x.id !== t.id);
+      tracks = r.sequence.map((s) => s.track).filter((x) => x.id !== t.id && !isBlocked(x));
       if (!tracks.length) throw new Error("Яндекс не нашёл похожих треков");
       set({ queue: [...keep, ...tracks], wave: { station, batchId: r.batchId, title }, own: null });
       api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
@@ -493,6 +680,7 @@ export function isVkWave() {
 }
 
 export async function startWave(station?: string, title?: string) {
+  dropOffline();
   if (!station) {
     station = myWaveId();
     title = state.waveFilters.length ? "Моя волна · " + state.waveFilters.map((f) => f.name).join(", ") : "Моя волна";
@@ -503,11 +691,12 @@ export async function startWave(station?: string, title?: string) {
   try {
     set({ loading: true, error: null });
     const r = await api.stationTracks(station, null);
-    const tracks = r.sequence.map((s) => s.track);
+    const tracks = r.sequence.map((s) => s.track).filter((t) => !isBlocked(t));
     set({ queue: tracks, wave: { station, batchId: r.batchId, title }, own: null });
     api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
     await loadIndex(0);
   } catch (e) {
+    if (!(await checkNet()) && (await goOffline({ kind: "wave", station, title }, false))) return;
     set({ error: errText(e), loading: false });
   }
 }
@@ -522,7 +711,7 @@ async function extendWave() {
     const r = await api.stationTracks(w.station, last ? last.id : null);
     if (state.wave?.station !== w.station) return;
     const have = new Set(state.queue.map((t) => t.id));
-    const fresh = r.sequence.map((s) => s.track).filter((t) => !have.has(t.id));
+    const fresh = r.sequence.map((s) => s.track).filter((t) => !have.has(t.id) && !isBlocked(t));
     set({ queue: [...state.queue, ...fresh], wave: { ...w, batchId: r.batchId } });
   } catch {
     /* повторим при следующем треке */
@@ -661,6 +850,7 @@ function sleepTick() {
 }
 
 export function stop() {
+  dropOffline();
   vkWave = false;
   audio.pause();
   finishPlay();
@@ -712,6 +902,7 @@ export function vkLikedByName(t: Track) {
 }
 
 export async function toggleLike(t: Track) {
+  if (!isLiked(t)) petJoy();
   if (isSc(t)) {
     try {
       const { scToggleLike } = await import("./sc");

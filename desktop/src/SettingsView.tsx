@@ -1,7 +1,9 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { useScDown, useScProxy } from "./scNet";
+import { unblockArtist, unblockTrack, useBlocked } from "./blocked";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { loadDownloads, useDownloads } from "./downloads";
-import { ScLinkDialog } from "./ScView";
+import { ScLinkDialog, ScProxyDialog } from "./ScView";
 import { scDisconnect, useSc } from "./sc";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -33,7 +35,8 @@ const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка" },
   { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер волна по треку" },
-  { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс" },
+  { id: "never", title: "Не ставить в волне", words: "не ставить волна исполнитель трек скрыть" },
+  { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс soundcloud саундклауд прокси proxy socks" },
   { id: "downloads", title: "Загрузки", words: "папка имя файла теги обложка загрузки скачивание автоскачивание лайки" },
   { id: "about", title: "О приложении", words: "версия обновление о приложении" },
 ];
@@ -240,7 +243,15 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
         <div className="cat-preview">
           <Cat size={140} pick />
         </div>
-        <h3>Стиль</h3>
+        <label className={"switch" + (cat.live !== false ? " on" : "")}>
+          <input type="checkbox" checked={cat.live !== false} onChange={() => setCatPrefs({ live: cat.live === false })} /> Реагирует на музыку
+        </label>
+        <p className="muted small">Прыгает в такт, качается под спокойное, дремлет на паузе и радуется лайкам.</p>
+        <label className={"switch" + (cat.wave !== false ? " on" : "")}>
+          <input type="checkbox" checked={cat.wave !== false} onChange={() => setCatPrefs({ wave: cat.wave === false })} /> Питомец на волне
+        </label>
+        <p className="muted small">Большой питомец на главной. Если выключить, останется только маленький в шапке.</p>
+        <h3>Кто это</h3>
         {[...new Set(CATS.styles.filter((s) => styleAvailable(s.id, cat)).map((s) => s.group ?? ""))].map((g) => (
           <div key={g} className="swatch-group">
             {g && <span className="swatch-title">{g}</span>}
@@ -279,11 +290,13 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
             </div>
           </div>
         ))}
-        <p className="muted small">Питомец живёт в шапке и встречает там, где сервис ещё не подключён.</p>
+        <p className="muted small">Питомец живёт в шапке и на волне главной. Нажмите на него, чтобы выбрать эмоцию и шапку: набор один для всех.</p>
       </section>
       )}
 
       {visible("sound") && <SoundCard sec={sec("sound")} />}
+
+      {visible("never") && <NeverCard sec={sec("never")} />}
 
       {visible("accounts") && <AccountsCard sec={sec("accounts")} yandex={yandex} />}
 
@@ -461,6 +474,9 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
   const vk = useVk();
   const sc = useSc();
   const [scLink, setScLink] = useState(false);
+  const [proxyOpen, setProxyOpen] = useState(false);
+  const scProxy = useScProxy();
+  const scDown = useScDown();
   const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
   const discord = useDiscordOn();
   const row = (badge: ReactNode, title: ReactNode, sub: ReactNode, action: ReactNode) => (
@@ -520,6 +536,15 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
       )}
       {scLink && <ScLinkDialog onClose={() => setScLink(false)} />}
       {row(
+        <span className="acc-badge sc">⇄</span>,
+        "Прокси для SoundCloud",
+        scProxy ? (scDown ? `${scProxy} · не отвечает` : `${scProxy} · включён`) : "Если SoundCloud закрыт в вашей сети. Яндекс и VK идут напрямую",
+        <button className="btn" onClick={() => setProxyOpen(true)}>
+          {scProxy ? "Изменить" : "Добавить"}
+        </button>,
+      )}
+      {proxyOpen && <ScProxyDialog onClose={() => setProxyOpen(false)} />}
+      {row(
         <span className="acc-badge ds">D</span>,
         "Статус в Discord",
         "«Слушает: трек — исполнитель» в профиле, пока на компьютере открыт Discord",
@@ -535,6 +560,31 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
 }
 
 /** Плавный переход, качество, эквалайзер, горячие клавиши и мини-плеер. */
+/** Треки и исполнители, которых волна обходит: посмотреть и вернуть. */
+function NeverCard({ sec }: { sec: SecProps }) {
+  const b = useBlocked();
+  const line = (key: string, title: string, sub: string, back: () => void) => (
+    <div key={key} className="acc-line">
+      <div className="grow">
+        <b>{title}</b>
+        <small className="muted">{sub}</small>
+      </div>
+      <button className="btn" onClick={back}>
+        Вернуть
+      </button>
+    </div>
+  );
+  return (
+    <section className="set-card" {...sec}>
+      <h2>Не ставить в волне</h2>
+      <p className="muted small">Волна обходит эти треки и исполнителей. В альбомах, плейлистах и поиске они остаются. Добавить — через меню «⋮» у трека.</p>
+      {b.artists.map((a) => line("a" + a, a, "Исполнитель", () => unblockArtist(a)))}
+      {b.tracks.map((t) => line(t.id, t.title, t.artist, () => unblockTrack(t.id)))}
+      {!b.artists.length && !b.tracks.length && <div className="empty">Здесь пока пусто</div>}
+    </section>
+  );
+}
+
 function SoundCard({ sec }: { sec: SecProps }) {
   const a = useAudioPrefs();
   const hk = useHotkeys();
@@ -557,6 +607,12 @@ function SoundCard({ sec }: { sec: SecProps }) {
         <span>{a.crossfade ? `${a.crossfade} с` : "выключен"}</span>
       </div>
       <p className="muted small">Конец трека плавно затихает, следующий плавно нарастает.</p>
+
+      <h3>Одинаковая громкость</h3>
+      <label className={"switch" + (a.norm ? " on" : "")}>
+        <input type="checkbox" checked={!!a.norm} onChange={() => setAudioPrefs({ norm: !a.norm })} /> Выравнивать громкость треков
+      </label>
+      <p className="muted small">Незнакомый трек Sonora выравнивает за первые секунды, а потом помнит его громкость.</p>
 
       <h3>Моя волна по треку</h3>
       <label className={"switch" + (a.autoWave !== false ? " on" : "")}>

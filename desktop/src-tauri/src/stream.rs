@@ -12,7 +12,7 @@ use tauri::http::{header, Request, Response, StatusCode};
 
 const CHUNK: u64 = 1 << 20; // 1 МБ за запрос: плеер сам дозапрашивает дальше
 
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

@@ -8,6 +8,7 @@
 use reqwest::Url;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
+use std::sync::RwLock;
 use tokio::sync::Mutex;
 
 const API: &str = "https://api-v2.soundcloud.com";
@@ -20,8 +21,10 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("SoundCloud недоступен — в некоторых сетях он открывается только через VPN")]
+    #[error("SoundCloud недоступен — в некоторых сетях он открывается только через VPN или прокси")]
     Unreachable,
+    #[error("{0}")]
+    Proxy(String),
     #[error("SoundCloud: {0}")]
     Api(String),
     #[error("{0}")]
@@ -150,7 +153,7 @@ fn track(t: &Value) -> Option<Track> {
     Some(Track {
         id: format!("sc:{id}"),
         title,
-        duration_ms: t.get("duration").and_then(Value::as_u64).unwrap_or(0),
+        duration_ms: t.get("full_duration").and_then(Value::as_u64).filter(|d| *d > 0).or_else(|| t.get("duration").and_then(Value::as_u64)).unwrap_or(0),
         artists: vec![Named { id: String::new(), name: artist.to_owned() }],
         cover_uri: cover(t),
         available: !s.is_empty() && t.get("policy").and_then(Value::as_str) != Some("BLOCK"),
@@ -223,8 +226,27 @@ fn digits(id: &str) -> Result<&str> {
     Ok(n)
 }
 
+/// На SoundCloud исполнитель часто записан в названии («Артист - Трек»), а автор — канал.
+fn best_match(found: Vec<Track>, artist: &str, title: &str, duration_ms: u64) -> Option<Track> {
+    let score = |t: &Track| {
+        let uploader = t.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+        let mut forms = vec![(uploader, t.title.clone())];
+        if let Some((a, n)) = t.title.split_once(" - ") {
+            forms.push((a.to_owned(), n.to_owned()));
+        }
+        forms
+            .into_iter()
+            .filter_map(|(artist_, title_)| {
+                let a = vk_core::Audio { artist: artist_, title: title_, duration: (t.duration_ms / 1000) as u32, ..Default::default() };
+                vk_core::transfer::score(&a, artist, title, (duration_ms / 1000) as u32)
+            })
+            .max()
+    };
+    found.into_iter().filter(|t| t.available && !t.preview && !vk_core::transfer::other_version(&t.title, title)).filter_map(|t| score(&t).map(|s| (s, t))).max_by_key(|(s, _)| *s).map(|(_, t)| t)
+}
+
 pub struct ScClient {
-    http: reqwest::Client,
+    http: RwLock<reqwest::Client>,
     key: Mutex<Option<String>>,
 }
 
@@ -234,23 +256,124 @@ impl Default for ScClient {
     }
 }
 
+fn client(proxy: Option<&str>) -> Result<reqwest::Client> {
+    let mut b = reqwest::Client::builder()
+        .user_agent(UA)
+        .gzip(true)
+        .connect_timeout(CONNECT)
+        .read_timeout(std::time::Duration::from_secs(12));
+    if let Some(p) = proxy {
+        // socks5h: имена сайтов узнаёт сам прокси — у провайдера они могут быть подменены.
+        let p = p.replacen("socks5://", "socks5h://", 1);
+        b = b.proxy(reqwest::Proxy::all(p).map_err(|_| Error::Proxy(BAD_PROXY.into()))?);
+    }
+    b.build().map_err(|_| Error::Proxy(BAD_PROXY.into()))
+}
+
+const BAD_PROXY: &str = "Не похоже на адрес прокси. Нужен вид «адрес:порт» или «socks5://логин:пароль@адрес:порт»";
+
+/// Разбирает прокси в любом ходовом виде: «хост:порт», «хост:порт:логин:пароль», «логин:пароль@хост:порт»,
+/// с http:// или socks5:// впереди. Возвращает полные адреса; если вид не указан — оба варианта.
+pub fn parse_proxy(text: &str) -> Result<Vec<String>> {
+    let t = text.trim();
+    let bad = || Error::Proxy(BAD_PROXY.into());
+    let low = t.to_lowercase();
+    if low.starts_with("tg://") || low.contains("t.me/") {
+        return Err(Error::Proxy("Это прокси для Telegram — для SoundCloud он не подходит. Нужен HTTP или SOCKS5".into()));
+    }
+    let (kinds, rest): (&[&str], &str) = match low.split_once("://") {
+        None => (&["http", "socks5"], t),
+        Some(("http", r)) => (&["http"], &t[t.len() - r.len()..]),
+        Some(("socks5" | "socks5h" | "socks", r)) => (&["socks5"], &t[t.len() - r.len()..]),
+        Some(_) => return Err(Error::Proxy("Подходят только HTTP и SOCKS5".into())),
+    };
+    let rest = rest.trim_end_matches('/');
+    // «@» может быть и в пароле, поэтому после него должен идти адрес с портом.
+    let is_addr = |h: &str| h.rsplit_once(':').is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok());
+    let (auth, addr) = match rest.rsplit_once('@').filter(|(_, h)| is_addr(h)) {
+        Some((a, h)) => (Some(a.split_once(':').unwrap_or((a, ""))), h.to_owned()),
+        None => {
+            let p: Vec<&str> = rest.splitn(4, ':').collect();
+            match p[..] {
+                [h, port, user, pass] if !h.starts_with('[') => (Some((user, pass)), format!("{h}:{port}")),
+                _ => (None, rest.to_owned()),
+            }
+        }
+    };
+    let (host, port) = addr.rsplit_once(':').ok_or_else(bad)?;
+    let port: u16 = port.parse().map_err(|_| bad())?;
+    let host_ok = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-_[]:".contains(c));
+    if port == 0 || !host_ok {
+        return Err(bad());
+    }
+    let auth = auth.map(|(u, p)| format!("{}:{}@", encode(u), encode(p))).unwrap_or_default();
+    Ok(kinds.iter().map(|k| format!("{k}://{auth}{host}:{port}")).collect())
+}
+
+/// Процентное кодирование; уже закодированное («%40») не трогает.
+fn encode(s: &str) -> String {
+    let b = s.as_bytes();
+    let hex = |i: usize| b.get(i).is_some_and(u8::is_ascii_hexdigit);
+    b.iter()
+        .enumerate()
+        .map(|(i, &c)| match c {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (c as char).to_string(),
+            b'%' if hex(i + 1) && hex(i + 2) => "%".into(),
+            _ => format!("%{c:02X}"),
+        })
+        .collect()
+}
+
+async fn reachable(http: &reqwest::Client, wait: std::time::Duration) -> bool {
+    let ok = |url: &'static str| async move {
+        // 407 — это ответ самого прокси, а не SoundCloud.
+        http.head(url).timeout(wait).send().await.is_ok_and(|r| r.status().as_u16() != 407)
+    };
+    let (api, media) = tokio::join!(ok(API), ok(MEDIA));
+    api && media
+}
+
 impl ScClient {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder()
-            .user_agent(UA)
-            .gzip(true)
-            .connect_timeout(CONNECT)
-            .read_timeout(std::time::Duration::from_secs(12))
-            .build()
-            .expect("http client");
-        Self { http, key: Mutex::new(None) }
+        Self { http: RwLock::new(client(None).expect("http client")), key: Mutex::new(None) }
+    }
+
+    fn http(&self) -> reqwest::Client {
+        self.http.read().unwrap().clone()
+    }
+
+    /// Прокси, сохранённый раньше (вид — как вернул `connect_proxy`); None — напрямую.
+    pub fn use_proxy(&self, proxy: Option<&str>) -> Result<()> {
+        *self.http.write().unwrap() = client(proxy)?;
+        Ok(())
+    }
+
+    /// Проверяет прокси и, если через него открывается SoundCloud, включает. Возвращает полный адрес.
+    pub async fn connect_proxy(&self, text: &str) -> Result<String> {
+        for p in parse_proxy(text)? {
+            let http = client(Some(&p))?;
+            if reachable(&http, std::time::Duration::from_secs(10)).await {
+                *self.http.write().unwrap() = http;
+                return Ok(p);
+            }
+        }
+        Err(Error::Proxy("Через этот прокси SoundCloud не открывается. Проверьте адрес, порт, логин и пароль".into()))
+    }
+
+    /// Обложка с серверов SoundCloud — для ПК, когда они доступны только через прокси.
+    pub async fn image(&self, url: &str) -> Result<(Vec<u8>, String)> {
+        let u = reqwest::Url::parse(url).map_err(|_| Error::Api("плохой адрес обложки".into()))?;
+        if u.scheme() != "https" || !u.host_str().is_some_and(|h| h.ends_with(".sndcdn.com")) {
+            return Err(Error::Api("чужой адрес обложки".into()));
+        }
+        let r = self.http().get(u).send().await?.error_for_status()?;
+        let kind = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_owned();
+        Ok((r.bytes().await?.to_vec(), kind))
     }
 
     /// Доступен ли SoundCloud из этой сети. Любой ответ сервера — «да», важна только связь.
     pub async fn ping(&self) -> bool {
-        let ok = |url: &'static str| async move { self.http.head(url).timeout(CONNECT).send().await.is_ok() };
-        let (api, media) = tokio::join!(ok(API), ok(MEDIA));
-        api && media
+        reachable(&self.http(), CONNECT).await
     }
 
     /// Ключ из памяти или со страницы; `stale` — ключ, который только что не подошёл.
@@ -259,7 +382,7 @@ impl ScClient {
         if let Some(v) = k.as_ref().filter(|v| Some(v.as_str()) != stale) {
             return Ok(v.clone());
         }
-        let html = self.http.get(SITE).send().await?.error_for_status()?.text().await?;
+        let html = self.http().get(SITE).send().await?.error_for_status()?.text().await?;
         let v = parse_key(&html).ok_or_else(|| Error::Api("не удалось получить ключ — сайт изменился, нужно обновление Sonora".into()))?;
         *k = Some(v.clone());
         Ok(v)
@@ -269,7 +392,7 @@ impl ScClient {
     async fn get<T: DeserializeOwned>(&self, url: &str, q: &[(&str, String)]) -> Result<T> {
         let mut key = self.key(None).await?;
         for fresh in [false, true] {
-            let r = self.http.get(url).query(q).query(&[("client_id", key.as_str())]).send().await?;
+            let r = self.http().get(url).query(q).query(&[("client_id", key.as_str())]).send().await?;
             if !fresh && matches!(r.status().as_u16(), 401 | 403) {
                 key = self.key(Some(&key)).await?;
                 continue;
@@ -292,6 +415,13 @@ impl ScClient {
         Ok(Self::items(&v).filter_map(track).collect())
     }
 
+    /// Тот же трек на SoundCloud — для замены недоступного. Отрывки не подходят.
+    pub async fn find_match(&self, artist: &str, title: &str, duration_ms: u64) -> Result<Option<Track>> {
+        let clean = vk_core::transfer::normalize(title);
+        let found = self.search(&format!("{artist} {}", if clean.is_empty() { title } else { &clean })).await?;
+        Ok(best_match(found, artist, title, duration_ms))
+    }
+
     pub async fn search_playlists(&self, q: &str) -> Result<Vec<Playlist>> {
         let v = self.api("/search/playlists", &[("q", q.into()), ("limit", "20".into())]).await?;
         Ok(Self::items(&v).map(playlist).collect())
@@ -307,7 +437,7 @@ impl ScClient {
     pub async fn resolve(&self, link: &str) -> Result<Resolved> {
         let mut u = clean_link(link)?;
         if u.host_str() == Some("on.soundcloud.com") {
-            u = clean_link(self.http.get(u).send().await?.url().as_str())?;
+            u = clean_link(self.http().get(u).send().await?.url().as_str())?;
         }
         let v = self.api("/resolve", &[("url", u.to_string())]).await?;
         match v.get("kind").and_then(Value::as_str) {
@@ -394,7 +524,7 @@ impl ScClient {
     /// Весь трек в память: для кэша плеера на ПК.
     pub async fn fetch(&self, id: &str) -> Result<(Vec<u8>, &'static str)> {
         let url = self.stream_url(id).await?;
-        Ok(vk_core::hls::download(&self.http, &url).await?)
+        Ok(vk_core::hls::download(&self.http(), &url).await?)
     }
 }
 
@@ -437,11 +567,51 @@ mod tests {
         assert!(digits("sc:12a").is_err());
     }
 
+    #[test]
+    fn match_rejects_other_tracks() {
+        let t = |a: &str, n: &str, s: u64, preview| Track { title: n.into(), duration_ms: s * 1000, artists: vec![Named { id: String::new(), name: a.into() }], available: true, preview, ..Default::default() };
+        let list = || vec![t("канал", "Маяк - Огни", 200, false), t("Маяк", "Огни", 30, true), t("Другой", "Огни", 200, false), t("Маяк", "Огни (live)", 420, false)];
+        assert_eq!(best_match(list(), "Маяк", "Огни", 201_000).unwrap().title, "Маяк - Огни");
+        assert!(best_match(vec![t("Маяк", "Маяк - Огни (COVER)", 0, false)], "Маяк", "Огни", 0).is_none());
+        assert!(best_match(list(), "Прибой", "Огни", 201_000).is_none());
+        assert!(best_match(list(), "Маяк", "Берег", 201_000).is_none());
+    }
+
+    #[test]
+    fn proxy_forms() {
+        let p = |s: &str| parse_proxy(s).unwrap();
+        assert_eq!(p(" 1.2.3.4:8080 "), ["http://1.2.3.4:8080", "socks5://1.2.3.4:8080"]);
+        assert_eq!(p("1.2.3.4:1080:me:p@:ss"), p("me:p%40%3Ass@1.2.3.4:1080"));
+        assert_eq!(p("SOCKS5://Me:pA@host.net:1080/"), ["socks5://Me:pA@host.net:1080"]);
+        assert_eq!(p("http://h:80"), ["http://h:80"]);
+        for bad in ["", "host", "host:0", "host:99999", "https://h:1", "tg://proxy?server=a&port=1", "ho st:80"] {
+            assert!(parse_proxy(bad).is_err(), "{bad}");
+        }
+        for ok in p("me:p%40ss@h:1") {
+            assert!(client(Some(&ok)).is_ok());
+        }
+    }
+
+    /// Живая проверка своего прокси: SC_PROXY="адрес;адрес" cargo test -p sc-core via_proxy -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn via_proxy() {
+        for p in std::env::var("SC_PROXY").unwrap().split(';') {
+            let c = ScClient::new();
+            let full = c.connect_proxy(p).await.unwrap();
+            let t = c.search("lofi").await.unwrap().into_iter().find(|t| t.cover_uri.is_some()).unwrap();
+            let (img, kind) = c.image(t.cover_uri.as_deref().unwrap()).await.unwrap();
+            let (audio, _) = c.fetch(&t.id).await.unwrap();
+            println!("{full}: обложка {} {kind}, звук {}", img.len(), audio.len());
+            assert!(c.connect_proxy(&p.replace("ss@", "xx@")).await.is_err(), "неверный пароль принят");
+        }
+    }
+
     /// Закрытая сеть: ответ быстрый и с понятной причиной.
     #[tokio::test]
     async fn blocked_network_is_unreachable() {
         let dead = reqwest::Proxy::all("http://127.0.0.1:9").unwrap();
-        let c = ScClient { http: reqwest::Client::builder().proxy(dead).connect_timeout(CONNECT).build().unwrap(), key: Mutex::new(None) };
+        let c = ScClient { http: RwLock::new(reqwest::Client::builder().proxy(dead).connect_timeout(CONNECT).build().unwrap()), key: Mutex::new(None) };
         assert!(!c.ping().await);
         assert!(matches!(c.search("x").await, Err(Error::Unreachable)));
     }

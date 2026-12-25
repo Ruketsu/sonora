@@ -27,7 +27,11 @@ try {
     # and splatting a string passes it character by character.
     $profileArgs = @()
     if (-not $Debug) { $profileArgs += "--release" }
+    # Keep local paths (user name) out of the published library.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+    $env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$root=src"
     cargo ndk @tArgs --platform 26 -o "$app\jniLibs" build -p ym-ffi @profileArgs
+    $env:RUSTFLAGS = $null
     if ($LASTEXITCODE -ne 0) { throw "cargo ndk failed" }
 
     # Bindings come from an unstripped host (debug) build: release .so files are stripped,

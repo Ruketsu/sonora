@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.ruketsu.sonora.data.Sc
 import ru.ruketsu.sonora.data.ScPlaylist
+import ru.ruketsu.sonora.data.ScProxy
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.player.PlayerHub
 import ru.ruketsu.sonora.ui.*
@@ -119,6 +120,52 @@ fun ScLinkDialog(onPlaylist: (Long) -> Unit = {}, onClose: () -> Unit) {
                     busy = false
                 }
             }) { Text(if (busy) "Проверяю…" else "Открыть") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
+    )
+}
+
+/** Свой прокси только для SoundCloud. */
+@Composable
+fun ScProxyDialog(onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val now by Sc.proxy.collectAsState()
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Прокси для SoundCloud") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("HTTP или SOCKS5. Через него пойдёт только SoundCloud, Яндекс и VK останутся напрямую. Адрес и пароль хранятся только на этом телефоне.", color = Muted, fontSize = 13.sp)
+                now?.let { Text("Сейчас: ${ScProxy.label(it)}", fontSize = 13.sp) }
+                OutlinedTextField(
+                    text, { text = it; error = null },
+                    placeholder = { Text("адрес:порт") },
+                    supportingText = { Text("С паролем: логин:пароль@адрес:порт") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = Danger, fontSize = 13.sp) }
+                if (now != null) TextButton(enabled = !busy, onClick = { Sc.clearProxy(); onClose() }) { Text("Выключить прокси", color = Danger) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank() && !busy, onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        Sc.setProxy(text)
+                        onClose()
+                    } catch (e: Exception) {
+                        error = e.text()
+                    }
+                    busy = false
+                }
+            }) { Text(if (busy) "Проверяю…" else "Включить") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
     )

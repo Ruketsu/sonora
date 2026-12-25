@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
@@ -81,6 +83,7 @@ private val SECTIONS = listOf(
     SetSection("look", "Оформление", "тема цвет акцент размер масштаб анимация снег светлая тёмная oled"),
     SetSection("pet", "Питомец", "котик питомец стиль цвет эмоция шапка"),
     SetSection("sound", "Звук", "звук переход кроссфейд эквалайзер пресет бас частоты"),
+    SetSection("never", "Не ставить в волне", "не ставить волна исполнитель трек скрыть"),
     SetSection("accounts", "Аккаунты", "аккаунт вход выход яндекс vk вк плюс"),
     SetSection("downloads", "Загрузки", "папка имя файла теги загрузки скачивание автоскачивание лайки wi-fi"),
     SetSection("about", "О приложении", "версия обновление о приложении"),
@@ -101,6 +104,7 @@ fun SettingsScreen(sec: String = "") {
                     "look" -> AppearanceCard()
                     "pet" -> CatCard()
                     "sound" -> SoundCard()
+                    "never" -> NeverCard()
                     "accounts" -> AccountsCard()
                     "downloads" -> DownloadsCard()
                     else -> UpdatesCard()
@@ -122,6 +126,7 @@ private fun SettingsHome() {
     val vk by ru.ruketsu.sonora.data.Vk.user.collectAsState()
     val sc by ru.ruketsu.sonora.data.Sc.user.collectAsState()
     val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
+    val blocked by ru.ruketsu.sonora.data.Blocked.state.collectAsState()
     val ui by Prefs.ui.collectAsState()
     val cat by Prefs.cat.collectAsState()
     val mode by AutoDownload.mode.collectAsState()
@@ -141,7 +146,7 @@ private fun SettingsHome() {
             "аккаунт вход выход яндекс плюс", onClick = { open("accounts") }, badge = "Я"),
         R("Аккаунты", Icons.Default.MusicNote, Color(0xFF2787F5), "VK Музыка",
             vk?.let { "${it.first_name} ${it.last_name}".trim() } ?: "не подключено", "аккаунт вход выход vk вк", onClick = { open("accounts") }, badge = "VK"),
-        R("Аккаунты", Icons.Default.MusicNote, SC_ORANGE, "SoundCloud", sc?.name ?: "не подключено", "аккаунт soundcloud саундклауд профиль", onClick = { open("accounts") }, badge = "SC"),
+        R("Аккаунты", Icons.Default.MusicNote, SC_ORANGE, "SoundCloud", sc?.name ?: "не подключено", "аккаунт soundcloud саундклауд профиль прокси proxy socks", onClick = { open("accounts") }, badge = "SC"),
         R("Звук", Icons.Default.GraphicEq, Color(0xFF3B2D6B), "Эквалайзер и переход",
             (if (a.eqOn) a.preset else "эквалайзер выключен") + " · переход " + (if (a.crossfade > 0) "${a.crossfade} с" else "выкл"),
             "звук эквалайзер переход кроссфейд пресет бас", onClick = { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }),
@@ -149,6 +154,10 @@ private fun SettingsHome() {
             "качество трафик кбит wi-fi мобильная", onClick = { open("sound") }),
         R("Звук", Icons.Default.Waves, Color(0xFF2D6B55), "Волна после трека", "похожие, когда очередь закончилась",
             "волна похожие трек очередь", toggle = a.autoWave, onToggle = { ru.ruketsu.sonora.player.AudioFx.set(a.copy(autoWave = it)) }),
+        R("Звук", Icons.AutoMirrored.Filled.VolumeUp, Color(0xFF2D556B), "Одинаковая громкость", "тихие и громкие треки звучат ровно",
+            "одинаковая громкость выравнивание нормализация тихо громко", toggle = a.norm, onToggle = { ru.ruketsu.sonora.player.AudioFx.set(a.copy(norm = it)) }),
+        R("Звук", Icons.Default.Block, Color(0xFF6B2D2D), "Не ставить в волне", if (blocked.size == 0) "список пуст" else "${blocked.size} в списке",
+            "не ставить волна исполнитель трек скрыть", onClick = { open("never") }),
         R("Приложение", Icons.Default.Palette, Color(0xFF6B2D55), "Тема и масштаб",
             Prefs.theme(ui.theme).name + " · масштаб " + (if (ui.scale > 0f) "${(ui.scale * 100).toInt()}%" else "авто"), "тема цвет акцент размер масштаб анимация снег", onClick = { open("look") }),
         R("Приложение", Icons.Default.Pets, Color(0xFF6B552D), "Питомец",
@@ -367,6 +376,23 @@ private fun AccountsCard() {
             onLogout = { ru.ruketsu.sonora.data.Sc.disconnect() },
         )
         if (scLink) ScLinkDialog { scLink = false }
+        val proxy by ru.ruketsu.sonora.data.Sc.proxy.collectAsState()
+        val scDown by ru.ruketsu.sonora.data.Sc.down.collectAsState()
+        var proxyOpen by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(SC_ORANGE), contentAlignment = Alignment.Center) {
+                Text("⇄", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Прокси SoundCloud", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    proxy?.let { ru.ruketsu.sonora.data.ScProxy.label(it) + if (scDown) " · не отвечает" else "" } ?: "Если он закрыт в вашей сети",
+                    color = Muted, fontSize = 12.sp,
+                )
+            }
+            androidx.compose.material3.OutlinedButton(onClick = { proxyOpen = true }) { Text(if (proxy == null) "Добавить" else "Изменить") }
+        }
+        if (proxyOpen) ScProxyDialog { proxyOpen = false }
         Label("🔒 Пароли Sonora не видит: на телефоне хранится только токен доступа.")
     }
 }
@@ -455,7 +481,17 @@ private fun CatCard() {
     Card("Питомец") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PixelCat(120.dp, pick = true) }
         Text("Нажмите на питомца, чтобы выбрать эмоцию и шапку", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Label("Стиль")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Реагирует на музыку", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = cat.live, onCheckedChange = { Prefs.setCat(cat.copy(live = it)) })
+        }
+        Label("Прыгает в такт, качается под спокойное, дремлет на паузе и радуется лайкам.")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Питомец на волне", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = cat.wave, onCheckedChange = { Prefs.setCat(cat.copy(wave = it)) })
+        }
+        Label("Большой питомец на главной. Если выключить, останется только маленький в шапке.")
+        Label("Кто это")
         data.styles.filter { Prefs.styleAvailable(it.id, cat) }.groupBy { it.group }.forEach { (group, list) ->
             if (group.isNotEmpty()) Text(group, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -641,6 +677,26 @@ private fun UpdatesCard() {
 
 /** Плавный переход и эквалайзер — те же настройки, что на ПК. */
 @OptIn(ExperimentalLayoutApi::class)
+/** Треки и исполнители, которых волна обходит: посмотреть и вернуть. */
+@Composable
+private fun NeverCard() {
+    val b by ru.ruketsu.sonora.data.Blocked.state.collectAsState()
+    @Composable
+    fun line(title: String, sub: String, back: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        androidx.compose.material3.OutlinedButton(onClick = back) { Text("Вернуть") }
+    }
+    Card("Не ставить в волне") {
+        Label("Волна обходит эти треки и исполнителей. В альбомах, плейлистах и поиске они остаются. Добавить — через меню «⋮» у трека.")
+        b.artists.forEach { a -> line(a, "Исполнитель") { ru.ruketsu.sonora.data.Blocked.removeArtist(a) } }
+        b.tracks.forEach { t -> line(t.title, t.artist) { ru.ruketsu.sonora.data.Blocked.remove(t.id) } }
+        if (b.size == 0) Text("Здесь пока пусто", color = Muted)
+    }
+}
+
 @Composable
 private fun SoundCard() {
     val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
