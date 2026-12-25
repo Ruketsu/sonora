@@ -1,3 +1,4 @@
+import { scCall } from "./scNet";
 import { invoke } from "@tauri-apps/api/core";
 
 // Типы зеркалят ym-core/src/models.rs (serde camelCase).
@@ -399,14 +400,14 @@ export const api = {
   vkAdd: (ownerId: number, id: number, accessKey?: string | null) =>
     invoke<number>("vk_add", { ownerId, id, accessKey: accessKey ?? null }),
   vkDelete: (ownerId: number, id: number) => invoke<number>("vk_delete", { ownerId, id }),
-  scSearch: (q: string) => invoke<Track[]>("sc_search", { q }).then(scTracks),
-  scSearchPlaylists: (q: string) => invoke<ScPlaylist[]>("sc_search_playlists", { q }),
-  scRelated: (id: string) => invoke<Track[]>("sc_related", { id }).then(scTracks),
-  scResolve: (link: string) => invoke<ScResolved>("sc_resolve", { link }).then((r) => (r.track ? { ...r, track: { ...r.track, albums: [] } } : r)),
-  scLikes: (userId: number) => invoke<Track[]>("sc_likes", { userId }).then(scTracks),
-  scPlaylists: (userId: number) => invoke<ScPlaylist[]>("sc_playlists", { userId }),
-  scPlaylist: (id: number) => invoke<ScPlaylist>("sc_playlist", { id }).then((p) => ({ ...p, tracks: scTracks(p.tracks ?? []) })),
-  scFile: (id: string) => invoke<string>("sc_file", { id }),
+  scSearch: (q: string) => scCall<Track[]>("sc_search", { q }).then(scTracks),
+  scSearchPlaylists: (q: string) => scCall<ScPlaylist[]>("sc_search_playlists", { q }),
+  scRelated: (id: string) => scCall<Track[]>("sc_related", { id }).then(scTracks),
+  scResolve: (link: string) => scCall<ScResolved>("sc_resolve", { link }).then((r) => (r.track ? { ...r, track: { ...r.track, albums: [] } } : r)),
+  scLikes: (userId: number) => scCall<Track[]>("sc_likes", { userId }).then(scTracks),
+  scPlaylists: (userId: number) => scCall<ScPlaylist[]>("sc_playlists", { userId }),
+  scPlaylist: (id: number) => scCall<ScPlaylist>("sc_playlist", { id }).then((p) => ({ ...p, tracks: scTracks(p.tracks ?? []) })),
+  scFile: (id: string) => scCall<string>("sc_file", { id }),
   vkFile: (fullId: string) => invoke<string>("vk_file", { fullId }),
   deleteDownload: (id: string) => invoke<void>("delete_download", { id }),
   deleteAllDownloads: () => invoke<void>("delete_all_downloads"),

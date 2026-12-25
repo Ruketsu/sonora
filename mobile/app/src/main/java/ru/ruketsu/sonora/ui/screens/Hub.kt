@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ru.ruketsu.sonora.data.Downloads
 import ru.ruketsu.sonora.data.Local
@@ -143,6 +144,7 @@ fun WaveHomeScreen() {
     val scUser by Sc.user.collectAsState()
     val scMine by Sc.mine.collectAsState()
     val picked by waveSel.collectAsState()
+    val scDown by Sc.down.collectAsState()
     val filters by PlayerHub.waveFilters.collectAsState()
     var filterSheet by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -188,7 +190,9 @@ fun WaveHomeScreen() {
                     if ("sc" in sel) addAll(scMine.filter { !it.preview })
                     if ("files" in sel) {
                         addAll(Downloads.done.value.values.map { it.track })
-                        addAll(Local.files.value.orEmpty())
+                        // Папки сканируются при первом заходе в Медиатеку — волне они нужны сразу.
+                        if (Local.files.value == null) Local.rescan()
+                        addAll(kotlinx.coroutines.withTimeoutOrNull(8000) { Local.files.first { it != null } }.orEmpty())
                     }
                 }.filter { it.playable }.distinctBy { it.id }
                 busy = false
@@ -256,6 +260,8 @@ fun WaveHomeScreen() {
                     Text(
                         when {
                             sel.isEmpty() -> "Подключите ${SRC.first { it.key in picked }.name}, чтобы слушать"
+                            scDown && only == "sc" -> "SoundCloud недоступен — нужен VPN"
+                            scDown && "sc" in sel -> "SoundCloud недоступен — играем без него"
                             only == "yandex" -> if (filters.isEmpty()) "По вашему вкусу в Яндекс Музыке" else filters.joinToString(" · ") { it.second }
                             only == "vk" -> "Рекомендации VK Музыки"
                             only == "sc" -> "Ваши лайки SoundCloud"

@@ -562,6 +562,7 @@ pub fn run() {
             vk::vk_delete,
             vk::vk_file,
             vk::vk_download,
+            sc::sc_ping,
             sc::sc_search,
             sc::sc_search_playlists,
             sc::sc_related,

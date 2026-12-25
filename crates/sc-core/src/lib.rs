@@ -12,6 +12,10 @@ use tokio::sync::Mutex;
 
 const API: &str = "https://api-v2.soundcloud.com";
 const SITE: &str = "https://soundcloud.com/";
+/// Отсюда идёт сам звук — у провайдера может быть закрыт отдельно от сайта.
+const MEDIA: &str = "https://playback.media-streaming.soundcloud.cloud/";
+/// Там, где SoundCloud закрыт, соединение обычно просто зависает — долго не ждём.
+const CONNECT: std::time::Duration = std::time::Duration::from_secs(5);
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 
 #[derive(Debug, thiserror::Error)]
@@ -235,11 +239,18 @@ impl ScClient {
         let http = reqwest::Client::builder()
             .user_agent(UA)
             .gzip(true)
-            .connect_timeout(std::time::Duration::from_secs(8))
+            .connect_timeout(CONNECT)
             .read_timeout(std::time::Duration::from_secs(12))
             .build()
             .expect("http client");
         Self { http, key: Mutex::new(None) }
+    }
+
+    /// Доступен ли SoundCloud из этой сети. Любой ответ сервера — «да», важна только связь.
+    pub async fn ping(&self) -> bool {
+        let ok = |url: &'static str| async move { self.http.head(url).timeout(CONNECT).send().await.is_ok() };
+        let (api, media) = tokio::join!(ok(API), ok(MEDIA));
+        api && media
     }
 
     /// Ключ из памяти или со страницы; `stale` — ключ, который только что не подошёл.
@@ -426,6 +437,15 @@ mod tests {
         assert!(digits("sc:12a").is_err());
     }
 
+    /// Закрытая сеть: ответ быстрый и с понятной причиной.
+    #[tokio::test]
+    async fn blocked_network_is_unreachable() {
+        let dead = reqwest::Proxy::all("http://127.0.0.1:9").unwrap();
+        let c = ScClient { http: reqwest::Client::builder().proxy(dead).connect_timeout(CONNECT).build().unwrap(), key: Mutex::new(None) };
+        assert!(!c.ping().await);
+        assert!(matches!(c.search("x").await, Err(Error::Unreachable)));
+    }
+
     /// Живая проверка: `cargo test -p sc-core -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore]
@@ -433,6 +453,7 @@ mod tests {
         let c = ScClient::new();
         let t0 = std::time::Instant::now();
         let list = c.search("lofi").await.unwrap();
+        assert!(c.ping().await);
         println!("поиск: {} за {:?}, доступно {}", list.len(), t0.elapsed(), list.iter().filter(|t| t.available).count());
         let t = list.iter().find(|t| t.available && !t.preview && t.duration_ms < 400_000).unwrap();
         let t1 = std::time::Instant::now();

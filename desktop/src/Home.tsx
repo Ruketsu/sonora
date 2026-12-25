@@ -7,6 +7,7 @@ import { useNav } from "./nav";
 import { isMyWave, isVkWave, setWaveFilters, startOwnWave, startVkWave, startWave, toggle, usePlayer } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useScDown } from "./scNet";
 
 /** Источники волны на главной. */
 type Src = "yandex" | "vk" | "sc" | "files";
@@ -82,6 +83,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const vk = useVk();
   const sc = useSc();
   const chosen = usePicked();
+  const scDown = useScDown();
   const [filterOpen, setFilterOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -162,6 +164,10 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
     ? hint
     : !sel.length
       ? `Подключите ${SRC.find((x) => x.key === chosen[0])?.name}, чтобы слушать`
+      : scDown && sel.includes("sc")
+        ? only === "sc"
+          ? "SoundCloud недоступен — нужен VPN"
+          : "SoundCloud недоступен — играем без него"
       : only === "yandex"
         ? p.waveFilters.length
           ? p.waveFilters.map((f) => f.name).join(" · ")

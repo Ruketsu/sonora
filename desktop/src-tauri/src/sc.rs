@@ -26,6 +26,12 @@ fn e(e: sc_core::Error) -> String {
     e.to_string()
 }
 
+/// Есть ли связь с SoundCloud из этой сети.
+#[tauri::command]
+pub async fn sc_ping(sc: State<'_, ScState>) -> R<bool> {
+    Ok(sc.client.ping().await)
+}
+
 #[tauri::command]
 pub async fn sc_search(sc: State<'_, ScState>, q: String) -> R<Vec<Track>> {
     sc.client.search(&q).await.map_err(e)

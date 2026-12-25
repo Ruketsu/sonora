@@ -41,7 +41,59 @@ object Sc {
     val error: StateFlow<String?> = _error
 
     private inline fun <reified T> decode(s: String): T = Ym.json.decodeFromString(s)
-    private suspend fun <T> io(block: suspend ScClient.() -> T): T = withContext(Dispatchers.IO) { client.block() }
+    /** Каждый запрос заодно обновляет статус связи. */
+    private suspend fun <T> io(block: suspend ScClient.() -> T): T = withContext(Dispatchers.IO) {
+        try {
+            client.block().also { setDown(false) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isDownError(e)) setDown(true)
+            throw e
+        }
+    }
+
+    // ---------- доступность: в некоторых сетях SoundCloud закрыт ----------
+
+    private val _down = MutableStateFlow(false)
+    /** true — SoundCloud сейчас не открывается: волна обходится без него. */
+    val down: StateFlow<Boolean> = _down
+    @Volatile private var checkedAt = 0L
+
+    private fun setDown(v: Boolean) {
+        checkedAt = System.currentTimeMillis()
+        _down.value = v
+    }
+
+    fun isDownError(e: Throwable) = "SoundCloud недоступен" in e.text()
+
+    /** Связь проверена и есть. Пока проверка не закончилась — волна начинает с других источников. */
+    val usable get() = checkedAt > 0 && !_down.value
+
+    /** Недоступность проверена только что — пробовать снова незачем. */
+    val blocked get() = _down.value && System.currentTimeMillis() - checkedAt < 60_000
+
+    /** Проверяет связь; true — SoundCloud открывается. */
+    suspend fun check(): Boolean = withContext(Dispatchers.IO) { runCatching { client.ping() }.getOrDefault(false) }.also { setDown(!it) }
+
+    private val used get() = _user.value != null || _mine.value.isNotEmpty()
+
+    /** Перед волной: если раньше было закрыто, в фоне смотрим, не открылось ли. */
+    fun recheck() {
+        if (_down.value && !blocked) scope.launch { check() }
+    }
+
+    private fun watchNetwork(context: Context) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        // Срабатывает при запуске и при каждой смене сети, в том числе при включении VPN.
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    if (used) scope.launch { check() }
+                }
+            })
+        }
+    }
 
     private fun read(name: String): List<Track> =
         runCatching { decode<List<Track>>(File(dir, name).readText()) }.getOrDefault(emptyList())
@@ -62,6 +114,7 @@ object Sc {
         if (_user.value != null) profile = read("profile.json")
         sync()
         if (_user.value != null) refresh()
+        watchNetwork(context)
     }
 
     private fun sync() {

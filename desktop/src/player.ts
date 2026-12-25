@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { SC_DOWN, scBlocked, scRecheck, scUsable } from "./scNet";
 import { api, artistNames, Candidate, errText, isLocal, isSc, isVk, Track, trackKey, vkToTrack } from "./api";
 import { onLiked, syncAutoDownload } from "./autodl";
 import { coverOf, getDownloaded } from "./downloads";
@@ -151,14 +152,38 @@ let loadToken = 0;
 /** Сколько треков подряд не загрузилось — чтобы не пропускать бесконечно. */
 let failsInRow = 0;
 
+async function scFile(t: Track, picked: boolean) {
+  if (!picked && scBlocked()) throw new Error(SC_DOWN);
+  return api.scFile(t.id);
+}
+
+/** Ближайший после `i` трек не из SoundCloud; в своей волне при нужде подбирает ещё. −1 — нет. */
+async function afterSc(i: number) {
+  const find = () => state.queue.findIndex((x, k) => k > i && !isSc(x));
+  let j = find();
+  if (j < 0 && state.own && !vkWave) {
+    await extendOwn();
+    j = find();
+  }
+  return j;
+}
+
+/** Набор волны без SoundCloud, пока он закрыт. Если кроме него ничего нет — как есть. */
+function livePool() {
+  if (scUsable()) return ownPool;
+  const rest = ownPool.filter((c) => !c.key.startsWith("sc:"));
+  return rest.length ? rest : ownPool;
+}
+
 /** Заранее кладёт следующий трек VK или SoundCloud в кэш — «Дальше» срабатывает сразу. */
 function prefetch(t: Track | undefined) {
   if (!t || state.shuffle || t.available === false || getDownloaded(t.id)) return;
   if (isVk(t)) api.vkFile(t.vkId ?? t.id.slice(3)).catch(() => {});
-  else if (isSc(t)) api.scFile(t.id).catch(() => {});
+  else if (isSc(t) && !scBlocked()) api.scFile(t.id).catch(() => {});
 }
 
-async function loadIndex(i: number, autoplay = true) {
+/** `picked` — трек выбрал сам пользователь: недоступный не пропускаем молча. */
+async function loadIndex(i: number, autoplay = true, picked = false) {
   const t = state.queue[i];
   if (!t) return;
   const my = ++loadToken;
@@ -177,7 +202,7 @@ async function loadIndex(i: number, autoplay = true) {
       : isVk(t)
         ? await api.vkFile(t.vkId ?? t.id.slice(3))
         : isSc(t)
-          ? await api.scFile(t.id)
+          ? await scFile(t, picked)
           : await api.trackUrl(t.id, fx.getAudioPrefs().quality ?? 0);
     if (my !== loadToken) return;
     set({ offline: !!local, position: 0 });
@@ -195,6 +220,14 @@ async function loadIndex(i: number, autoplay = true) {
   } catch (e) {
     if (my === loadToken) {
       set({ error: errText(e), playing: false });
+      if (isSc(t) && errText(e).includes(SC_DOWN)) {
+        failsInRow = 0;
+        // SoundCloud закрыт: в волне и очереди сразу идём к треку из другого места.
+        const j = picked || !autoplay ? -1 : await afterSc(i);
+        if (my === loadToken && j >= 0) return void loadIndex(j);
+        if (my === loadToken) set({ error: "SoundCloud недоступен — в этой сети он открывается только через VPN" });
+        return;
+      }
       // Удалённый или недоступный трек пропускаем, но не бесконечно.
       if (autoplay && ++failsInRow < Math.min(5, state.queue.length) && i + 1 < state.queue.length) {
         set({ loading: false });
@@ -217,7 +250,7 @@ export function playTracks(tracks: Track[], start = 0) {
   const startTrack = tracks[start];
   const idx = Math.max(0, startTrack ? playable.indexOf(startTrack) : 0);
   set({ queue: playable, wave: null, own: null });
-  void loadIndex(idx);
+  void loadIndex(idx, true, true);
 }
 
 // ---------- своя волна ----------
@@ -236,6 +269,7 @@ export async function startOwnWave(title: string, tracks: Track[], novelty = 0) 
   vkWave = false;
   const playable = tracks.filter((t) => t.available !== false);
   if (!playable.length) return;
+  scRecheck();
   ownNovelty = Math.min(1, Math.max(0, novelty));
   ownTracks = new Map(playable.map((t) => [t.id, t]));
   ownPool = playable.map((t) => ({
@@ -245,7 +279,7 @@ export async function startOwnWave(title: string, tracks: Track[], novelty = 0) 
   }));
   try {
     set({ loading: true, error: null });
-    const keys = await api.waveNext(ownPool, null, [], 6);
+    const keys = await api.waveNext(livePool(), null, [], 6);
     const queue = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
     set({ queue, wave: null, own: { title }, shuffle: false, repeat: "off" });
     await loadIndex(0);
@@ -279,10 +313,11 @@ let extendingOwn = false;
 async function extendOwn() {
   if (!state.own || extendingOwn) return;
   extendingOwn = true;
+  scRecheck();
   try {
     const seed = state.queue[state.queue.length - 1]?.id ?? null;
     const session = state.queue.slice(-60).map((t) => t.id);
-    const keys = await api.waveNext(ownPool, seed, session, 5);
+    const keys = await api.waveNext(livePool(), seed, session, 5);
     if (!state.own) return;
     let more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
     if (ownNovelty > 0 && seed && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) more = await mixNew(more, seed);
@@ -295,7 +330,7 @@ async function extendOwn() {
 }
 
 export function playAt(i: number) {
-  void loadIndex(i);
+  void loadIndex(i, true, true);
 }
 
 export function addToQueue(t: Track, next = false) {

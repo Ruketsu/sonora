@@ -175,15 +175,19 @@ object PlayerHub {
     /** Трек недоступен насовсем (удалён, закрыт, защищён) — ждать и повторять бесполезно. */
     private class Unavailable(msg: String, cause: Throwable) : IOException(msg, cause)
 
+    /** SoundCloud закрыт в этой сети. */
+    private class ScDown(msg: String, cause: Throwable?) : IOException(msg, cause)
+
     private fun loadError(e: Exception): IOException {
         val m = e.text()
+        if (Sc.isDownError(e)) return ScDown(m, e)
         return if (listOf("недоступен", "не найдено", "защищён").any { it in m } && "VPN" !in m) Unavailable(m, e) else IOException(m, e)
     }
 
     /** Сетевые сбои повторяем долго, недоступный трек — ни разу. */
     private object LoadPolicy : DefaultLoadErrorHandlingPolicy(8) {
         override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-            if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is Unavailable }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            if (generateSequence<Throwable>(info.exception) { it.cause }.any { it is Unavailable || it is ScDown }) C.TIME_UNSET else super.getRetryDelayMsFor(info)
     }
 
     /**
@@ -207,11 +211,14 @@ object PlayerHub {
                     if (id in plain) return Uri.fromFile(File(runBlocking { Vk.cached(t) }))
                     return Uri.parse(runBlocking { Vk.streamUrl(t) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
                 }
+                if (t.isSc && Sc.blocked && id != userPick) throw ScDown("SoundCloud недоступен", null)
                 if (t.isSc) return Uri.parse(runBlocking { Sc.streamUrl(id) }).also { urlCache[id] = it.toString() to System.currentTimeMillis() }
             }
             val p = AudioFx.prefs.value
             val metered = appContext?.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
             runBlocking { Ym.trackUrl(id, if (metered) p.qualityMobile else p.quality) }
+        } catch (e: ScDown) {
+            throw e
         } catch (e: Exception) {
             throw loadError(e)
         }
@@ -257,7 +264,7 @@ object PlayerHub {
                     Local.historyAdd(h)
                 }
             }
-            if (isPlaying) retries = 0
+            if (isPlaying) { retries = 0; userPick = null }
             _position.value = player.currentPosition
         }
 
@@ -329,6 +336,10 @@ object PlayerHub {
                 if (retryId != id) { retryId = id; retries = 0 }
             }
             val gone = generateSequence<Throwable>(error) { it.cause }.any { it is Unavailable }
+            if (id != null && network && !gone && tracks[id]?.isSc == true) {
+                val down = generateSequence<Throwable>(error) { it.cause }.any { it is ScDown }
+                if (down || retries >= 1) return onScTrouble(id, down, error)
+            }
             // Поток не пошёл (формат, CDN) — сразу или после одной сетевой попытки играем файлом.
             val t = id?.let { tracks[it] }
             if (!gone && t != null && asStream(t) && (!network || retries >= 1)) {
@@ -368,6 +379,53 @@ object PlayerHub {
         }
     }
 
+    /** Трек SoundCloud, который выбрал сам пользователь: его не пропускаем молча. */
+    @Volatile private var userPick: String? = null
+
+    /**
+     * SoundCloud не отвечает. В волне и очереди сразу идём к ближайшему треку из другого места;
+     * если заменить нечем или трек выбран вручную — повторяем и объясняем, в чём дело.
+     */
+    private fun onScTrouble(id: String, knownDown: Boolean, error: PlaybackException) {
+        scope.launch {
+            val down = knownDown || !Sc.check()
+            if (player.currentMediaItem?.mediaId != id) return@launch
+            if (down && id != userPick && skipSc()) return@launch
+            if (retries < (if (id == userPick) 1 else 4)) {
+                retries++
+                urlCache.remove(id)
+                delay(2000L * retries)
+                if (player.currentMediaItem?.mediaId == id && player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                    player.play()
+                }
+            } else {
+                _error.value = if (down) "SoundCloud недоступен — в этой сети он открывается только через VPN" else error.cause?.message ?: "Ошибка воспроизведения"
+            }
+        }
+    }
+
+    /** Переходит к ближайшему треку не из SoundCloud; false — такого нет. */
+    private suspend fun skipSc(): Boolean {
+        fun find() = (player.currentMediaItemIndex + 1 until player.mediaItemCount).firstOrNull { tracks[player.getMediaItemAt(it).mediaId]?.isSc == false }
+        var i = find()
+        if (i == null && _own.value != null && !vkWave) {
+            extendOwn()
+            extendingOwn?.join()
+            i = find()
+        }
+        if (i == null) return false
+        retries = 0
+        player.seekTo(i, 0)
+        player.prepare()
+        player.play()
+        return true
+    }
+
+    /** Набор волны без SoundCloud, пока он закрыт. Если кроме него ничего нет — как есть. */
+    private fun livePool(): List<Candidate> =
+        if (Sc.usable) ownPool else ownPool.filter { !it.key.startsWith("sc:") }.ifEmpty { ownPool }
+
     private fun syncQueue() {
         val list = (0 until player.mediaItemCount).mapNotNull { tracks[player.getMediaItemAt(it).mediaId] }
         _queue.value = list
@@ -383,6 +441,7 @@ object PlayerHub {
         if (playable.isEmpty()) return
         val startTrack = list.getOrNull(start)
         val idx = playable.indexOf(startTrack).coerceAtLeast(0)
+        userPick = playable[idx].id
         _wave.value = null
         _own.value = null
         _error.value = null
@@ -596,12 +655,14 @@ object PlayerHub {
         ownNovelty = novelty.coerceIn(0f, 1f)
         ownTracks = playable.associateBy { it.id }
         val liked = _liked.value
+        userPick = null
+        Sc.recheck()
         ownPool = playable.map { Candidate(it.id, it.artists.firstOrNull()?.name.orEmpty(), it.id in liked) }
         scope.launch {
             try {
                 _error.value = null
                 _buffering.value = true
-                val keys = Local.waveNext(ownPool, null, emptyList(), 6)
+                val keys = Local.waveNext(livePool(), null, emptyList(), 6)
                 val first = keys.mapNotNull { ownTracks[it] }
                 _wave.value = null
                 _own.value = title
@@ -633,11 +694,12 @@ object PlayerHub {
     private var extendingOwn: Job? = null
     private fun extendOwn() {
         if (_own.value == null || extendingOwn?.isActive == true) return
+        Sc.recheck()
         extendingOwn = scope.launch {
             runCatching {
                 val q = _queue.value
                 val seed = q.lastOrNull()?.id
-                val keys = Local.waveNext(ownPool, seed, q.takeLast(60).map { it.id }, 5)
+                val keys = Local.waveNext(livePool(), seed, q.takeLast(60).map { it.id }, 5)
                 var batch = keys.mapNotNull { ownTracks[it] }
                 if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) batch = mixNew(batch, seed)
                 if (_own.value != null) player.addMediaItems(batch.map(::mediaItem))
@@ -676,6 +738,7 @@ object PlayerHub {
 
     fun playAt(i: Int) {
         if (i in 0 until player.mediaItemCount) {
+            userPick = player.getMediaItemAt(i).mediaId
             player.seekTo(i, 0)
             player.prepare()
             player.play()

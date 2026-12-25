@@ -548,6 +548,10 @@ impl ScClient {
     pub async fn search(&self, q: String) -> R {
         sjs(self.inner.search(&q).await)
     }
+    /// Есть ли связь с SoundCloud из этой сети.
+    pub async fn ping(&self) -> bool {
+        self.inner.ping().await
+    }
     pub async fn search_playlists(&self, q: String) -> R {
         sjs(self.inner.search_playlists(&q).await)
     }

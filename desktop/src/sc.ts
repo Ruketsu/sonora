@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, errText, ScUser, Track } from "./api";
 import { setScLiked } from "./player";
+import { scCheck } from "./scNet";
 
 /**
  * SoundCloud: поиск и потоки без входа, профиль — по публичной ссылке (лайки и плейлисты).
@@ -60,6 +61,10 @@ export async function scInit() {
   set({ user });
   sync();
   if (user) void scRefresh();
+  if (user || own.length) {
+    void scCheck();
+    window.addEventListener("online", () => void scCheck());
+  }
 }
 
 export async function scRefresh() {
