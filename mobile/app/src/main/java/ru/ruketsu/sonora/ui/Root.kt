@@ -249,6 +249,8 @@ private fun MainScaffold() {
                     }
                     composable(Routes.SC_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> ScScreen(e.arguments!!.getInt("tab")) }
                     composable(Routes.SC_PLAYLIST, listOf(navArgument("id") { type = NavType.LongType })) { e -> ScPlaylistScreen(e.arguments!!.getLong("id")) }
+                    composable(Routes.SP_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> SpScreen(e.arguments!!.getInt("tab")) }
+                    composable(Routes.SP_LIST) { e -> SpListScreen(e.arguments!!.getString("uri")!!) }
                     composable(Routes.LISTS) { ListsScreen() }
                     composable("mylist/{id}") { e -> MyListScreen(e.arguments!!.getString("id")!!) }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }

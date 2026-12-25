@@ -16,6 +16,7 @@ import { redeemCode } from "./catPrefs";
 import { api } from "./api";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useSp } from "./sp";
 import { useBlocked } from "./blocked";
 
 /** Строка настроек: значок, название, подпись, справа — значение, переключатель или «›». */
@@ -89,6 +90,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
   const nav = useNav();
   const vk = useVk();
   const sc = useSc();
+  const sp = useSp();
   const audio = useAudioPrefs();
   const blocked = useBlocked();
   const never = blocked.tracks.length + blocked.artists.length;
@@ -148,6 +150,9 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
           <Row key="ya" icon={<b className="ya">Я</b>} color="#3d3414" title="Яндекс Музыка" sub={yandex.name ? `${yandex.name} · ${yandex.plus ? "Плюс активен" : "без Плюса"}` : "не подключена"} onClick={() => go("accounts")} />
         ),
         has("soundcloud саундклауд аккаунт профиль") && <Row key="sc" icon={<b className="sc">SC</b>} color="#4a2410" title="SoundCloud" sub={sc.user?.name ?? "не подключён"} onClick={() => go("accounts")} />,
+        has("spotify спотифай аккаунт вход выход premium премиум") && (
+          <Row key="sp" icon={<b className="sp">SP</b>} color="#12351f" title="Spotify" sub={sp.user ? `${sp.user.name} · ${sp.user.premium ? "Premium" : "бесплатный"}` : "не подключён"} onClick={() => (sp.user ? go("accounts") : nav.go({ name: "sp" }))} />
+        ),
         has("vk вк аккаунт вход выход") && <Row key="vk" icon={<b className="vk">VK</b>} color="#16233d" title="VK Музыка" sub={vkName ?? "не подключена"} onClick={() => go("accounts")} />,
       ],
     },

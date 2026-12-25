@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, artistNames, isLocal, isSc, isVk, trackCover } from "./api";
+import { api, artistNames, isLocal, isSc, isSp, isVk, trackCover } from "./api";
 import { currentTrack, getPlayer, subscribe } from "./player";
 
 /** Статус в Discord «Слушает …»: включается в настройках, по умолчанию выключен. */
@@ -60,7 +60,7 @@ function push(force = false) {
       artist: artistNames(t.artists ?? []) || "Неизвестный исполнитель",
       album: t.albums?.[0]?.title,
       cover: isLocal(t) ? undefined : t.coverUri?.startsWith("https://") ? t.coverUri : trackCover(t, 400),
-      source: isVk(t) ? "VK Музыка" : isSc(t) ? "SoundCloud" : isLocal(t) ? "С устройства" : "Яндекс Музыка",
+      source: isVk(t) ? "VK Музыка" : isSc(t) ? "SoundCloud" : isSp(t) ? "Spotify" : isLocal(t) ? "С устройства" : "Яндекс Музыка",
       position: p.position,
       duration: p.duration || (t.durationMs ?? 0) / 1000,
       playing: p.playing && !p.loading,

@@ -19,6 +19,15 @@ import kotlinx.coroutines.flow.combine
 import ru.ruketsu.sonora.data.Vk
 import ru.ruketsu.sonora.data.isVk
 import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.isSp
+import ru.ruketsu.sonora.data.isYa
+import ru.ruketsu.sonora.data.Sp
+import ru.ruketsu.sonora.data.SpMsg
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.SilenceMediaSource
+import androidx.media3.exoplayer.source.WrappingMediaSource
 import ru.ruketsu.sonora.data.Sc
 import ru.ruketsu.sonora.data.ScProxy
 import androidx.media3.exoplayer.ExoPlayer
@@ -137,26 +146,26 @@ object PlayerHub {
         player = ExoPlayer.Builder(context, renderers)
             // Больше повторов загрузки: при гашении экрана телефон часто переключает
             // Wi-Fi ↔ мобильную сеть, и соединение рвётся на несколько секунд.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(LoadPolicy))
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,
-            )
+            .setMediaSourceFactory(Sources(DefaultMediaSourceFactory(resolving).setLoadErrorHandlingPolicy(LoadPolicy)))
+            .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
         AudioFx.attach(player.audioSessionId)
         scope.launch { Net.online.collect { if (it) goBack() else goOffline() } }
-        scope.launch { combine(_liked, Vk.liked, Sc.liked) { a, b, c -> a + b + c }.collect { combinedLiked.value = it } }
+        scope.launch { combine(_liked, Vk.liked, Sc.liked, Sp.liked) { a, b, c, d -> a + b + c + d }.collect { combinedLiked.value = it } }
         scope.launch {
             var tick = 0
             while (isActive) {
                 if (player.isPlaying) {
-                    if (tick % 5 == 0) _position.value = player.currentPosition
+                    // Spotify ещё не заиграл — на экране ноль; саму дорожку отматываем редко, чтобы не мигала загрузка.
+                    val hold = sp?.began == false
+                    if (hold && player.currentPosition > 20_000) spSeek(0)
+                    if (tick % 5 == 0) _position.value = if (hold) 0 else player.currentPosition
                     listening?.let { if (player.currentPosition > it.maxMs) it.maxMs = player.currentPosition }
                     // Плавный переход: громкость по позиции (таймер сна управляет ею сам).
-                    if (_sleep.value == null) {
+                    if (_sleep.value == null && sp == null) {
                         val v = AudioFx.crossfadeVolume(player.currentPosition, player.duration.coerceAtLeast(0))
                         if (abs(player.volume - v) > 0.01f) player.volume = v
                     }
@@ -166,6 +175,161 @@ object PlayerHub {
             }
         }
     }
+
+    // ---------- звук Spotify ----------
+
+    /**
+     * Трек Spotify звучит в его собственной странице, а здесь рядом идёт беззвучная дорожка той же
+     * длины: так очередь, история, уведомление, гарнитура и таймер сна работают как обычно.
+     */
+    private const val SP = "sonora-sp"
+    /** Запас в конце: трек заканчивает сам Spotify, а не наша дорожка. */
+    private const val SP_TAIL = 6_000L
+    private val attrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+
+    private class Sources(private val base: DefaultMediaSourceFactory) : MediaSource.Factory by base {
+        override fun createMediaSource(item: MediaItem): MediaSource {
+            val uri = item.localConfiguration?.uri
+            if (uri?.scheme != SP) return base.createMediaSource(item)
+            val ms = (uri.getQueryParameter("ms")?.toLongOrNull()?.takeIf { it > 0 } ?: 600_000L) + SP_TAIL
+            val silence = SilenceMediaSource.Factory().setDurationUs(ms * 1000).createMediaSource().apply { updateMediaItem(item) }
+            return object : WrappingMediaSource(silence) {
+                // Замена из другого сервиса — другой адрес: дорожку надо пересоздать.
+                override fun canUpdateMediaItem(mediaItem: MediaItem) = mediaItem.localConfiguration?.uri == uri
+            }
+        }
+    }
+
+    private class SpNow(val id: String) { var started = false; var began = false }
+    private var sp: SpNow? = null
+    /** Когда сами дали команду: сразу после неё состояние Spotify ещё старое. */
+    private var spAt = 0L
+    private var spOwnSeek = -1L
+    /** Spotify не смог включить — ищем в других сервисах. */
+    private val spFailed = ConcurrentHashMap.newKeySet<String>()
+    /** Два отказа подряд — дело не в треке: 10 минут Spotify не ждём. */
+    private var spMisses = 0
+    private var spDownUntil = 0L
+    private val spDown get() = System.currentTimeMillis() < spDownUntil
+    /** Такой же трек в другом сервисе — от него ведём волну. */
+    private val spTwin = ConcurrentHashMap<String, Track>()
+    private val _ad = MutableStateFlow(false)
+    /** Идёт реклама бесплатного Spotify. */
+    val ad: StateFlow<Boolean> = _ad
+
+    private fun viaSp(t: Track) = t.isSp && t.playable && Sp.sounds && !spDown && subs[t.id] == null && t.id !in spFailed
+
+    fun resetSpSubs() {
+        spFailed.clear()
+        spMisses = 0
+        spDownUntil = 0
+        subs.keys.removeAll { it.startsWith("sp:") }
+        noSub.removeAll { it.startsWith("sp:") }
+        _subName.value = _subName.value.filterKeys { !it.startsWith("sp:") }
+    }
+
+    private fun spSend(method: String, ms: Long? = null) {
+        spAt = System.currentTimeMillis()
+        Sp.send(method, buildJsonObject { if (ms != null) put("ms", ms) })
+    }
+
+    private fun spSeek(ms: Long) {
+        spOwnSeek = ms
+        player.seekTo(ms)
+    }
+
+    /** Сменился трек: включаем Spotify или останавливаем его. */
+    private fun spOnTrack(item: MediaItem?) {
+        val now = item?.takeIf { it.localConfiguration?.uri?.scheme == SP }
+        _ad.value = false
+        if (now == null) {
+            if (sp == null) return
+            sp = null
+            spSend("stop")
+            player.setAudioAttributes(attrs, true)
+            return
+        }
+        // Аудиофокус держит сама страница Spotify: иначе она и плеер ставили бы друг друга на паузу.
+        if (sp == null) player.setAudioAttributes(attrs, false)
+        else if (!player.playWhenReady) spSend("stop")
+        sp = SpNow(now.mediaId)
+        if (player.playWhenReady) spStart()
+    }
+
+    private fun spStart() {
+        val s = sp ?: return
+        s.started = true
+        s.began = false
+        // Трек встал в очередь, когда Spotify ещё работал.
+        if (spDown) return spFail(s, "Spotify не отвечает", count = false)
+        spAt = System.currentTimeMillis()
+        _buffering.value = true
+        val from = player.currentPosition.takeIf { it > 1500 } ?: 0
+        val volume = if (_sleep.value == null) 1f else player.volume
+        scope.launch {
+            try {
+                Sp.call("play", buildJsonObject { put("id", s.id.removePrefix("sp:")); put("ms", from); put("volume", volume) }, 180_000)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sp === s) spFail(s, e.text())
+            }
+        }
+    }
+
+    /** Spotify не справился — тот же трек из другого сервиса, а если его нет — дальше по очереди. */
+    private fun spFail(s: SpNow, text: String, count: Boolean = true) {
+        spFailed += s.id
+        if (count && ++spMisses >= 2) {
+            spMisses = 0
+            spDownUntil = System.currentTimeMillis() + 600_000
+        }
+        _ad.value = false
+        scope.launch {
+            if (Net.online.value && trySub(s.id)) return@launch
+            if (sp !== s) return@launch
+            _buffering.value = false
+            _error.value = text
+            if (player.hasNextMediaItem()) {
+                delay(1500)
+                if (sp === s) player.seekToNextMediaItem()
+            } else player.pause()
+        }
+    }
+
+    /** События страницы Spotify. */
+    fun onSp(m: SpMsg) {
+        val s = sp ?: return
+        if (m.id != null && m.id.content != s.id.removePrefix("sp:")) return
+        when (m.t) {
+            "error" -> spFail(s, m.text ?: "Ошибка Spotify")
+            // Дорожка доигрывает последний миг сама: переход, повтор и таймер «до конца трека» — как у всех.
+            "ended" -> if (s.began) spSeek((player.duration - 40).coerceAtLeast(0))
+            "state" -> {
+                _ad.value = m.ad
+                if (m.ad) _buffering.value = false
+                if (!s.began) {
+                    if (!m.began) return
+                    s.began = true
+                    spMisses = 0
+                    _buffering.value = false
+                    listening?.maxMs = 0
+                    spSeek(m.ms)
+                    if (!player.playWhenReady) spSend("pause")
+                    return
+                }
+                if (System.currentTimeMillis() - spAt < 1500 || m.buffering) return
+                // Паузу могли поставить звонок, другое приложение или сам Spotify с другого устройства.
+                if (m.paused == player.playWhenReady) {
+                    spQuiet = true
+                    if (m.paused) player.pause() else player.play()
+                    spQuiet = false
+                }
+                if (!m.paused && abs(m.ms - player.currentPosition) > 1500) spSeek(m.ms)
+            }
+        }
+    }
+    private var spQuiet = false
 
     // ---------- история прослушиваний (для своей волны) ----------
 
@@ -287,6 +451,7 @@ object PlayerHub {
                 // Целый трек из другого сервиса лучше отрывка.
                 if (orig.preview && !subs.containsKey(id)) runBlocking { kotlinx.coroutines.withTimeoutOrNull(6000) { findSub(orig) } }?.let { if (it.isVk || it.isSc) plain += id }
                 val t = subs[id] ?: orig
+                if (t.isSp) throw Unavailable("В Яндексе, VK и SoundCloud такого трека не нашлось", null)
                 if (t === orig && !t.playable) throw Unavailable("Трек недоступен, в других сервисах он не нашёлся", null)
                 if (t.isVk) {
                     // Запасной путь: весь трек в кэш обычным файлом.
@@ -317,7 +482,7 @@ object PlayerHub {
         return MediaItem.Builder()
             .setMediaId(t.id)
             // Вид источника — в адресе: при том же адресе плеер обновит запись «на месте» и не сменит способ загрузки.
-            .setUri(Uri.Builder().scheme("ym").authority("track").appendPath(t.id).appendQueryParameter("as", (if (asStream(t)) "hls" else "file") + (subs[t.id]?.id ?: "")).build())
+            .setUri(if (viaSp(t)) Uri.Builder().scheme(SP).authority("track").appendPath(t.id).appendQueryParameter("ms", "${t.durationMs ?: 0}").build() else Uri.Builder().scheme("ym").authority("track").appendPath(t.id).appendQueryParameter("as", (if (asStream(t)) "hls" else "file") + (subs[t.id]?.id ?: "")).build())
             .setMimeType(if (asStream(t)) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
             .setMediaMetadata(
                 MediaMetadata.Builder()
@@ -350,12 +515,24 @@ object PlayerHub {
                 }
             }
             if (isPlaying) { retries = 0; userPick = null }
-            _position.value = player.currentPosition
+            _position.value = if (sp?.began == false) 0 else player.currentPosition
+        }
+
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            val own = new.positionMs == spOwnSeek
+            spOwnSeek = -1
+            // Перемотали мы или кнопками уведомления — Spotify должен узнать.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !own && old.mediaItemIndex == new.mediaItemIndex && sp?.started == true) spSend("seek", new.positionMs)
+        }
+
+        override fun onVolumeChanged(volume: Float) {
+            // Таймер сна затихает плавно и для Spotify.
+            if (sp?.began == true) Sp.send("volume", buildJsonObject { put("v", volume) })
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            _buffering.value = state == Player.STATE_BUFFERING
-            if (state == Player.STATE_READY) _duration.value = player.duration.coerceAtLeast(0)
+            _buffering.value = state == Player.STATE_BUFFERING || (sp?.began == false && player.playWhenReady && !_ad.value)
+            if (state == Player.STATE_READY) _duration.value = sp?.let { _current.value?.durationMs } ?: player.duration.coerceAtLeast(0)
             if (state == Player.STATE_ENDED) {
                 finishListening(completed = true) // доиграли последний трек
                 // Очередь кончилась — как в Яндексе, продолжаем волной по последнему треку.
@@ -372,6 +549,7 @@ object PlayerHub {
                 feedback("trackFinished", prev, (_duration.value / 1000.0))
             }
             finishListening(completed = auto)
+            spOnTrack(item)
             Loudness.start(item?.mediaId)
             startListening(item?.mediaId?.let { tracks[it] })
             syncQueue()
@@ -390,6 +568,7 @@ object PlayerHub {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            sp?.takeIf { !spQuiet }?.let { if (!it.started) { if (playWhenReady) spStart() } else spSend(if (playWhenReady) "resume" else "pause") }
             // Таймер «в конце трека» сработал.
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 player.pauseAtEndOfMediaItems = false
@@ -728,7 +907,7 @@ object PlayerHub {
         val recent = _queue.value.takeLast(300).map { it.id }.toSet()
         val out = mutableListOf<Track>()
         if (vkSeeded) {
-            val seeds = _queue.value.takeLast(3).reversed().filter { it.isVk || it.isSc }
+            val seeds = _queue.value.takeLast(3).reversed().map { spTwin[it.id] ?: it }.filter { it.isVk || it.isSc }
             for (s in seeds) {
                 for (t in runCatching { if (s.isSc) Sc.related(s.id) else Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id } && !Blocked.has(t)) out += t
                 if (out.size >= 6) break
@@ -789,15 +968,22 @@ object PlayerHub {
      * Очередь доиграла — продолжаем похожими на последний трек. Прежние треки остаются
      * в очереди («Назад» вернёт к ним). Яндекс — станция track:<id>, VK — похожие из VK.
      */
-    fun startTrackWave(t: Track) {
-        if (t.id.startsWith("local:")) return
+    fun startTrackWave(from: Track) {
+        if (from.id.startsWith("local:")) return
         dropOffline()
-        val title = "Моя волна · " + t.title
+        val title = "Моя волна · " + from.title
         scope.launch {
             try {
                 _error.value = null
                 _buffering.value = true
                 val list: List<Track>
+                var t = from
+                if (t.isSp) {
+                    // У Spotify похожее не спрашиваем: ведём волну от такого же трека в другом сервисе.
+                    val w = ru.ruketsu.sonora.data.Wanted(t.artists.firstOrNull()?.name.orEmpty(), t.title, t.durationMs ?: 0)
+                    t = subs[t.id] ?: spTwin[t.id] ?: findAnywhere(w).first ?: throw IllegalStateException("Похожие не нашлись: этого трека нет в Яндексе, VK и SoundCloud")
+                    spTwin[from.id] = t
+                }
                 if (t.isVk || t.isSc) {
                     vkWave = false
                     vkSeeded = true
@@ -950,7 +1136,7 @@ object PlayerHub {
                 _buffering.value = false
             }
             // Пока есть сеть — дособираем граф похожести для треков Яндекса.
-            val yandex = playable.filter { !it.isLocal && !it.isVk && !it.isSc }.map { it.id }
+            val yandex = playable.filter { it.isYa }.map { it.id }
             if (yandex.isNotEmpty()) runCatching { Local.similarBackfill(yandex, 25) }
         }
     }
@@ -975,7 +1161,7 @@ object PlayerHub {
                 val seed = q.lastOrNull()?.id
                 val keys = Local.waveNext(livePool(), seed, q.takeLast(60).map { it.id }, 5)
                 var batch = keys.mapNotNull { ownTracks[it] }
-                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) batch = mixNew(batch, seed)
+                if (ownNovelty > 0f && seed != null && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:") && !seed.startsWith("sp:")) batch = mixNew(batch, seed)
                 if (_own.value != null) player.addMediaItems(batch.map(::mediaItem))
             }
         }
@@ -1073,6 +1259,10 @@ object PlayerHub {
             runCatching { Sc.toggleLike(t) }.onFailure { _error.value = it.text() }
             return
         }
+        if (t.isSp) {
+            scope.launch { runCatching { Sp.toggleLike(t) }.onFailure { _error.value = it.text() } }
+            return
+        }
         if (t.isVk) {
             scope.launch { runCatching { Vk.toggleLike(t) }.onFailure { _error.value = it.text() } }
             return
@@ -1092,7 +1282,7 @@ object PlayerHub {
 
     fun dislikeCurrent() {
         val t = _current.value ?: return
-        scope.launch { runCatching { Ym.dislikeTrack(t.id) } }
+        if (t.isYa) scope.launch { runCatching { Ym.dislikeTrack(t.id) } }
         next()
     }
 

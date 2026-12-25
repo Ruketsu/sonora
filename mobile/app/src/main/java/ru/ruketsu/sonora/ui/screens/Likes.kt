@@ -127,20 +127,26 @@ fun LikesScreen() {
     val likes = rememberLoad(account?.account?.uid, reloadTick) { if (account == null) emptyList() else Ym.likedTracks() }
     var source by rememberSaveable { mutableStateOf(0) } // 0 — все, 1 — Яндекс, 2 — VK
     val sc by ru.ruketsu.sonora.data.Sc.mine.collectAsState()
-    val ready = account != null || vkUser != null || sc.isNotEmpty()
+    val spUser by ru.ruketsu.sonora.data.Sp.user.collectAsState()
+    val spMine by ru.ruketsu.sonora.data.Sp.mine.collectAsState()
+    val spAll = spMine.orEmpty()
+    val ready = account != null || vkUser != null || sc.isNotEmpty() || spUser != null
 
     // Яндекс + «Мои аудиозаписи» VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
     val ya = likes.data
     val vk = vkMine.orEmpty()
     val seen = ya.orEmpty().map { dupKey(it) }.toSet()
     val vkOnly = vk.filter { dupKey(it) !in seen }
+    val seenAll = seen + vkOnly.map { dupKey(it) }
+    val spOnly = spAll.filter { dupKey(it) !in seenAll }
     val merged: List<Track>? = when {
         account != null && ya == null -> null
         vkUser != null && vkMine == null && account == null -> null
         source == 1 -> ya.orEmpty()
         source == 2 -> vk
         source == 3 -> sc
-        else -> ya.orEmpty() + vkOnly + sc
+        source == 4 -> spAll
+        else -> ya.orEmpty() + vkOnly + spOnly + sc
     }
 
     var open by rememberSaveable { mutableStateOf<String?>(null) } // раздел из меню ⋮: давно/ещё/статистика/умные/волна
@@ -194,9 +200,9 @@ fun LikesScreen() {
             PageBar("Мне нравится") {
                 ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Search, "Найти в списке", tint = if (searching) Accent else MaterialTheme.colorScheme.onSurface) { searching = !searching; if (!searching) filter = "" }
             }
-            LikesHero(ya?.size ?: 0, vk.size, sc.size, account != null, vkUser != null, all.size, all.sumOf { it.durationMs ?: 0 })
+            LikesHero(ya?.size ?: 0, vk.size, sc.size, spAll.size, account != null, vkUser != null, all.size, all.sumOf { it.durationMs ?: 0 })
             LikesActions(all, shown, sort, { sort = it }, { open = it }) { reloadTick++ }
-            val sources = listOfNotNull(0 to "Все", (1 to "Яндекс").takeIf { account != null }, (2 to "VK").takeIf { vkUser != null }, (3 to "SoundCloud").takeIf { sc.isNotEmpty() })
+            val sources = listOfNotNull(0 to "Все", (1 to "Яндекс").takeIf { account != null }, (2 to "VK").takeIf { vkUser != null }, (3 to "SoundCloud").takeIf { sc.isNotEmpty() }, (4 to "Spotify").takeIf { spUser != null })
             if (sources.size > 2) PickChips(sources.map { it.second }, sources.indexOfFirst { it.first == source }) { source = sources[it].first }
             if (searching) ListSearch(filter, { filter = it }) { searching = false }
             if (source == 0 && vk.size > vkOnly.size) {
@@ -212,7 +218,7 @@ fun LikesScreen() {
 
 /** Шапка: плитка с сердцем, сколько треков и сколько из каждого сервиса. */
 @Composable
-private fun LikesHero(ya: Int, vk: Int, sc: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
+private fun LikesHero(ya: Int, vk: Int, sc: Int, sp: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF4D6D), Color(0xFFA83279)))),
@@ -225,6 +231,7 @@ private fun LikesHero(ya: Int, vk: Int, sc: Int, hasYa: Boolean, hasVk: Boolean,
                 if (hasYa) SourceTag("Яндекс $ya", Color(0xFFF2C94C), Color(0xFF1A1500))
                 if (hasVk) SourceTag("VK $vk", Color(0xFF5B8CFF), Color.White)
                 if (sc > 0) SourceTag("SC $sc", SC_ORANGE, Color.White)
+                if (sp > 0) SourceTag("SP $sp", SP_GREEN, Color(0xFF06210F))
             }
         }
     }

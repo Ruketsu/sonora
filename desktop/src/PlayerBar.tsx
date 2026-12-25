@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, artistNames, errText, fmtTime, isLocal, isSc, isVk, Lyrics, Track } from "./api";
+import { api, artistNames, errText, fmtTime, isLocal, isYa, Lyrics, Track } from "./api";
 import { Icon, Loader } from "./components";
 import { clearDlError, coverOf, useDownloads } from "./downloads";
 import { useNav } from "./nav";
@@ -75,13 +75,14 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
             <div className="player-meta" onClick={onTrack} title="Сейчас играет" style={{ cursor: "pointer" }}>
               <div className="player-title">
                 {t.title}
+                {p.ad && <span className="badge" title="Бесплатный Spotify: трек начнётся после рекламы">реклама Spotify</span>}
                 {p.sub && <span className="badge" title={`Трек недоступен — играет такой же из ${p.sub}`}>из {p.sub}</span>}
               </div>
               <div className="player-artists">
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id && !isVk(t) && !isLocal(t) && !isSc(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
+                    {a.id && isYa(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -320,7 +321,7 @@ export function NowPlaying({ tab, setTab, onClose, onKaraoke, onEq }: { tab: NpT
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
-                    {a.id && !isVk(t) && !isLocal(t) && !isSc(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
+                    {a.id && isYa(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
                   </span>
                 ))}
               </div>
@@ -459,7 +460,7 @@ function useLyrics(t: Track | undefined) {
     setLyr(undefined);
     setErr(null);
     if (!t) return;
-    if (isLocal(t) || isVk(t) || isSc(t)) {
+    if (!isYa(t)) {
       setLyr(null); // у своих файлов текста из сервиса нет
       return;
     }

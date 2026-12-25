@@ -1,6 +1,8 @@
 package ru.ruketsu.sonora.ui
 
 import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.isSp
+import ru.ruketsu.sonora.data.isYa
 import ru.ruketsu.sonora.data.src
 import ru.ruketsu.sonora.data.canDownload
 import androidx.compose.ui.graphics.Brush
@@ -146,6 +148,10 @@ object Routes {
     fun sc(tab: Int) = "soundcloud/$tab"
     const val SC_PLAYLIST = "scplaylist/{id}"
     fun scPlaylist(id: Long) = "scplaylist/$id"
+    const val SP_TAB = "spotify/{tab}"
+    fun sp(tab: Int) = "spotify/$tab"
+    const val SP_LIST = "splist/{uri}"
+    fun spList(uri: String) = "splist/" + android.net.Uri.encode(uri)
     const val LISTS = "lists"
     fun myList(id: String) = "mylist/$id"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
@@ -375,15 +381,15 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
             } else if (t.canDownload) {
                 DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
             }
-            if (t.isVk || t.isSc) DropdownMenuItem({ Text("Похожие треки") }, { PlayerHub.startTrackWave(t); onDismiss() })
-            if (t.isSc && t.link != null) {
+            if (t.isVk || t.isSc || t.isSp) DropdownMenuItem({ Text("Похожие треки") }, { PlayerHub.startTrackWave(t); onDismiss() })
+            if ((t.isSc || t.isSp) && t.link != null) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                DropdownMenuItem({ Text("Открыть на SoundCloud") }, {
+                DropdownMenuItem({ Text(if (t.isSp) "Открыть в Spotify" else "Открыть на SoundCloud") }, {
                     runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(t.link))) }
                     onDismiss()
                 })
             }
-            if (!t.isVk && !t.isSc) {
+            if (t.isYa) {
             t.albums.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К альбому") }, { nav.navigate(Routes.album(a.id)); onDismiss() }) }
             t.artists.firstOrNull()?.let { a -> DropdownMenuItem({ Text("К исполнителю") }, { nav.navigate(Routes.artist(a.id)); onDismiss() }) }
             DropdownMenuItem({ Text("Похожие треки") }, {

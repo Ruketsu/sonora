@@ -1,6 +1,7 @@
 package ru.ruketsu.sonora.ui.screens
 
 import ru.ruketsu.sonora.data.Sc
+import ru.ruketsu.sonora.data.Sp
 import ru.ruketsu.sonora.data.playable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -104,6 +105,7 @@ private val SRC = listOf(
     Src("yandex", "Яндекс", Color(0xFFFF8A1E)),
     Src("vk", "VK", Color(0xFF3F7EE8)),
     Src("sc", "SoundCloud", Color(0xFFE2471A)),
+    Src("sp", "Spotify", SP_GREEN),
     Src("files", "Файлы", Color(0xFF2FA36B)),
 )
 
@@ -145,6 +147,8 @@ fun WaveHomeScreen() {
     val buffering by PlayerHub.buffering.collectAsState()
     val scUser by Sc.user.collectAsState()
     val scMine by Sc.mine.collectAsState()
+    val spUser by Sp.user.collectAsState()
+    val spMine by Sp.mine.collectAsState()
     val picked by waveSel.collectAsState()
     val scDown by Sc.down.collectAsState()
     val filters by PlayerHub.waveFilters.collectAsState()
@@ -159,6 +163,7 @@ fun WaveHomeScreen() {
         if (yaReady) add("yandex")
         if (vkUser != null) add("vk")
         if (scUser != null || scMine.isNotEmpty()) add("sc")
+        if (spUser != null) add("sp")
         add("files")
     }
     // Играть можно только из подключённого; если отмечено одно неподключённое — ведём подключать.
@@ -177,6 +182,7 @@ fun WaveHomeScreen() {
     fun connect(key: String) = when (key) {
         "yandex" -> nav.navigate(Routes.YANDEX)
         "vk" -> nav.navigate(Routes.VK)
+        "sp" -> nav.navigate(Routes.sp(0))
         else -> nav.navigate(Routes.sc(0))
     }
 
@@ -191,6 +197,7 @@ fun WaveHomeScreen() {
                     if ("yandex" in sel) addAll(runCatching { Ym.likedTracks() }.getOrDefault(emptyList()))
                     if ("vk" in sel) addAll(vkMine.orEmpty())
                     if ("sc" in sel) addAll(scMine.filter { !it.preview })
+                    if ("sp" in sel) addAll(spMine.orEmpty())
                     if ("files" in sel) {
                         addAll(Downloads.done.value.values.map { it.track })
                         // Папки сканируются при первом заходе в Медиатеку — волне они нужны сразу.
@@ -269,6 +276,7 @@ fun WaveHomeScreen() {
                             only == "yandex" -> if (filters.isEmpty()) "По вашему вкусу в Яндекс Музыке" else filters.joinToString(" · ") { it.second }
                             only == "vk" -> "Рекомендации VK Музыки"
                             only == "sc" -> "Ваши лайки SoundCloud"
+                            only == "sp" -> "Ваши любимые треки Spotify"
                             only == "files" -> "Скачанное и свои файлы, без интернета"
                             else -> names.joinToString(", ").replace(", Файлы", ", файлы") + " — вперемешку"
                         },
@@ -550,6 +558,10 @@ fun CollectionHubScreen() {
     val scMine by Sc.mine.collectAsState()
     val vkMine by Vk.mine.collectAsState()
     val scOn = src == "sc" || (src == "all" && (scUser != null || scMine.isNotEmpty()))
+    val spUser by Sp.user.collectAsState()
+    val spMine by Sp.mine.collectAsState()
+    val spLists by Sp.lists.collectAsState()
+    val spOn = src == "sp" || (src == "all" && spUser != null)
     val scPl = rememberLoad(scUser?.id) { Sc.playlists() }
     val personal = rememberLoad(yaReady) { if (yaReady) Ym.personalPlaylists() else emptyList() }
     var scLink by remember { mutableStateOf(false) }
@@ -566,7 +578,7 @@ fun CollectionHubScreen() {
         item { TopHeader() }
         item {
             LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud")) { (k, label) ->
+                items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "sp" to "Spotify")) { (k, label) ->
                     ChipPill(label, src == k) { src = k; Local.setSetting("coll_src", k) }
                 }
             }
@@ -586,7 +598,7 @@ fun CollectionHubScreen() {
                 Text("›", fontSize = 22.sp, color = Muted)
             }
         }
-        if (!yaReady && !vkReady && !scOn) item { Empty("Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.") }
+        if (!yaReady && !vkReady && !scOn && !spOn) item { Empty("Подключите Яндекс Музыку, VK, SoundCloud или Spotify в настройках — здесь появятся плейлисты, альбомы и исполнители.") }
         if (!vkReady && src == "vk") item { ServiceCard("Войти в VK", "Свои аудио, плейлисты и подборки", Icons.Default.LibraryMusic, Color(0xFF2A5BD7)) { nav.navigate(Routes.VK) } }
         if (!yaReady && src == "yandex") item { ServiceCard("Войти в Яндекс Музыку", "Плейлисты, альбомы и исполнители", Icons.Default.LibraryMusic, Color(0xFFB98A12)) { nav.navigate(Routes.YANDEX) } }
         // Треки сервиса — первыми и крупно: раньше их искали под плейлистами.
@@ -597,12 +609,17 @@ fun CollectionHubScreen() {
             if (scUser == null && scMine.isEmpty()) ServiceCard("Подключить SoundCloud", "По ссылке на профиль, без пароля", Icons.Default.Cloud, SC_ORANGE) { scLink = true }
             else ServiceCard("Лайки SoundCloud", "${scMine.size} треков" + (scUser?.let { " · ${it.name}" } ?: ""), Icons.Default.Cloud, SC_ORANGE, scMine) { nav.navigate(Routes.sc(0)) }
         }
+        if (spOn) item {
+            if (spUser == null) ServiceCard("Войти в Spotify", "Подойдёт и бесплатный аккаунт", Icons.Default.GraphicEq, SP_GREEN) { nav.navigate(Routes.sp(0)) }
+            else ServiceCard("Любимое в Spotify", spMine?.let { "${it.size} треков · ${spUser?.name}" } ?: "загружаю…", Icons.Default.Favorite, SP_GREEN, spMine.orEmpty()) { nav.navigate(Routes.sp(0)) }
+        }
+        val spAll = if (spOn) spLists.orEmpty() else emptyList()
         val yaLists = if (ya) mine.data.orEmpty() else emptyList()
         val vkLists = if (vkOn) vkPl.data.orEmpty() else emptyList()
         val scLists = if (scOn) scPl.data.orEmpty() else emptyList()
-        if (src == "all" || yaLists.isNotEmpty() || vkLists.isNotEmpty() || scLists.isNotEmpty()) item {
+        if (src == "all" || yaLists.isNotEmpty() || vkLists.isNotEmpty() || scLists.isNotEmpty() || spAll.isNotEmpty()) item {
             ShelfTitle("Плейлисты", "Все") {
-                nav.navigate(when (src) { "vk" -> Routes.vk(2); "sc" -> Routes.sc(1); "all" -> Routes.LISTS; else -> Routes.yaColl(1) })
+                nav.navigate(when (src) { "vk" -> Routes.vk(2); "sc" -> Routes.sc(1); "sp" -> Routes.sp(1); "all" -> Routes.LISTS; else -> Routes.yaColl(1) })
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (src == "all") {
@@ -611,6 +628,7 @@ fun CollectionHubScreen() {
                 }
                 items(yaLists) { PlaylistCard(it) }
                 items(vkLists) { p -> MediaCard(p.cover, p.title, "VK · ${p.count}") { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) } }
+                items(spAll) { SpListCard(it) }
                 items(scLists) { p -> ScPlaylistCard(p) { nav.navigate(Routes.scPlaylist(p.id)) } }
             }
         }
@@ -622,12 +640,13 @@ fun CollectionHubScreen() {
             ShelfTitle("Исполнители", "Все") { nav.navigate(Routes.yaColl(3)) }
             CardRow(artists.data.orEmpty()) { ArtistCard(it) }
         }
-        if (vkOn || src == "sc") item {
+        if (vkOn || src == "sc" || (src == "sp" && spUser != null)) item {
             ShelfTitle("Ещё в сервисах")
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vkOn) HubLink("Подборки VK", Icons.Default.AutoAwesome, Modifier.weight(1f)) { nav.navigate(Routes.vk(3)) }
                 if (vkOn && src == "vk") HubLink("Поиск в VK", Icons.Default.Search, Modifier.weight(1f)) { nav.navigate(Routes.vk(1)) }
                 if (src == "sc") HubLink("Поиск в SoundCloud", Icons.Default.Search, Modifier.weight(1f)) { nav.navigate(Routes.sc(2)) }
+                if (src == "sp") HubLink("Поиск в Spotify", Icons.Default.Search, Modifier.weight(1f)) { nav.navigate(Routes.sp(2)) }
             }
         }
         val tracks = chart.data?.trackList()?.take(5)
@@ -689,7 +708,9 @@ fun LibraryScreen() {
     val likes = rememberLoad(yaReady) { if (yaReady) Ym.likedTracks() else emptyList() }
     LaunchedEffect(Unit) { if (Local.files.value == null) Local.rescan() }
     val scMine by Sc.mine.collectAsState()
-    val liked = (likes.data.orEmpty() + vkMine.orEmpty() + scMine).distinctBy { it.id }
+    val spUser by Sp.user.collectAsState()
+    val spMine by Sp.mine.collectAsState()
+    val liked = (likes.data.orEmpty() + vkMine.orEmpty() + spMine.orEmpty() + scMine).distinctBy { it.id }
     val downloaded = done.values.sortedByDescending { it.added }.map { it.track }
     val paths = done.values.map { it.file }.toSet()
     val own = files.orEmpty().filter { it.file !in paths }
@@ -699,7 +720,7 @@ fun LibraryScreen() {
         item { TopHeader() }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val services = listOfNotNull(if (yaReady) "Яндекс" else null, if (vkUser != null) "VK" else null, if (scMine.isNotEmpty()) "SoundCloud" else null).joinToString(", ").ifEmpty { "нет сервисов" }
+                val services = listOfNotNull(if (yaReady) "Яндекс" else null, if (vkUser != null) "VK" else null, if (spUser != null) "Spotify" else null, if (scMine.isNotEmpty()) "SoundCloud" else null).joinToString(", ").ifEmpty { "нет сервисов" }
                 LibCard("Мне нравится", "${liked.size} треков · $services", Icons.Default.Favorite, listOf(Color(0xFF8A2E5A), Color(0xFF4B2A8A)), liked) { nav.navigate(Routes.LIKES) }
                 LibCard(
                     "На устройстве",
@@ -771,6 +792,8 @@ fun GlobalSearchScreen(initial: String = "") {
     }
     val yaRes = rememberLoad(query, account != null) { if (query.isBlank() || account == null) null else Ym.search(query, "all") }
     val vkRes = rememberLoad(query, vkUser != null) { if (query.isBlank() || vkUser == null) null else Vk.search(query) }
+    val spUser by Sp.user.collectAsState()
+    val spRes = rememberLoad(query, spUser != null) { if (query.isBlank() || spUser == null) null else Sp.search(query, 15).tracks }
     val scRes = rememberLoad(query) { if (query.isBlank()) null else Sc.search(query) }
     val norm = { s: String -> s.lowercase().replace('ё', 'е') }
     val local = if (query.isBlank()) emptyList() else (done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
@@ -791,10 +814,10 @@ fun GlobalSearchScreen(initial: String = "") {
             )
         }
         LazyRow(contentPadding = PaddingValues(16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "files" to "Файлы")) { (k, label) -> ChipPill(label, src == k) { src = k } }
+            items(listOf("all" to "Все", "yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "sp" to "Spotify", "files" to "Файлы")) { (k, label) -> ChipPill(label, src == k) { src = k } }
         }
         if (query.isBlank()) {
-            Empty("Ищите сразу в Яндекс Музыке, VK, SoundCloud и своих файлах. Трек из поиска играет один, дальше — волна по нему.")
+            Empty("Ищите сразу во всех сервисах и своих файлах. Трек из поиска играет один, дальше — волна по нему.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -823,6 +846,18 @@ fun GlobalSearchScreen(initial: String = "") {
                     items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 } else if (src == "sc") item { LoadBox(scRes) { Empty("Ничего не нашлось") } }
             }
+            if (src == "all" || src == "sp") {
+                val v = spRes.data.orEmpty()
+                if (v.isNotEmpty()) {
+                    item { ShelfTitle("Spotify") }
+                    items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                } else if (src == "sp") item {
+                    if (spUser == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Empty("Для поиска в Spotify нужен вход")
+                        Button(onClick = { nav.navigate(Routes.sp(0)) }) { Text("Войти в Spotify") }
+                    } else LoadBox(spRes) { Empty("Ничего не нашлось") }
+                }
+            }
             if ((src == "all" || src == "files") && local.isNotEmpty()) {
                 item { ShelfTitle("На телефоне") }
                 items(local) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
@@ -842,7 +877,7 @@ fun EqualizerScreen() {
     Column(Modifier.fillMaxSize()) {
         BackHeader("Эквалайзер") { Switch(checked = a.eqOn, onCheckedChange = { fx.set(a.copy(eqOn = it)) }, modifier = Modifier.padding(end = 10.dp)) }
         LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
-            item { Text("Работает для всех треков: Яндекс, VK и файлы", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+            item { Text("Работает для всех треков, кроме звука самого Spotify", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp)) }
             item {
                 fx.BANDS.forEachIndexed { i, hz ->
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/remote-schema.json",
+  "identifier": "spotify",
+  "description": "Окно Spotify может только отправить событие в приложение",
+  "windows": ["spotify"],
+  "local": false,
+  "remote": { "urls": ["https://open.spotify.com/*"] },
+  "permissions": ["core:event:allow-emit"]
+}

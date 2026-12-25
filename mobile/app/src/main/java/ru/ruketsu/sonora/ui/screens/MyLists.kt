@@ -143,6 +143,8 @@ fun ListsScreen() {
     val yaReady = YandexSession.account.collectAsState().value != null
     val vkReady = Vk.user.collectAsState().value != null
     val scUser by Sc.user.collectAsState()
+    val spUser by ru.ruketsu.sonora.data.Sp.user.collectAsState()
+    val spLists by ru.ruketsu.sonora.data.Sp.lists.collectAsState()
     val ya = rememberLoad(yaReady) { if (yaReady) Ym.myPlaylists() + runCatching { Ym.likedPlaylists() }.getOrDefault(emptyList()) else emptyList() }
     val vk = rememberLoad(vkReady) { if (vkReady) Vk.playlists() else emptyList() }
     val sc = rememberLoad(scUser?.id) { Sc.playlists() }
@@ -154,7 +156,7 @@ fun ListsScreen() {
     LazyColumn(Modifier.fillMaxSize()) {
         item { PageBar("Плейлисты") }
         item {
-            val chips = listOfNotNull("all" to "Все", "sonora" to "Sonora", if (yaReady) "yandex" to "Яндекс" else null, if (vkReady) "vk" to "VK" else null, if (scUser != null) "sc" to "SoundCloud" else null)
+            val chips = listOfNotNull("all" to "Все", "sonora" to "Sonora", if (yaReady) "yandex" to "Яндекс" else null, if (vkReady) "vk" to "VK" else null, if (scUser != null) "sc" to "SoundCloud" else null, if (spUser != null) "sp" to "Spotify" else null)
             LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(chips) { (k, n) -> ChipPill(n, src == k) { src = k } } }
         }
         if (on("sonora")) {
@@ -182,6 +184,7 @@ fun ListsScreen() {
         part("yandex", "Яндекс Музыка", yaReady, ya) { p -> ListRow(p.title, countText(p.trackCount ?: 0), { CoverImage(p.coverUrl(100), 46.dp) }, onClick = { nav.navigate(Routes.playlist(p.uid, p.kind)) }) }
         part("vk", "VK Музыка", vkReady, vk) { p -> ListRow(p.title, countText(p.count), { CoverImage(p.cover, 46.dp) }, onClick = { nav.navigate(Routes.vkPlaylist(p.owner_id, p.id, p.access_key, p.title, p.cover)) }) }
         part("sc", "SoundCloud", scUser != null, sc) { p -> ListRow(p.title, countText(p.count), { CoverImage(p.cover, 46.dp) }, onClick = { nav.navigate(Routes.scPlaylist(p.id)) }) }
+        part("sp", "Spotify", spUser != null, Load(spLists, null, spLists == null) {}) { p -> ListRow(p.title, (if (p.kind == "album") "альбом · " else "") + p.author, { CoverImage(p.cover, 46.dp) }, onClick = { nav.navigate(Routes.spList(p.uri)) }) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }

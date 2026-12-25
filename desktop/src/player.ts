@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { SC_DOWN, scBlocked, scRecheck, scUsable } from "./scNet";
-import { api, artistNames, Candidate, errText, isLocal, isSc, isVk, localToTrack, Track, trackKey, vkToTrack } from "./api";
+import { api, artistNames, Candidate, errText, isLocal, isSc, isSp, isVk, isYa, localToTrack, SpPlayback, Track, trackKey, vkToTrack } from "./api";
 import { onLiked, syncAutoDownload } from "./autodl";
 import { coverOf, getDownloaded, getDownloadedList } from "./downloads";
 import * as fx from "./audioFx";
@@ -45,6 +45,8 @@ export interface PlayerState {
   sub: string | null;
   /** Нет интернета — вместо волны играет скачанное. */
   offlineWave: boolean;
+  /** Идёт реклама бесплатного Spotify. */
+  ad: boolean;
 }
 
 function loadNum(key: string, def: number) {
@@ -89,6 +91,7 @@ let state: PlayerState = {
   waveFilters: [],
   sub: null,
   offlineWave: false,
+  ad: false,
 };
 audio.volume = state.volume;
 
@@ -137,7 +140,7 @@ function finishPlay(completed = false) {
   api.recordPlay(p.key, played, p.durationMs).then(checkHats).catch(() => {});
 }
 audio.addEventListener("durationchange", () => {
-  if (isFinite(audio.duration)) set({ duration: audio.duration });
+  if (isFinite(audio.duration) && !spNow) set({ duration: audio.duration });
 });
 audio.addEventListener("play", () => set({ playing: true }));
 // В историю — только когда звук реально пошёл: удалённый или недоступный трек туда не попадает.
@@ -156,6 +159,118 @@ audio.addEventListener("error", () => {
   set({ error: "не удалось воспроизвести трек", playing: false });
   // Сеть пропала посреди трека: волна продолжается скачанным.
   if (waving() && !state.offline) void checkNet().then((ok) => !ok && goOffline());
+});
+
+// ---------- звук Spotify ----------
+
+/**
+ * Трек Spotify звучит в его собственном окне, а здесь рядом идёт беззвучная дорожка той же длины:
+ * так очередь, история, таймер сна и медиаклавиши работают как с любым другим треком.
+ */
+let spNow: { id: string; ok?: () => void; fail?: (e: Error) => void } | null = null;
+let sp: { call: <T>(method: string, args?: Record<string, unknown>, ms?: number) => Promise<T>; sounds: () => boolean } | null = null;
+export function connectSp(x: NonNullable<typeof sp>) {
+  sp = x;
+}
+/** Треки, которые Spotify не смог включить, — ищем их в других сервисах. */
+const spFailed = new Set<string>();
+/** Два отказа подряд — дело не в треке: 10 минут Spotify не ждём. */
+let spMisses = 0;
+let spDownUntil = 0;
+/** Когда сами дали команду: сразу после неё состояние Spotify ещё старое. */
+let spAt = 0;
+const spSend = (method: string, args?: Record<string, unknown>) => {
+  spAt = Date.now();
+  void sp?.call(method, args).catch(() => {});
+};
+const spVolume = () => (audio.muted ? 0 : audio.volume);
+
+/** Запас в конце: трек заканчивает сам Spotify, а не наша дорожка. */
+const TAIL = 6;
+let quietUrl: string | null = null;
+function quiet(sec: number) {
+  const rate = 4000;
+  const n = Math.ceil((sec + TAIL) * rate);
+  const b = new Uint8Array(44 + n).fill(128, 44);
+  const v = new DataView(b.buffer);
+  const text = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  v.setUint32(4, 36 + n, true);
+  text(8, "WAVEfmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  text(36, "data");
+  v.setUint32(40, n, true);
+  if (quietUrl) URL.revokeObjectURL(quietUrl);
+  return (quietUrl = URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+}
+
+/** Включает трек и ждёт, пока он действительно зазвучит (перед ним бывает реклама). */
+function spStart(t: Track) {
+  const id = t.id.slice(3);
+  return new Promise<void>((ok, fail) => {
+    spNow = { id, ok, fail };
+    spAt = Date.now();
+    sp!.call("play", { id, volume: spVolume() }, 180_000).catch((e) => spNow?.id === id && spNow.fail?.(e instanceof Error ? e : new Error(String(e))));
+  });
+}
+function spStop() {
+  if (!spNow) return;
+  spNow = null;
+  if (state.ad) set({ ad: false });
+  spSend("stop");
+}
+
+/** События из окна Spotify. */
+export function spPlayback(m: SpPlayback) {
+  const s = spNow;
+  if (!s || (m.id && m.id !== s.id)) return;
+  if (m.t === "error") {
+    if (s.fail) return s.fail(new Error(m.text));
+    spNow = null;
+    audio.pause();
+    return set({ error: m.text, ad: false });
+  }
+  if (m.t === "ended") {
+    if (s.ok) return;
+    spNow = null;
+    audio.pause();
+    audio.removeAttribute("src");
+    return void onEnded();
+  }
+  if (m.ad !== state.ad) set({ ad: m.ad });
+  if (s.ok) {
+    // Ещё ждём звук: кнопка паузы управляет рекламой.
+    if (m.began) {
+      const ok = s.ok;
+      s.ok = s.fail = undefined;
+      spMisses = 0;
+      ok();
+    } else if (m.ad) set({ playing: !m.paused });
+    return;
+  }
+  if (Date.now() - spAt < 1500 || m.buffering) return;
+  // Паузу могли поставить и в самом Spotify, например с телефона.
+  if (m.paused !== audio.paused) {
+    if (m.paused) audio.pause();
+    else void audio.play().catch(() => {});
+  }
+  if (!m.paused && Math.abs(m.ms / 1000 - audio.currentTime) > 1.5) audio.currentTime = m.ms / 1000;
+}
+audio.addEventListener("play", () => spNow && !spNow.ok && spSend("resume"));
+audio.addEventListener("pause", () => spNow && !spNow.ok && spSend("pause"));
+let volTimer: number | undefined;
+audio.addEventListener("volumechange", () => {
+  if (!spNow || volTimer) return;
+  volTimer = window.setTimeout(() => {
+    volTimer = undefined;
+    if (spNow) void sp?.call("volume", { v: spVolume() }).catch(() => {});
+  }, 80);
 });
 
 // ---------- загрузка трека ----------
@@ -202,6 +317,7 @@ export function setSubSource(k: "yandex" | "vk", on: boolean) {
   subSources[k] = on;
 }
 const serviceOf = (t: Track) => (isVk(t) ? "VK" : isSc(t) ? "SoundCloud" : "Яндекса");
+const keyOf = (t: Track) => (isVk(t) ? "vk" : isSc(t) ? "sc" : isSp(t) ? undefined : "yandex");
 
 async function findSub(t: Track): Promise<Track | null> {
   if (isLocal(t) || !t.title || !t.artists[0]?.name) return null;
@@ -209,7 +325,7 @@ async function findSub(t: Track): Promise<Track | null> {
   if (hit !== undefined) return hit;
   // У отрывка длина не настоящая — сравнивать по ней нельзя.
   const ms = t.preview && (t.durationMs ?? 0) <= 31_000 ? 0 : (t.durationMs ?? 0);
-  const { track, failed } = await findAnywhere(t.artists[0].name, t.title, ms, isVk(t) ? "vk" : isSc(t) ? "sc" : "yandex");
+  const { track, failed } = await findAnywhere(t.artists[0].name, t.title, ms, keyOf(t));
   if (track || !failed) subs.set(t.id, track);
   return track;
 }
@@ -229,8 +345,8 @@ export async function findAnywhere(artist: string, title: string, ms: number, sk
   return { track, failed };
 }
 
-/** Адрес звука самого трека или его замены. */
-async function source(t: Track, picked: boolean): Promise<{ raw: string; local: boolean; sub: string | null }> {
+/** Адрес звука самого трека или его замены; `sp` — играет само окно Spotify. */
+async function source(t: Track, picked: boolean): Promise<{ raw: string; local: boolean; sub: string | null; sp?: boolean }> {
   // Свои файлы и скачанные треки играем с диска — без сети и без трафика.
   const file = t.file ?? getDownloaded(t.id)?.file;
   if (file) return { raw: file, local: true, sub: null };
@@ -240,6 +356,12 @@ async function source(t: Track, picked: boolean): Promise<{ raw: string; local: 
     const s = await findSub(t);
     return s && { raw: await url(s), local: false, sub: serviceOf(s) };
   };
+  if (isSp(t)) {
+    if (t.available !== false && sp?.sounds() && !spFailed.has(t.id) && Date.now() > spDownUntil) return { raw: "", local: false, sub: null, sp: true };
+    const r = await viaSub();
+    if (r) return r;
+    throw new Error("В Яндексе, VK и SoundCloud такого трека не нашлось");
+  }
   if (t.preview) {
     const r = await viaSub().catch(() => null);
     if (r) return r; // целый трек лучше отрывка
@@ -377,6 +499,7 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
   if (!t) return;
   const my = ++loadToken;
   finishPlay();
+  spStop();
   audio.pause();
   // Убираем старый файл: иначе, если новый не загрузится, «Играть» продолжит предыдущий трек.
   audio.removeAttribute("src");
@@ -384,10 +507,29 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
   set({ index: i, loading: true, position: 0, duration: (t.durationMs ?? 0) / 1000, error: null, sub: null });
   updateMediaSession(t);
   try {
-    const { raw, local, sub } = await source(t, picked);
+    let src = await source(t, picked);
     if (my !== loadToken) return;
-    set({ offline: local, sub, position: 0 });
-    audio.src = fx.streamSrc(raw);
+    if (src.sp) {
+      try {
+        await spStart(t);
+      } catch (e) {
+        if (my !== loadToken) return;
+        spStop();
+        spFailed.add(t.id);
+        if (++spMisses >= 2) {
+          spMisses = 0;
+          spDownUntil = Date.now() + 600_000;
+        }
+        // Spotify не справился — тот же трек из другого сервиса.
+        src = await source(t, picked).catch(() => {
+          throw e;
+        });
+      }
+      if (my !== loadToken) return;
+    }
+    const { raw, local, sub } = src;
+    set({ offline: local, sub, position: 0, ad: false });
+    audio.src = src.sp ? quiet((t.durationMs ?? 0) / 1000 || 600) : fx.streamSrc(raw);
     playing = { key: t.id, durationMs: t.durationMs ?? 0, maxSec: 0 };
     historyFor = null;
     fx.trackStarted(t.id);
@@ -477,7 +619,7 @@ export async function startOwnWave(title: string, tracks: Track[], novelty = 0) 
     set({ error: errText(e), loading: false });
   }
   // Пока есть сеть, дособираем граф похожести для треков Яндекса — волна станет «плавнее».
-  const yandexIds = playable.filter((t) => !isLocal(t) && !isVk(t) && !isSc(t)).map((t) => t.id);
+  const yandexIds = playable.filter(isYa).map((t) => t.id);
   if (yandexIds.length) api.similarBackfill(yandexIds, 25).catch(() => {});
 }
 
@@ -510,7 +652,7 @@ async function extendOwn() {
     const keys = await api.waveNext(livePool(), seed, session, 5);
     if (!state.own) return;
     let more = keys.map((k) => ownTracks.get(k)).filter((t): t is Track => !!t);
-    if (ownNovelty > 0 && seed && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:")) more = await mixNew(more, seed);
+    if (ownNovelty > 0 && seed && !seed.startsWith("local:") && !seed.startsWith("vk:") && !seed.startsWith("sc:") && !seed.startsWith("sp:")) more = await mixNew(more, seed);
     set({ queue: [...state.queue, ...more] });
   } catch {
     /* повторим на следующем треке */
@@ -657,6 +799,12 @@ export async function startTrackWave(t: Track) {
       return;
     }
     let tracks: Track[];
+    if (isSp(t)) {
+      // У Spotify похожее не спрашиваем: ведём волну от такого же трека в другом сервисе.
+      const same = await findSub(t);
+      if (!same) throw new Error("Похожие не нашлись: этого трека нет в Яндексе, VK и SoundCloud");
+      t = same;
+    }
     if (isVk(t) || isSc(t)) {
       vkWave = false;
       vkSeeded = true;
@@ -730,6 +878,11 @@ async function extendWave() {
 
 export function toggle() {
   if (state.index < 0) return void startWave();
+  // Перед треком идёт реклама Spotify — её можно поставить на паузу.
+  if (spNow?.ok) {
+    if (state.ad) spSend(state.playing ? "pause" : "resume");
+    return;
+  }
   // Трек не загрузился (или ещё грузится) — пробуем загрузить его заново, а не играть прошлый.
   if (!audio.getAttribute("src")) return void (state.loading ? undefined : loadIndex(state.index));
   if (audio.paused) void fx.beforePlay().then(() => audio.play()).catch((e) => set({ error: errText(e) }));
@@ -761,7 +914,7 @@ export function next(manual = true) {
 
 export function prev() {
   if (audio.currentTime > 3 || state.index <= 0) {
-    audio.currentTime = 0;
+    seek(0);
     return;
   }
   void loadIndex(state.index - 1);
@@ -776,6 +929,7 @@ async function onEnded() {
     return;
   }
   if (state.repeat === "one") {
+    if (cur && isSp(cur) && !audio.getAttribute("src")) return void loadIndex(state.index);
     audio.currentTime = 0;
     fx.trackStarted();
     void audio.play();
@@ -785,7 +939,9 @@ async function onEnded() {
 }
 
 export function seek(sec: number) {
-  if (isFinite(sec)) audio.currentTime = sec;
+  if (!isFinite(sec)) return;
+  audio.currentTime = sec;
+  if (spNow && !spNow.ok) spSend("seek", { ms: Math.round(sec * 1000) });
 }
 
 export function setVolume(v: number) {
@@ -858,6 +1014,7 @@ function sleepTick() {
 export function stop() {
   dropOffline();
   vkWave = false;
+  spStop();
   audio.pause();
   finishPlay();
   audio.removeAttribute("src");
@@ -886,13 +1043,20 @@ let yandexLiked = new Set<string>();
 let vkLiked = new Set<string>();
 let vkLikedNames = new Set<string>();
 function union() {
-  return new Set([...yandexLiked, ...vkLiked, ...scLiked]);
+  return new Set([...yandexLiked, ...vkLiked, ...scLiked, ...spLiked]);
 }
 
 let scLiked = new Set<string>();
 /** SoundCloud сообщает свои лайки. */
 export function setScLiked(ids: Set<string>) {
   scLiked = ids;
+  set({ liked: union() });
+}
+
+let spLiked = new Set<string>();
+/** Spotify сообщает свои лайки. */
+export function setSpLiked(ids: Set<string>) {
+  spLiked = ids;
   set({ liked: union() });
 }
 
@@ -913,6 +1077,15 @@ export async function toggleLike(t: Track) {
     try {
       const { scToggleLike } = await import("./sc");
       scToggleLike(t);
+    } catch (e) {
+      set({ error: errText(e) });
+    }
+    return;
+  }
+  if (isSp(t)) {
+    try {
+      const { spToggleLike } = await import("./sp");
+      await spToggleLike(t);
     } catch (e) {
       set({ error: errText(e) });
     }
@@ -947,7 +1120,7 @@ export async function toggleLike(t: Track) {
 export async function dislikeCurrent() {
   const t = currentTrack();
   if (!t) return;
-  api.dislikeTrack(t.id).catch(() => {});
+  if (isYa(t)) api.dislikeTrack(t.id).catch(() => {});
   next(true);
 }
 

@@ -22,8 +22,9 @@ import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useSp } from "./sp";
 
-type Source = "all" | "yandex" | "vk" | "sc";
+type Source = "all" | "yandex" | "vk" | "sc" | "sp";
 
 /** Ключ для склейки одного и того же трека из разных сервисов. */
 function dupKey(t: Track) {
@@ -58,11 +59,18 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
     return { ya, vk: vk.mine ?? [], vkOnly, glued: (vk.mine?.length ?? 0) - vkOnly.length };
   }, [likes.data, vk.mine]);
   const sc = useSc();
+  const sp = useSp();
+  const spMine = sp.mine ?? [];
+  // Те же песни в Spotify, что уже есть в Яндексе или VK, второй раз не показываем.
+  const spOnly = useMemo(() => {
+    const seen = new Set([...merged.ya, ...merged.vkOnly].map(dupKey));
+    return (sp.mine ?? []).filter((t) => !seen.has(dupKey(t)));
+  }, [merged, sp.mine]);
   const all = useMemo(
-    () => (source === "yandex" ? merged.ya : source === "vk" ? merged.vk : source === "sc" ? sc.mine : [...merged.ya, ...merged.vkOnly, ...sc.mine]),
-    [source, merged, sc.mine],
+    () => (source === "yandex" ? merged.ya : source === "vk" ? merged.vk : source === "sc" ? sc.mine : source === "sp" ? spMine : [...merged.ya, ...merged.vkOnly, ...spOnly, ...sc.mine]),
+    [source, merged, sc.mine, sp.mine, spOnly],
   );
-  const ready = yandexReady || vkReady || sc.mine.length > 0;
+  const ready = yandexReady || vkReady || sc.mine.length > 0 || !!sp.user;
   const loading = (yandexReady && likes.data == null) || (vkReady && vk.mine == null);
 
   return (
@@ -71,10 +79,11 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
         <h1 className="page-title">Мне нравится</h1>
         <Chips
           items={[
-            ["all", `Все · ${merged.ya.length + merged.vkOnly.length + sc.mine.length}`],
+            ["all", `Все · ${merged.ya.length + merged.vkOnly.length + spOnly.length + sc.mine.length}`],
             ...(yandexReady ? ([["yandex", `Яндекс · ${merged.ya.length}`]] as const) : []),
             ...(vkReady ? ([["vk", `VK · ${merged.vk.length}`]] as const) : []),
             ...(sc.mine.length ? ([["sc", `SoundCloud · ${sc.mine.length}`]] as const) : []),
+            ...(sp.user ? ([["sp", `Spotify · ${spMine.length}`]] as const) : []),
           ]}
           value={source}
           onPick={setSource}

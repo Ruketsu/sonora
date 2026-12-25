@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, canDownload, errText, fmtTime, isLocal, isSc, isVk, Track } from "./api";
+import { api, canDownload, errText, fmtTime, isSc, isSp, isLocal, isVk, isYa, Track } from "./api";
 import { cancelDownloads, coverOf, download, removeDownload, useDownloads } from "./downloads";
 import { AddDialog } from "./ListsView";
 import { SRC_TAG, srcOf } from "./mylists";
@@ -434,7 +434,7 @@ function TrackMenu({
             ) : canDownload(track) ? (
               <button onClick={act(() => download([track]))}>Скачать</button>
             ) : null)}
-          {(isVk(track) || isSc(track)) && <button onClick={act(() => void startTrackWave(track))}>Похожие треки</button>}
+          {(isVk(track) || isSc(track) || isSp(track)) && <button onClick={act(() => void startTrackWave(track))}>Похожие треки</button>}
           <button onClick={() => setAdding(true)}>Добавить в плейлист…</button>
           {track.albums[0]?.id && (
             <button onClick={act(() => nav.go({ name: "album", id: track.albums[0].id }))}>К альбому</button>
@@ -444,7 +444,7 @@ function TrackMenu({
               К исполнителю
             </button>
           )}
-          {!isLocal(track) && !isVk(track) && !isSc(track) && <button
+          {isYa(track) && <button
             onClick={() =>
               api
                 .similarTracks(track.id)

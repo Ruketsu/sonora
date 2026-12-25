@@ -7,16 +7,18 @@ import { useNav } from "./nav";
 import { isMyWave, isVkWave, setWaveFilters, startOwnWave, startVkWave, startWave, toggle, usePlayer } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useSp } from "./sp";
 import { Cat } from "./Cat";
 import { useCatPrefs } from "./catPrefs";
 import { useScDown } from "./scNet";
 
 /** Источники волны на главной. */
-type Src = "yandex" | "vk" | "sc" | "files";
+type Src = "yandex" | "vk" | "sc" | "sp" | "files";
 const SRC: { key: Src; name: string; color: string }[] = [
   { key: "yandex", name: "Яндекс", color: "#ff8a1e" },
   { key: "vk", name: "VK", color: "#3f7ee8" },
   { key: "sc", name: "SoundCloud", color: "#e2471a" },
+  { key: "sp", name: "Spotify", color: "#1fb45a" },
   { key: "files", name: "Файлы", color: "#2fa36b" },
 ];
 const SEL_KEY = "wave_srcs";
@@ -85,6 +87,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const p = usePlayer();
   const vk = useVk();
   const sc = useSc();
+  const sp = useSp();
   const chosen = usePicked();
   const scDown = useScDown();
   const [filterOpen, setFilterOpen] = useState(false);
@@ -94,7 +97,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const forYou = useAsync(() => (yandexReady ? api.stations() : Promise.resolve([] as StationInfo[])), [yandexReady]);
   const all = useAsync(() => (yandexReady ? api.stationsAll() : Promise.resolve([] as StationInfo[])), [yandexReady]);
 
-  const connected: Src[] = SRC.map((x) => x.key).filter((k) => (k === "yandex" ? yandexReady : k === "vk" ? !!vk.user : k === "sc" ? !!sc.user || sc.mine.length > 0 : true));
+  const connected: Src[] = SRC.map((x) => x.key).filter((k) => (k === "yandex" ? yandexReady : k === "vk" ? !!vk.user : k === "sc" ? !!sc.user || sc.mine.length > 0 : k === "sp" ? !!sp.user : true));
   const sel = connected.filter((k) => chosen.includes(k));
   const names = SRC.filter((x) => sel.includes(x.key)).map((x) => x.name);
   const only = sel.length === 1 ? sel[0] : null;
@@ -103,7 +106,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const mine = p.offlineWave || (only === "yandex" ? !!p.wave : only === "vk" ? isVkWave() && p.own?.title === "Волна VK" : sel.length > 0 && p.own?.title === ownTitle);
   const playingHere = mine && p.playing;
 
-  const connect = (k: Src) => (k === "yandex" ? nav.go({ name: "collection", tab: "playlists" }) : k === "vk" ? nav.go({ name: "vk" }) : nav.go({ name: "sc" }));
+  const connect = (k: Src) => (k === "yandex" ? nav.go({ name: "collection", tab: "playlists" }) : k === "vk" ? nav.go({ name: "vk" }) : nav.go({ name: k === "sp" ? "sp" : "sc" }));
   const toggleSrc = (k: Src) => {
     setHint(null);
     if (!connected.includes(k)) {
@@ -150,6 +153,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
       if (sel.includes("yandex")) add(await api.likedTracks().catch(() => [] as Track[]));
       if (sel.includes("vk")) add(vk.mine ?? []);
       if (sel.includes("sc")) add(sc.mine);
+      if (sel.includes("sp")) add(sp.mine ?? []);
       if (sel.includes("files")) {
         add(getDownloadedList());
         add((await api.localScan().catch(() => [])).map(localToTrack));
@@ -181,6 +185,8 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
           ? "Рекомендации VK Музыки"
           : only === "sc"
             ? "Ваши лайки SoundCloud"
+            : only === "sp"
+              ? "Ваши любимые треки Spotify"
             : only === "files"
               ? "Скачанное и свои файлы, без интернета"
               : names.join(", ").replace(", Файлы", ", файлы") + " — вперемешку";

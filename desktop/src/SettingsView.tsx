@@ -4,6 +4,7 @@ import { unblockArtist, unblockTrack, useBlocked } from "./blocked";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { loadDownloads, useDownloads } from "./downloads";
 import { ScLinkDialog, ScProxyDialog } from "./ScView";
+import { spLogout, useSp } from "./sp";
 import { scDisconnect, useSc } from "./sc";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -473,6 +474,7 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
   const nav = useNav();
   const vk = useVk();
   const sc = useSc();
+  const sp = useSp();
   const [scLink, setScLink] = useState(false);
   const [proxyOpen, setProxyOpen] = useState(false);
   const scProxy = useScProxy();
@@ -534,6 +536,25 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
           </button>
         ),
       )}
+      {row(
+        <span className="acc-badge sp">SP</span>,
+        sp.user?.name ?? "Spotify",
+        sp.error ?? (sp.user ? `${sp.user.premium ? "Premium" : "Бесплатный аккаунт"} · ${sp.own && sp.user.sound ? "звук из Spotify" : "звук из других сервисов"}` : "Подойдёт и бесплатный аккаунт"),
+        sp.user ? (
+          <>
+            <button className="btn" onClick={() => nav.go({ name: "sp" })}>
+              Открыть
+            </button>
+            <button className="btn" onClick={() => void spLogout()}>
+              Выйти
+            </button>
+          </>
+        ) : (
+          <button className="btn primary" onClick={() => nav.go({ name: "sp" })}>
+            Войти
+          </button>
+        ),
+      )}
       {scLink && <ScLinkDialog onClose={() => setScLink(false)} />}
       {row(
         <span className="acc-badge sc">⇄</span>,
@@ -553,7 +574,7 @@ function AccountsCard({ sec, yandex }: { sec: SecProps; yandex: YandexAccountInf
         </label>,
       )}
       <p className="muted small">
-        🔒 Пароли Sonora не видит: вход идёт на страницах Яндекса и VK, на этом компьютере хранится только токен доступа.
+        🔒 Пароли Sonora не видит: вход идёт на страницах Яндекса, VK и Spotify, на этом компьютере хранится только токен доступа.
       </p>
     </section>
   );

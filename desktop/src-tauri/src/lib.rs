@@ -14,6 +14,7 @@ mod downloads;
 mod local;
 mod vk;
 mod sc;
+mod sp;
 mod stream;
 mod discord;
 mod hotkeys;
@@ -601,7 +602,20 @@ pub fn run() {
             sc::sc_playlists,
             sc::sc_playlist,
             sc::sc_file,
+            sp::sp_start,
+            sp::sp_open_login,
+            sp::sp_show,
+            sp::sp_hide,
+            sp::sp_reload,
+            sp::sp_call,
+            sp::sp_logout,
         ])
+        .on_window_event(|w, e| {
+            // Скрытое окно Spotify не должно держать приложение после закрытия главного.
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
+                w.app_handle().exit(0);
+            }
+        })
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");
 }

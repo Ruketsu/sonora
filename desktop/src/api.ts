@@ -35,14 +35,14 @@ export interface Track {
   contentWarning?: string | null;
   lyricsInfo?: { hasAvailableSyncLyrics: boolean; hasAvailableTextLyrics: boolean } | null;
   /** Откуда трек. Нет поля — Яндекс Музыка. */
-  source?: "yandex" | "local" | "vk" | "sc";
+  source?: "yandex" | "local" | "vk" | "sc" | "sp";
   /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
   vkId?: string;
   /** Путь к файлу для своих локальных треков. */
   file?: string;
   /** Обложка из тегов локального файла. */
   localCover?: string | null;
-  /** SoundCloud: страница трека. */
+  /** SoundCloud и Spotify: страница трека. */
   link?: string | null;
   /** SoundCloud отдаёт только 30-секундный отрывок. */
   preview?: boolean;
@@ -94,8 +94,40 @@ export function localToTrack(l: LocalTrack): Track {
 export const isLocal = (t: Track) => t.source === "local";
 export const isVk = (t: Track) => t.source === "vk" || t.id.startsWith("vk:");
 export const isSc = (t: Track) => t.source === "sc" || t.id.startsWith("sc:");
-/** Можно ли скачать: SoundCloud сохранять треки не разрешает. */
-export const canDownload = (t: Track) => t.available !== false && !isLocal(t) && !isSc(t);
+export const isSp = (t: Track) => t.source === "sp" || t.id.startsWith("sp:");
+export const isYa = (t: Track) => !isLocal(t) && !isVk(t) && !isSc(t) && !isSp(t);
+/** Можно ли скачать: SoundCloud и Spotify сохранять треки не разрешают. */
+export const canDownload = (t: Track) => t.available !== false && !isLocal(t) && !isSc(t) && !isSp(t);
+
+// ---------- Spotify (shared/spotify-bridge.js) ----------
+
+export interface SpUser {
+  id: string;
+  name: string;
+  avatar?: string | null;
+  premium: boolean;
+  /** Умеет ли это устройство играть защищённый звук Spotify. */
+  sound: boolean;
+}
+export interface SpList {
+  uri: string;
+  kind: "playlist" | "album";
+  title: string;
+  author: string;
+  cover?: string | null;
+}
+export interface SpFull extends SpList {
+  tracks: Track[];
+}
+export interface SpFound {
+  tracks: Track[];
+  lists: SpList[];
+}
+/** События проигрывания из окна Spotify. */
+export type SpPlayback =
+  | { t: "state"; id: string; ad: boolean; began: boolean; paused: boolean; buffering: boolean; ms: number; duration: number }
+  | { t: "ended"; id: string }
+  | { t: "error"; id: string; text: string };
 
 // ---------- SoundCloud (sc-core) ----------
 

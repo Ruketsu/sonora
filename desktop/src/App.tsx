@@ -2,6 +2,8 @@ import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { StatsPage } from "./LikesView";
 import { ScPlaylistView, ScView } from "./ScView";
 import { scInit } from "./sc";
+import { spInit } from "./sp";
+import { SpListView, SpView } from "./SpView";
 import { useScProxy } from "./scNet";
 import { HistoryView } from "./HistoryView";
 import "./discord";
@@ -30,6 +32,7 @@ import { AlbumView, ArtistView, ChartView, CollectionView, PlaylistView, SearchV
 
 void loadDownloads();
 void scInit();
+void spInit();
 void vkCheck();
 
 function useOnline() {
@@ -370,6 +373,10 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <ScView tab={route.tab} />
           ) : route.name === "scPlaylist" ? (
             <ScPlaylistView key={route.id} id={route.id} />
+          ) : route.name === "sp" ? (
+            <SpView tab={route.tab} />
+          ) : route.name === "spList" ? (
+            <SpListView key={route.uri} uri={route.uri} />
           ) : (
             <YandexGate auth={yandex}>
               <YandexRoute route={route} uid={account?.account.uid ?? ""} />
@@ -404,7 +411,7 @@ function SearchPage({ q, yandexReady }: { q: string; yandexReady: boolean }) {
         <GlobalSearchView key={q} q={q} yandexReady={yandexReady} />
       ) : (
         <div className="page">
-          <div className="empty">Ищите треки, исполнителей и альбомы сразу в Яндекс Музыке, VK и своих файлах.</div>
+          <div className="empty">Ищите треки, исполнителей и альбомы сразу во всех подключённых сервисах и своих файлах.</div>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, isLocal, isSc, isVk, Track } from "./api";
+import { api, isLocal, isSc, isSp, isVk, Track } from "./api";
 
 /** Плейлисты Sonora: треки из любых сервисов и свои файлы вместе. Хранятся на этом устройстве. */
 export interface MyList {
@@ -71,8 +71,8 @@ export const moveTrack = (id: string, from: number, to: number) =>
     return { ...l, tracks };
   });
 
-export type SrcKey = "yandex" | "vk" | "sc" | "file";
-export const srcOf = (t: Track): SrcKey => (isLocal(t) ? "file" : isVk(t) ? "vk" : isSc(t) ? "sc" : "yandex");
-export const SRC_TAG: Record<SrcKey, [tag: string, name: string]> = { yandex: ["Я", "Яндекс"], vk: ["VK", "VK"], sc: ["SC", "SoundCloud"], file: ["файл", "файлы"] };
+export type SrcKey = "yandex" | "vk" | "sc" | "sp" | "file";
+export const srcOf = (t: Track): SrcKey => (isLocal(t) ? "file" : isVk(t) ? "vk" : isSc(t) ? "sc" : isSp(t) ? "sp" : "yandex");
+export const SRC_TAG: Record<SrcKey, [tag: string, name: string]> = { yandex: ["Я", "Яндекс"], vk: ["VK", "VK"], sc: ["SC", "SoundCloud"], sp: ["SP", "Spotify"], file: ["файл", "файлы"] };
 /** Источники плейлиста в постоянном порядке. */
 export const sourcesOf = (l: MyList) => (Object.keys(SRC_TAG) as SrcKey[]).filter((k) => l.tracks.some((t) => srcOf(t) === k));

@@ -6,12 +6,13 @@ import { useNav } from "./nav";
 import { playTracks } from "./player";
 import { useVk } from "./vk";
 import { useSc } from "./sc";
+import { useSp } from "./sp";
 import { ScLinkDialog } from "./ScView";
 import { countText, Mosaic } from "./ListsView";
 import { useMyLists } from "./mylists";
 import { ChartPreview } from "./views";
 
-type Src = "all" | "yandex" | "vk" | "sc";
+type Src = "all" | "yandex" | "vk" | "sc" | "sp";
 
 /** Горизонтальная полка карточек с заголовком и ссылкой «Все ›». */
 function Shelf({ title, more, onMore, children }: { title: string; more?: string; onMore?: () => void; children: ReactNode }) {
@@ -48,6 +49,8 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
   const vkOn = vkReady && (src === "all" || src === "vk");
   const sc = useSc();
   const scOn = src === "sc" || (src === "all" && (!!sc.user || sc.mine.length > 0));
+  const sp = useSp();
+  const spOn = src === "sp" || (src === "all" && !!sp.user);
   const scPl = useAsync(() => (sc.user ? api.scPlaylists(sc.user.id) : Promise.resolve([] as ScPlaylist[])), [sc.user?.id]);
   const [link, setLink] = useState(false);
   const none = Promise.resolve([] as never[]);
@@ -73,6 +76,7 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
               ["yandex", "Яндекс"],
               ["vk", "VK"],
               ["sc", "SoundCloud"],
+              ["sp", "Spotify"],
             ] as const
           ).map(([k, label]) => (
             <button key={k} className={"chip" + (src === k ? " on" : "")} onClick={() => pick(k)}>
@@ -84,7 +88,7 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
 
       {link && <ScLinkDialog onClose={() => setLink(false)} />}
       {/* Треки сервисов — первыми и крупно: раньше их искали под плейлистами. */}
-      {(vkOn || scOn || (src === "vk" && !vkReady)) && (
+      {(vkOn || scOn || spOn || (src === "vk" && !vkReady)) && (
         <div className="lib-cards svc">
           {vkOn && (
             <ServiceCard cls="svc-vk" icon="music" title="Мои аудио VK" sub={vk.mine ? `${vk.mine.length} треков · они же лайки VK` : "загружаю…"} tracks={vk.mine ?? []} onOpen={() => nav.go({ name: "vk", tab: "mine" })} />
@@ -96,16 +100,23 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
             ) : (
               <ServiceCard cls="svc-sc" icon="heart" title="Лайки SoundCloud" sub={`${sc.mine.length} треков${sc.user ? ` · ${sc.user.name}` : ""}`} tracks={sc.mine} onOpen={() => nav.go({ name: "sc", tab: "likes" })} />
             ))}
+          {spOn &&
+            (sp.user ? (
+              <ServiceCard cls="svc-sp" icon="heart" title="Любимое в Spotify" sub={sp.mine ? `${sp.mine.length} треков · ${sp.user.name}` : "загружаю…"} tracks={sp.mine ?? []} onOpen={() => nav.go({ name: "sp", tab: "likes" })} />
+            ) : (
+              <ServiceCard cls="svc-sp" icon="user" title="Войти в Spotify" sub="Подойдёт и бесплатный аккаунт" onOpen={() => nav.go({ name: "sp" })} />
+            ))}
           {vkOn && <ServiceCard cls="svc-plain" icon="wave" title="Подборки VK" sub="Рекомендации и новинки" onOpen={() => nav.go({ name: "vk", tab: "catalog" })} />}
           {src === "sc" && <ServiceCard cls="svc-plain" icon="search" title="Поиск в SoundCloud" sub="Треки и плейлисты" onOpen={() => nav.go({ name: "sc", tab: "search" })} />}
+          {src === "sp" && sp.user && <ServiceCard cls="svc-plain" icon="search" title="Поиск в Spotify" sub="Треки и плейлисты" onOpen={() => nav.go({ name: "sp", tab: "search" })} />}
         </div>
       )}
 
-      {!yandexReady && !vkReady && !scOn && <div className="empty">Подключите Яндекс Музыку, VK или SoundCloud в настройках — здесь появятся плейлисты, альбомы и исполнители.</div>}
+      {!yandexReady && !vkReady && !scOn && !spOn && <div className="empty">Подключите Яндекс Музыку, VK, SoundCloud или Spotify в настройках — здесь появятся плейлисты, альбомы и исполнители.</div>}
       {loading && !yaLists.length && !(vkPl.data ?? []).length && <Loader />}
 
-      {(src === "all" || (ya && yaLists.length > 0) || (vkOn && (vkPl.data ?? []).length > 0) || (scOn && (scPl.data ?? []).length > 0)) && (
-        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : src === "sc" ? nav.go({ name: "sc", tab: "playlists" }) : src === "all" ? nav.go({ name: "lists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
+      {(src === "all" || (ya && yaLists.length > 0) || (vkOn && (vkPl.data ?? []).length > 0) || (scOn && (scPl.data ?? []).length > 0) || (spOn && (sp.lists ?? []).length > 0)) && (
+        <Shelf title="Плейлисты" more="Все" onMore={() => (src === "vk" ? nav.go({ name: "vk", tab: "playlists" }) : src === "sc" ? nav.go({ name: "sc", tab: "playlists" }) : src === "sp" ? nav.go({ name: "sp", tab: "playlists" }) : src === "all" ? nav.go({ name: "lists" }) : nav.go({ name: "collection", tab: "playlists" }))}>
           {src === "all" && (
             <>
               {my.map((l) => (
@@ -151,6 +162,10 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
           {scOn &&
             (scPl.data ?? []).map((p) => (
               <Card key={"s" + p.id} image={cover(p.cover)} title={p.title} subtitle={`SoundCloud · ${p.count}`} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
+            ))}
+          {spOn &&
+            (sp.lists ?? []).map((p) => (
+              <Card key={p.uri} image={cover(p.cover)} title={p.title} subtitle={`Spotify · ${p.kind === "album" ? "альбом" : p.author}`} onClick={() => nav.go({ name: "spList", uri: p.uri })} />
             ))}
         </Shelf>
       )}
@@ -233,14 +248,15 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
   const nav = useNav();
   const vk = useVk();
   const sc = useSc();
+  const sp = useSp();
   const dl = useDownloads();
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
   const files = useAsync(() => api.localScan().then((l) => l.map(localToTrack)), []);
   const liked = useMemo(() => {
     const ya = likes.data ?? [];
     const seen = new Set(ya.map((t) => t.id));
-    return [...ya, ...(vk.mine ?? []).filter((t) => !seen.has(t.id)), ...sc.mine];
-  }, [likes.data, vk.mine, sc.mine]);
+    return [...ya, ...(vk.mine ?? []).filter((t) => !seen.has(t.id)), ...(sp.mine ?? []), ...sc.mine];
+  }, [likes.data, vk.mine, sp.mine, sc.mine]);
   const downloaded = useMemo(() => getDownloadedList(), [dl.done]);
   const [hist, setHist] = useState<Track[] | null>(null);
   useEffect(() => {
@@ -254,7 +270,7 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
     {
       key: "likes",
       title: "Мне нравится",
-      sub: likes.loading && yandexReady ? "загружаю…" : `${liked.length} треков · ${[yandexReady && "Яндекс", vk.user && "VK", sc.mine.length > 0 && "SoundCloud"].filter(Boolean).join(", ") || "нет сервисов"}`,
+      sub: likes.loading && yandexReady ? "загружаю…" : `${liked.length} треков · ${[yandexReady && "Яндекс", vk.user && "VK", sp.user && "Spotify", sc.mine.length > 0 && "SoundCloud"].filter(Boolean).join(", ") || "нет сервисов"}`,
       icon: "heart",
       cls: "lib-likes",
       tracks: liked,
@@ -324,6 +340,7 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
   const vk = useVk();
   const mine = useAsync(() => (yandexReady ? api.myPlaylists() : Promise.resolve([] as Playlist[])), [yandexReady]);
   const vkPl = useAsync(() => (vk.user ? api.vkPlaylists().then((r) => r.items) : Promise.resolve([] as VkPlaylist[])), [!!vk.user]);
+  const sp = useSp();
   const my = useMyLists();
   if (mini) return null;
   const route = nav.route;
@@ -367,6 +384,13 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
           <SideCover src={vkPlaylistCover(p)} />
           <span className="side-txt">{p.title}</span>
           <span className="src-tag vk">VK</span>
+        </button>
+      ))}
+      {(sp.lists ?? []).filter((p) => p.kind === "playlist").map((p) => (
+        <button key={p.uri} className={"side-item" + (route.name === "spList" && route.uri === p.uri ? " on" : "")} onClick={() => nav.go({ name: "spList", uri: p.uri })} title={p.title}>
+          <SideCover src={cover(p.cover)} />
+          <span className="side-txt">{p.title}</span>
+          <span className="src-tag sp">SP</span>
         </button>
       ))}
     </div>

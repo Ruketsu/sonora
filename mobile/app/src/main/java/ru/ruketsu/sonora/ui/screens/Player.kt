@@ -100,6 +100,7 @@ import ru.ruketsu.sonora.data.Ym
 import ru.ruketsu.sonora.data.artistNames
 import ru.ruketsu.sonora.data.fmtTime
 import ru.ruketsu.sonora.data.isLocal
+import ru.ruketsu.sonora.data.isYa
 import ru.ruketsu.sonora.data.text
 import ru.ruketsu.sonora.player.PlayerHub
 import ru.ruketsu.sonora.player.Sleep
@@ -280,14 +281,16 @@ fun PlayerScreen(onClose: () -> Unit) {
                             val a = track.artists.firstOrNull()
                             when {
                                 a == null || a.name.isBlank() -> {}
-                                a.id.isNotBlank() && !track.isLocal && track.source != "vk" && track.source != "sc" -> { onClose(); nav.navigate(Routes.artist(a.id)) }
+                                a.id.isNotBlank() && track.isYa -> { onClose(); nav.navigate(Routes.artist(a.id)) }
                                 // У VK и своих файлов нет страницы исполнителя — ищем его по имени.
                                 else -> { onClose(); nav.navigate(Routes.search(a.name)) }
                             }
                         },
                     )
                     val subName by PlayerHub.subName.collectAsState()
-                    subName[track.id]?.let { Text("Недоступен — играет такой же из $it", color = Muted, fontSize = 12.sp, maxLines = 1) }
+                    subName[track.id]?.let { Text(if (track.id.startsWith("sp:")) "Играет такой же из $it" else "Недоступен — играет такой же из $it", color = Muted, fontSize = 12.sp, maxLines = 1) }
+                    val ad by PlayerHub.ad.collectAsState()
+                    if (ad) Text("Реклама Spotify — трек начнётся после неё", color = SP_GREEN, fontSize = 12.sp, maxLines = 1)
                 }
                 val ownWave by PlayerHub.own.collectAsState()
                 if (wave != null || ownWave != null) IconButton(onClick = { if (wave != null) PlayerHub.dislikeCurrent() else PlayerHub.neverPlay(track) }) {
@@ -558,7 +561,7 @@ private fun rememberLyrics(trackId: String): Pair<Lyrics?, String> {
         val local = Downloads.get(trackId)?.lyrics
         state = try {
             // У своих файлов («local:…») и треков VK текста из сервиса нет.
-            lyrics = local ?: if (trackId.startsWith("local:") || trackId.startsWith("vk:") || trackId.startsWith("sc:")) null else Ym.lyrics(trackId)
+            lyrics = local ?: if (trackId.startsWith("local:") || trackId.startsWith("vk:") || trackId.startsWith("sc:") || trackId.startsWith("sp:")) null else Ym.lyrics(trackId)
             if (lyrics == null) "none" else "ok"
         } catch (e: Exception) {
             e.text()

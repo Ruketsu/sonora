@@ -22,6 +22,7 @@ import ru.ruketsu.sonora.data.Track
 import ru.ruketsu.sonora.data.artistNames
 import ru.ruketsu.sonora.data.isLocal
 import ru.ruketsu.sonora.data.isSc
+import ru.ruketsu.sonora.data.isSp
 import ru.ruketsu.sonora.data.isVk
 import ru.ruketsu.sonora.player.PlayerHub
 import ru.ruketsu.sonora.ui.*
@@ -31,8 +32,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private fun srcOf(t: Track) = when { t.isLocal -> "files"; t.isVk -> "vk"; t.isSc -> "sc"; else -> "yandex" }
-private val SOURCES = listOf("yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "files" to "Файлы")
+private fun srcOf(t: Track) = when { t.isLocal -> "files"; t.isVk -> "vk"; t.isSc -> "sc"; t.isSp -> "sp"; else -> "yandex" }
+private val SOURCES = listOf("yandex" to "Яндекс", "vk" to "VK", "sc" to "SoundCloud", "sp" to "Spotify", "files" to "Файлы")
 
 /** «Сегодня», «Вчера», «23 декабря», а для прошлых лет — с годом. */
 private fun dayTitle(d: LocalDate, today: LocalDate): String = when {

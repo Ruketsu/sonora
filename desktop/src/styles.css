@@ -4148,3 +4148,82 @@ button.side-lbl:hover,
 button.side-lbl.on {
   color: var(--text);
 }
+
+/* ---------- Spotify ---------- */
+.svc-sp {
+  background: linear-gradient(135deg, #1a9a4b, #123a22);
+}
+.acc-badge.sp {
+  background: #1fb45a;
+  color: #06210f;
+}
+.sico b.sp,
+.src-tag.sp {
+  color: #3ddc7c;
+}
+.sico b.sp {
+  font-size: 12px;
+}
+.sp-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--bg2);
+}
+.sp-bar > img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.sp-bar .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+}
+.sp-plan {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--bg3);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sp-plan.on {
+  background: #1fb45a;
+  color: #06210f;
+}
+.sp-logo {
+  width: 80px;
+  height: 80px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #23c465, #127a3b);
+  color: #06210f;
+}
+.sp-login ul {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.sp-login li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sp-login li svg {
+  flex: none;
+  margin-top: 2px;
+  color: #3ddc7c;
+}

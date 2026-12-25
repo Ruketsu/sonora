@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isSp } from "./api";
 import { bassLevel } from "./audioFx";
 import { getPlayer, subscribe } from "./player";
 
@@ -30,7 +31,9 @@ function listen() {
   const now = Date.now();
   const p = getPlayer();
   if (p.playing && !document.hidden) {
-    const e = bassLevel();
+    // Звук Spotify приложению не слышен — питомец просто качается под музыку.
+    const t = p.queue[p.index];
+    const e = t && isSp(t) && !p.sub ? null : bassLevel();
     if (e !== null) {
       if (e > 0.02 && e > avg * 1.3 && now - lastBeat > 260) {
         lastBeat = now;

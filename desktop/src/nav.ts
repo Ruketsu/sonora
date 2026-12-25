@@ -20,6 +20,8 @@ export type Route =
   | { name: "vkPlaylist"; ownerId: number; id: number; accessKey?: string | null; title: string; cover?: string }
   | { name: "sc"; tab?: "likes" | "playlists" | "search" }
   | { name: "scPlaylist"; id: number }
+  | { name: "sp"; tab?: "likes" | "playlists" | "search" }
+  | { name: "spList"; uri: string }
   | { name: "lists" }
   | { name: "myList"; id: string };
 

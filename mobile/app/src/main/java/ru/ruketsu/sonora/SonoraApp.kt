@@ -21,6 +21,7 @@ class SonoraApp : Application() {
         Ym.init(this)
         ru.ruketsu.sonora.data.Vk.init(this)
         ru.ruketsu.sonora.data.Sc.init(this)
+        ru.ruketsu.sonora.data.Sp.init(this)
         Local.init(this)
         ru.ruketsu.sonora.data.Net.init(this)
         ru.ruketsu.sonora.data.Blocked.init()

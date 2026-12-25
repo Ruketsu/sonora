@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, artistNames, isLocal, isSc, isVk, Track } from "./api";
+import { api, artistNames, isLocal, isSc, isSp, isVk, Track } from "./api";
 import { Chips, FilterInput, Icon, Loader, MoreMenu } from "./components";
 import { coverOf } from "./downloads";
 import { playTracks, usePlayer } from "./player";
 
-type Src = "all" | "yandex" | "vk" | "sc" | "files";
+type Src = "all" | "yandex" | "vk" | "sc" | "sp" | "files";
 type Row = { t: Track; at: number; count: number };
-const srcOf = (t: Track): Src => (isLocal(t) ? "files" : isVk(t) ? "vk" : isSc(t) ? "sc" : "yandex");
+const srcOf = (t: Track): Src => (isLocal(t) ? "files" : isVk(t) ? "vk" : isSc(t) ? "sc" : isSp(t) ? "sp" : "yandex");
 const NAMES: [Src, string][] = [
   ["yandex", "Яндекс"],
   ["vk", "VK"],
   ["sc", "SoundCloud"],
+  ["sp", "Spotify"],
   ["files", "Файлы"],
 ];
 

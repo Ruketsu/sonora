@@ -22,13 +22,14 @@ data class MyList(val id: String = "", val title: String = "", val at: Long = 0,
 }
 
 enum class Source(val tag: String, val title: String, val color: Long) {
-    YANDEX("Я", "Яндекс", 0xFFFFB14A), VK("VK", "VK", 0xFF6EA2FF), SC("SC", "SoundCloud", 0xFFFF7A4D), FILE("файл", "файлы", 0xFF58C793)
+    YANDEX("Я", "Яндекс", 0xFFFFB14A), VK("VK", "VK", 0xFF6EA2FF), SC("SC", "SoundCloud", 0xFFFF7A4D), SP("SP", "Spotify", 0xFF3DDC7C), FILE("файл", "файлы", 0xFF58C793)
 }
 
 val Track.src get() = when {
     isLocal -> Source.FILE
     isVk -> Source.VK
     isSc -> Source.SC
+    isSp -> Source.SP
     else -> Source.YANDEX
 }
 

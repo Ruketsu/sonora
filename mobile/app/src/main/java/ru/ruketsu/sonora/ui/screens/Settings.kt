@@ -125,6 +125,7 @@ private fun SettingsHome() {
     val ya by ru.ruketsu.sonora.data.YandexSession.account.collectAsState()
     val vk by ru.ruketsu.sonora.data.Vk.user.collectAsState()
     val sc by ru.ruketsu.sonora.data.Sc.user.collectAsState()
+    val sp by ru.ruketsu.sonora.data.Sp.user.collectAsState()
     val a by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
     val blocked by ru.ruketsu.sonora.data.Blocked.state.collectAsState()
     val ui by Prefs.ui.collectAsState()
@@ -147,6 +148,7 @@ private fun SettingsHome() {
         R("Аккаунты", Icons.Default.MusicNote, Color(0xFF2787F5), "VK Музыка",
             vk?.let { "${it.first_name} ${it.last_name}".trim() } ?: "не подключено", "аккаунт вход выход vk вк", onClick = { open("accounts") }, badge = "VK"),
         R("Аккаунты", Icons.Default.MusicNote, SC_ORANGE, "SoundCloud", sc?.name ?: "не подключено", "аккаунт soundcloud саундклауд профиль прокси proxy socks", onClick = { open("accounts") }, badge = "SC"),
+        R("Аккаунты", Icons.Default.MusicNote, SP_GREEN, "Spotify", sp?.let { it.name + if (it.premium) " · Premium" else " · бесплатный" } ?: "не подключено", "аккаунт вход выход spotify спотифай premium премиум", onClick = { if (sp == null) nav.navigate(ru.ruketsu.sonora.ui.Routes.sp(0)) else open("accounts") }, badge = "SP"),
         R("Звук", Icons.Default.GraphicEq, Color(0xFF3B2D6B), "Эквалайзер и переход",
             (if (a.eqOn) a.preset else "эквалайзер выключен") + " · переход " + (if (a.crossfade > 0) "${a.crossfade} с" else "выкл"),
             "звук эквалайзер переход кроссфейд пресет бас", onClick = { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }),
@@ -376,6 +378,16 @@ private fun AccountsCard() {
             onLogout = { ru.ruketsu.sonora.data.Sc.disconnect() },
         )
         if (scLink) ScLinkDialog { scLink = false }
+        val sp by ru.ruketsu.sonora.data.Sp.user.collectAsState()
+        val spOwn by ru.ruketsu.sonora.data.Sp.own.collectAsState()
+        AccountRow(
+            badge = "SP", color = SP_GREEN,
+            title = sp?.name ?: "Spotify",
+            sub = sp?.let { (if (it.premium) "Premium" else "Бесплатный") + if (spOwn && it.sound) " · звук из Spotify" else " · звук из других сервисов" } ?: "Подойдёт и бесплатный аккаунт",
+            loggedIn = sp != null,
+            onLogin = { nav.navigate(ru.ruketsu.sonora.ui.Routes.sp(0)) },
+            onLogout = { ru.ruketsu.sonora.data.Sp.logout() },
+        )
         val proxy by ru.ruketsu.sonora.data.Sc.proxy.collectAsState()
         val scDown by ru.ruketsu.sonora.data.Sc.down.collectAsState()
         var proxyOpen by remember { mutableStateOf(false) }

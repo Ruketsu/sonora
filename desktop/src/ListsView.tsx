@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, cover, errText, fmtTime, isLocal, isSc, isVk, Playlist, playlistCover, ScPlaylist, Track, VkPlaylist, vkPlaylistCover } from "./api";
+import { api, cover, errText, fmtTime, isLocal, isSp, isVk, isYa, Playlist, playlistCover, ScPlaylist, Track, VkPlaylist, vkPlaylistCover } from "./api";
 import { Chips, DownloadAll, FilterInput, Icon, Loader, MoreMenu, TrackList, useAsync } from "./components";
 import { coverOf } from "./downloads";
 import { createList, hasTrack, moveTrack, MyList, removeAt, removeList, renameList, sourcesOf, SRC_TAG, SrcKey, toggleInList, useMyLists } from "./mylists";
@@ -9,6 +9,7 @@ import { startOwnWave } from "./player";
 import { useSc } from "./sc";
 import { LinkImportDialog } from "./TransferDialog";
 import { Header, PlayAll } from "./views";
+import { useSp } from "./sp";
 import { useVk } from "./vk";
 
 export function SrcTag({ k }: { k: SrcKey }) {
@@ -86,7 +87,7 @@ function NewRow({ onCreate }: { onCreate: (title: string) => void }) {
   );
 }
 
-type Src = "all" | "sonora" | "yandex" | "vk" | "sc";
+type Src = "all" | "sonora" | "yandex" | "vk" | "sc" | "sp";
 
 /** «Плейлисты»: свои из любых сервисов и ниже — плейлисты каждого сервиса. */
 export function ListsView({ yandexReady }: { yandexReady: boolean }) {
@@ -94,6 +95,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
   const vk = useVk();
   const sc = useSc();
   const my = useMyLists();
+  const sp = useSp();
   const [src, setSrc] = useState<Src>("all");
   const [imp, setImp] = useState(false);
   const none = Promise.resolve([] as never[]);
@@ -104,6 +106,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
   if (yandexReady) chips.push(["yandex", "Яндекс"]);
   if (vk.user) chips.push(["vk", "VK"]);
   if (sc.user) chips.push(["sc", "SoundCloud"]);
+  if (sp.user) chips.push(["sp", "Spotify"]);
   const on = (k: Src) => src === "all" || src === k;
   const part = (k: Src, title: string, s: { loading: boolean; error?: string | null }, n: number, rows: ReactNode) =>
     on(k) && (
@@ -161,6 +164,10 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
         part("sc", "SoundCloud", scPl, (scPl.data ?? []).length, (scPl.data ?? []).map((p) => (
           <Row key={p.id} pic={<Pic src={cover(p.cover)} />} title={p.title} sub={countText(p.count)} onClick={() => nav.go({ name: "scPlaylist", id: p.id })} />
         )))}
+      {sp.user &&
+        part("sp", "Spotify", { loading: !sp.lists }, (sp.lists ?? []).length, (sp.lists ?? []).map((p) => (
+          <Row key={p.uri} pic={<Pic src={cover(p.cover)} />} title={p.title} sub={`${p.kind === "album" ? "альбом · " : ""}${p.author}`} onClick={() => nav.go({ name: "spList", uri: p.uri })} />
+        )))}
     </div>
   );
 }
@@ -168,7 +175,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
 /** Одно окно «Добавить в плейлист» для трека из любого места. */
 export function AddDialog({ track, onClose }: { track: Track; onClose: () => void }) {
   const my = useMyLists();
-  const own = !isLocal(track) && !isVk(track) && !isSc(track);
+  const own = isYa(track);
   const [ya, setYa] = useState<Playlist[] | null>(null);
   const [state, setState] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -212,7 +219,7 @@ export function AddDialog({ track, onClose }: { track: Track; onClose: () => voi
               off={!own || st === "ok" || st === "…"}
               pic={<Pic src={playlistCover(p, 100)} />}
               title={p.title}
-              sub={!own ? (isLocal(track) ? "это свой файл" : `этот трек из ${isVk(track) ? "VK" : "SoundCloud"}`) : st === "ok" ? "добавлено" : st && st !== "…" ? st : countText(p.trackCount ?? 0)}
+              sub={!own ? (isLocal(track) ? "это свой файл" : `этот трек из ${isVk(track) ? "VK" : isSp(track) ? "Spotify" : "SoundCloud"}`) : st === "ok" ? "добавлено" : st && st !== "…" ? st : countText(p.trackCount ?? 0)}
               right={own ? <span className={"pl-mark" + (st === "ok" ? " on" : "")}><Icon name={st === "ok" ? "check" : "plus"} size={16} /></span> : undefined}
               onClick={() => addYa(p)}
             />

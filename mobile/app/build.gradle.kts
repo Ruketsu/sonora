@@ -84,6 +84,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
     implementation("androidx.media3:media3-session:1.7.1")
 
+    // Страница Spotify: мост до загрузки страницы и отдельный профиль.
+    implementation("androidx.webkit:webkit:1.14.0")
+
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
 

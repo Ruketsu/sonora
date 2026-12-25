@@ -50,7 +50,7 @@ data class Track(
     val localCover: String? = null,
     /** VK: полный id «owner_id_id[_access_key]» для audio.getById. */
     val vkId: String? = null,
-    /** SoundCloud: страница трека. */
+    /** SoundCloud и Spotify: страница трека. */
     val link: String? = null,
     /** SoundCloud отдаёт только 30-секундный отрывок. */
     val preview: Boolean = false,
@@ -88,8 +88,11 @@ val Track.isLocal get() = source == "local"
 val Track.isVk get() = source == "vk" || id.startsWith("vk:")
 val Track.isSc get() = source == "sc" || id.startsWith("sc:")
 
-/** Можно ли скачать: SoundCloud сохранять треки не разрешает. */
-val Track.canDownload get() = playable && !isLocal && !isSc
+val Track.isSp get() = source == "sp" || id.startsWith("sp:")
+val Track.isYa get() = !isLocal && !isVk && !isSc && !isSp
+
+/** Можно ли скачать: SoundCloud и Spotify сохранять треки не разрешают. */
+val Track.canDownload get() = playable && !isLocal && !isSc && !isSp
 
 // ---------- этап 2: умные плейлисты, статистика, экспорт (sonora-core) ----------
 
