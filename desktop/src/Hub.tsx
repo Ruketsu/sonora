@@ -91,18 +91,18 @@ export function CollectionHub({ yandexReady }: { yandexReady: boolean }) {
       {(vkOn || scOn || spOn || (src === "vk" && !vkReady)) && (
         <div className="lib-cards svc">
           {vkOn && (
-            <ServiceCard cls="svc-vk" icon="music" title="Мои аудио VK" sub={vk.mine ? `${vk.mine.length} треков · они же лайки VK` : "загружаю…"} tracks={vk.mine ?? []} onOpen={() => nav.go({ name: "vk", tab: "mine" })} />
+            <ServiceCard cls="svc-vk" icon="music" title="Мои аудио VK" sub={vk.mine ? `${countText(vk.mine.length)} · они же лайки VK` : "загружаю…"} tracks={vk.mine ?? []} onOpen={() => nav.go({ name: "vk", tab: "mine" })} />
           )}
           {src === "vk" && !vkReady && <ServiceCard cls="svc-vk" icon="user" title="Войти в VK" sub="Свои аудио, плейлисты и подборки" onOpen={() => nav.go({ name: "vk" })} />}
           {scOn &&
             (!sc.user && !sc.mine.length ? (
               <ServiceCard cls="svc-sc" icon="plus" title="Подключить SoundCloud" sub="По ссылке на профиль, без пароля" onOpen={() => setLink(true)} />
             ) : (
-              <ServiceCard cls="svc-sc" icon="heart" title="Лайки SoundCloud" sub={`${sc.mine.length} треков${sc.user ? ` · ${sc.user.name}` : ""}`} tracks={sc.mine} onOpen={() => nav.go({ name: "sc", tab: "likes" })} />
+              <ServiceCard cls="svc-sc" icon="heart" title="Лайки SoundCloud" sub={`${countText(sc.mine.length)}${sc.user ? ` · ${sc.user.name}` : ""}`} tracks={sc.mine} onOpen={() => nav.go({ name: "sc", tab: "likes" })} />
             ))}
           {spOn &&
             (sp.user ? (
-              <ServiceCard cls="svc-sp" icon="heart" title="Любимое в Spotify" sub={sp.mine ? `${sp.mine.length} треков · ${sp.user.name}` : "загружаю…"} tracks={sp.mine ?? []} onOpen={() => nav.go({ name: "sp", tab: "likes" })} />
+              <ServiceCard cls="svc-sp" icon="heart" title="Любимое в Spotify" sub={sp.mine ? `${countText(sp.mine.length)} · ${sp.user.name}` : "загружаю…"} tracks={sp.mine ?? []} onOpen={() => nav.go({ name: "sp", tab: "likes" })} />
             ) : (
               <ServiceCard cls="svc-sp" icon="user" title="Войти в Spotify" sub="Подойдёт и бесплатный аккаунт" onOpen={() => nav.go({ name: "sp" })} />
             ))}
@@ -270,7 +270,7 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
     {
       key: "likes",
       title: "Мне нравится",
-      sub: likes.loading && yandexReady ? "загружаю…" : `${liked.length} треков · ${[yandexReady && "Яндекс", vk.user && "VK", sp.user && "Spotify", sc.mine.length > 0 && "SoundCloud"].filter(Boolean).join(", ") || "нет сервисов"}`,
+      sub: likes.loading && yandexReady ? "загружаю…" : `${countText(liked.length)} · ${[yandexReady && "Яндекс", vk.user && "VK", sp.user && "Spotify", sc.mine.length > 0 && "SoundCloud"].filter(Boolean).join(", ") || "нет сервисов"}`,
       icon: "heart",
       cls: "lib-likes",
       tracks: liked,

@@ -451,7 +451,7 @@ private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier, rid
         val w = size.width
         val h = size.height
         val s = h / 400f
-        drawRect(Brush.radialGradient(0f to pal.glow.copy(alpha = 0.42f + amp * 0.18f), 0.5f to pal.glow.copy(alpha = 0.12f + amp * 0.06f), 1f to Color.Transparent, center = Offset(w / 2, h * 0.3f), radius = h * 0.42f))
+        drawRect(Brush.radialGradient(0f to pal.glow.copy(alpha = 0.42f + amp * 0.18f), 0.5f to pal.glow.copy(alpha = 0.12f + amp * 0.06f), 1f to Color.Transparent, center = Offset(w / 2, h * 0.33f), radius = h * 0.33f))
         val layers = listOf(Triple(0.61f, 0.9f, pal.layers[0]), Triple(0.72f, 0.95f, pal.layers[1]), Triple(0.85f, 1f, pal.layers[2]))
         val step = maxOf(6f, w / 120f)
         val fx = 6f / w

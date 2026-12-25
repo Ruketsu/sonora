@@ -662,7 +662,8 @@ private fun KaraokeLines(lines: List<LrcLine>, pos: Long, dur: Long) {
 
 /** Обложка, которую можно смахнуть: влево — следующий трек, вправо — предыдущий. */
 @Composable
-private fun SwipeCover(track: Track) {
+private fun SwipeCover(track: Track) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val side = maxWidth
     val x = remember { mutableFloatStateOf(0f) }
     var width by remember { mutableFloatStateOf(1f) }
     val drag = rememberDraggableState { d -> x.floatValue += d }
@@ -683,7 +684,7 @@ private fun SwipeCover(track: Track) {
                 rotationZ = x.floatValue / width * 8f
                 alpha = 1f - (kotlin.math.abs(x.floatValue) / width).coerceIn(0f, 0.6f)
             },
-    ) { TrackCover(track, 360.dp, RoundedCornerShape(20.dp)) }
+    ) { TrackCover(track, side, RoundedCornerShape(20.dp)) }
 }
 
 /** Очередь | История (повторы подряд — одна строка с «×N»). */

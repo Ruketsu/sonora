@@ -1,3 +1,4 @@
+import { countText } from "./ListsView";
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -227,7 +228,7 @@ function AllLikes({ all, reload, onOpen }: { all: Track[]; reload: () => void; o
             (isVk(t) ? `https://vk.com/audio${t.id.slice(3)}` : (t.link ?? `https://music.yandex.ru/track/${t.id}`)),
         })),
       );
-      setMsg(`Сохранено: ${shown.length} треков → ${path}`);
+      setMsg(`Сохранено: ${countText(shown.length)} → ${path}`);
     } catch (e) {
       setMsg(errText(e));
     }
@@ -284,7 +285,7 @@ function AllLikes({ all, reload, onOpen }: { all: Track[]; reload: () => void; o
               <button onClick={() => { setMore(false); onOpen("forgotten"); }}>Давно не слушал</button>
               <button onClick={() => { setMore(false); onOpen("never"); }}>Ещё не слушал</button>
               <button onClick={() => { setMore(false); onOpen("smart"); }}>Умные плейлисты</button>
-              <button onClick={() => { setMore(false); download(all.filter((t) => t.available !== false)); setMsg(`Скачиваю ${all.length} треков`); }}>Скачать все лайки</button>
+              <button onClick={() => { setMore(false); download(all.filter((t) => t.available !== false)); setMsg(`Скачиваю ${countText(all.length)}`); }}>Скачать все лайки</button>
               <label className={"switch" + (auto ? " on" : "")} title="Новые лайки сразу скачиваются для офлайна">
                 <input type="checkbox" checked={auto} onChange={toggleAuto} /> Автоскачивание новых
               </label>
@@ -633,11 +634,13 @@ export function StatsPage({ yandexReady }: { yandexReady: boolean }) {
   const dl = useDownloads();
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
   const files = useAsync(() => api.localScan().then((l) => l.map(localToTrack)), []);
+  // История — чтобы считались и треки, которых нет в лайках.
+  const heard = useAsync(() => api.history(5000).then((l) => l.map((h) => JSON.parse(h.track) as Track)), []);
   const all = useMemo(() => {
     const seen = new Set<string>();
-    return [...(likes.data ?? []), ...(vk.mine ?? []), ...getDownloadedList(), ...(files.data ?? [])].filter((t) => !seen.has(t.id) && !!seen.add(t.id));
+    return [...(likes.data ?? []), ...(vk.mine ?? []), ...getDownloadedList(), ...(files.data ?? []), ...(heard.data ?? [])].filter((t) => !seen.has(t.id) && !!seen.add(t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [likes.data, vk.mine, dl.done, files.data]);
+  }, [likes.data, vk.mine, dl.done, files.data, heard.data]);
   return (
     <div className="page">
       <h1 className="page-title">Статистика</h1>
@@ -661,14 +664,14 @@ function Stats({ all }: { all: Track[] }) {
               <Tile value={hours >= 10 ? Math.round(hours).toString() : hours.toFixed(1)} label="часов музыки" />
               <Tile value={String(sum.totalPlays)} label="прослушиваний" />
               <Tile value={String(sum.playsWeek)} label="за неделю" />
-              <Tile value={`${sum.playedTracks}/${all.length}`} label="лайков слушали" />
+              <Tile value={String(sum.playedTracks)} label="разных треков" />
             </div>
             {sum.since > 0 && <p className="muted">История с {new Date(sum.since * 1000).toLocaleDateString("ru-RU")}</p>}
             {sum.totalPlays === 0 ? (
               <div className="empty">Статистика появится, когда вы послушаете что-нибудь в Sonora.</div>
             ) : (
               <>
-                <h3 className="stats-h">Топ исполнителей</h3>
+                {sum.topArtists.length > 0 && <h3 className="stats-h">Топ исполнителей</h3>}
                 {sum.topArtists.map((a) => (
                   <div key={a.artist} className="bar-row">
                     <span className="bar-label">{a.artist}</span>
@@ -678,8 +681,8 @@ function Stats({ all }: { all: Track[] }) {
                     <span className="muted small">{fmtTime(a.playedMs / 1000)}</span>
                   </div>
                 ))}
-                <h3 className="stats-h">Чаще всего</h3>
-                <TrackList tracks={top.map((t) => t.track!)} numbered />
+                {top.length > 0 && <h3 className="stats-h">Чаще всего</h3>}
+                {top.length > 0 && <TrackList tracks={top.map((t) => t.track!)} numbered />}
               </>
             )}
           </div>

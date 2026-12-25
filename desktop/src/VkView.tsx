@@ -1,3 +1,4 @@
+import { countText } from "./ListsView";
 import { ReactNode, useEffect, useState } from "react";
 import { api, errText, fmtTime, VkItems, VkPlaylist, vkPlaylistCover, vkToTrack } from "./api";
 import { LinkImportDialog, TransferDialog } from "./TransferDialog";
@@ -221,7 +222,7 @@ function PlaylistsGrid({ res, onOpen }: { res: ReturnType<typeof useAsync<VkItem
                 key={`${p.owner_id}_${p.id}`}
                 image={vkPlaylistCover(p)}
                 title={p.title}
-                subtitle={`${p.count} треков`}
+                subtitle={`${countText(p.count)}`}
                 onClick={() => onOpen(p)}
               />
             ))}
@@ -265,7 +266,7 @@ function Catalog() {
                           key={`${p.owner_id}_${p.id}`}
                           image={vkPlaylistCover(p)}
                           title={p.title}
-                          subtitle={p.count ? `${p.count} треков` : undefined}
+                          subtitle={p.count ? `${countText(p.count)}` : undefined}
                           onClick={() =>
                             nav.go({ name: "vkPlaylist", ownerId: p.owner_id, id: p.id, accessKey: p.access_key, title: p.title, cover: vkPlaylistCover(p) })
                           }
@@ -295,7 +296,7 @@ export function VkPlaylistView({ ownerId, id, accessKey, title, cover }: { owner
         image={cover ?? tracks.find((t) => t.coverUri)?.coverUri ?? undefined}
         type="Плейлист VK"
         title={title}
-        sub={res.data ? `${tracks.length} треков · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
+        sub={res.data ? `${countText(tracks.length)} · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
         actions={
           <>
             <PlayAll tracks={tracks} />

@@ -1,3 +1,4 @@
+import { countText } from "./ListsView";
 import { useEffect, useState } from "react";
 import {
   Album,
@@ -48,7 +49,7 @@ function PlaylistGrid({ lists }: { lists: Playlist[] }) {
           key={p.uid + ":" + p.kind}
           image={playlistCover(p)}
           title={p.title}
-          subtitle={p.trackCount != null ? `${p.trackCount} треков` : p.owner?.name ?? undefined}
+          subtitle={p.trackCount != null ? `${countText(p.trackCount)}` : p.owner?.name ?? undefined}
           onClick={() => nav.go({ name: "playlist", owner: p.uid, kind: p.kind })}
         />
       ))}
@@ -146,7 +147,7 @@ export function ChartView() {
                 image={playlistCover(c, 400)}
                 type="Чарт"
                 title={c.title || "Чарт"}
-                sub={`${tracks.length} треков`}
+                sub={`${countText(tracks.length)}`}
                 actions={<PlayAll tracks={tracks} shuffle={false} />}
               />
               <TrackList tracks={tracks} numbered />

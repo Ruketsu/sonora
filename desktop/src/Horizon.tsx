@@ -98,7 +98,7 @@ export function Horizon({ colors, playing, rider }: { colors: string[]; playing:
       g.clearRect(0, 0, W, H);
 
       // «солнце»
-      const sun = g.createRadialGradient(W / 2, H * 0.3, 0, W / 2, H * 0.3, H * 0.42);
+      const sun = g.createRadialGradient(W / 2, H * 0.33, 0, W / 2, H * 0.33, H * 0.33);
       sun.addColorStop(0, rgba(pal.glow, 0.42 + amp * 0.18));
       sun.addColorStop(0.5, rgba(pal.glow, 0.12 + amp * 0.06));
       sun.addColorStop(1, rgba(pal.glow, 0));

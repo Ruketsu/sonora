@@ -323,7 +323,7 @@ fun TrackRow(
                 color = if (active) Accent else MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tagged) ru.ruketsu.sonora.ui.screens.SrcTag(t.src)
+                if (tagged) { ru.ruketsu.sonora.ui.screens.SrcTag(t.src); Spacer(Modifier.width(4.dp)) }
                 when {
                     t.isLocal && tagged -> {}
                     t.isLocal -> Icon(Icons.Default.Folder, "Свой файл", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
@@ -333,7 +333,7 @@ fun TrackRow(
                         Box(Modifier.size(22.dp).clickable { Downloads.cancel(listOf(t.id)) }, contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Accent2)
                         }
-                    pending[t.id] == DlStatus.Error -> Icon(Icons.Default.ErrorOutline, "Ошибка загрузки", tint = Danger, modifier = Modifier.size(14.dp))
+                    pending[t.id] == DlStatus.Error -> Icon(Icons.Default.ErrorOutline, "Ошибка загрузки", tint = Danger, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                 }
                 if (t.preview) Text("30 с ", color = Accent2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (t.contentWarning == "explicit") Text("E ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -343,7 +343,6 @@ fun TrackRow(
                     overflow = TextOverflow.Ellipsis,
                     color = Muted,
                     fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 4.dp),
                 )
             }
         }

@@ -35,7 +35,8 @@ type UpdState =
 const SECTIONS: { id: string; title: string; words: string }[] = [
   { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка" },
-  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик горячие клавиши мини-плеер волна по треку" },
+  { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик волна по треку" },
+  { id: "keys", title: "Горячие клавиши и мини-плеер", words: "горячие клавиши мини-плеер" },
   { id: "never", title: "Не ставить в волне", words: "не ставить волна исполнитель трек скрыть" },
   { id: "accounts", title: "Аккаунты", words: "аккаунт вход выход яндекс vk вк плюс soundcloud саундклауд прокси proxy socks" },
   { id: "downloads", title: "Загрузки", words: "папка имя файла теги обложка загрузки скачивание автоскачивание лайки" },
@@ -296,6 +297,8 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
       )}
 
       {visible("sound") && <SoundCard sec={sec("sound")} />}
+
+      {visible("keys") && <KeysCard sec={sec("keys")} />}
 
       {visible("never") && <NeverCard sec={sec("never")} />}
 
@@ -608,8 +611,6 @@ function NeverCard({ sec }: { sec: SecProps }) {
 
 function SoundCard({ sec }: { sec: SecProps }) {
   const a = useAudioPrefs();
-  const hk = useHotkeys();
-  const miniOn = useMiniOn();
   const fmt = (hz: number) => (hz >= 1000 ? `${hz / 1000}к` : String(hz));
   return (
     <section className="set-card" {...sec}>
@@ -695,7 +696,16 @@ function SoundCard({ sec }: { sec: SecProps }) {
         ))}
       </div>
 
-      <h3>Горячие клавиши и мини-плеер</h3>
+    </section>
+  );
+}
+
+function KeysCard({ sec }: { sec: SecProps }) {
+  const hk = useHotkeys();
+  const miniOn = useMiniOn();
+  return (
+    <section className="set-card" {...sec}>
+      <h2>Горячие клавиши и мини-плеер</h2>
       <label className={"switch" + (hk !== "off" ? " on" : "")}>
         <input type="checkbox" checked={hk !== "off"} onChange={() => setHotkeysOn(hk === "off")} /> Работают, даже когда Sonora свёрнута
       </label>

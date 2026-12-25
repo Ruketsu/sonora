@@ -187,7 +187,7 @@ export function TrackList({
   if (!tracks.length) return <div className="empty">Здесь пока пусто</div>;
 
   return (
-    <div className="tracks">
+    <div className={"tracks" + (numbered ? "" : " plain") + (showAlbum ? "" : " noalbum")}>
       {tracks.map((t, i) => {
         const active = cur?.id === t.id;
         const off = t.available === false;

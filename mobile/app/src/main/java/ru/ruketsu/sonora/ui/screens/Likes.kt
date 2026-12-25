@@ -606,8 +606,10 @@ fun StatsScreen() {
     val done by Downloads.done.collectAsState()
     val files by Local.files.collectAsState()
     val likes = rememberLoad(account?.account?.uid) { if (account == null) emptyList() else Ym.likedTracks() }
-    val all = remember(likes.data, vkMine, done, files) {
-        (likes.data.orEmpty() + vkMine.orEmpty() + done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
+    // История — чтобы считались и треки, которых нет в лайках.
+    val heard = rememberLoad(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Local.history(5000).map { it.first } } }
+    val all = remember(likes.data, vkMine, done, files, heard.data) {
+        (likes.data.orEmpty() + vkMine.orEmpty() + done.values.map { it.track } + files.orEmpty() + heard.data.orEmpty()).distinctBy { it.id }
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -638,7 +640,7 @@ private fun StatsView(all: List<Track>) {
                 Empty("Статистика появится, когда вы послушаете что-нибудь в Sonora.")
                 return@Column
             }
-            Text("Топ исполнителей", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
+            if (sum.topArtists.isNotEmpty()) Text("Топ исполнителей", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
             val maxMs = (sum.topArtists.maxOfOrNull { it.playedMs } ?: 1L).coerceAtLeast(1L)
             sum.topArtists.forEach { a ->
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -652,8 +654,8 @@ private fun StatsView(all: List<Track>) {
                     Text(fmtTime(a.playedMs), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
                 }
             }
-            Text("Чаще всего", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
             val top = sum.topTracks.mapNotNull { byId[it.key] }
+            if (top.isNotEmpty()) Text("Чаще всего", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp))
             top.forEachIndexed { i, t -> TrackRow(t, { PlayerHub.playTracks(top, i) }, number = i + 1) }
         }
     }

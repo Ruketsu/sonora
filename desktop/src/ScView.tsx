@@ -1,3 +1,4 @@
+import { countText } from "./ListsView";
 import { useEffect, useState } from "react";
 import { scSetProxy, useScProxy } from "./scNet";
 import { cover, api, errText, fmtTime, ScPlaylist } from "./api";
@@ -242,7 +243,7 @@ export function ScPlaylistView({ id }: { id: number }) {
         image={cover(p?.cover)}
         type="Плейлист SoundCloud"
         title={p?.title ?? "Загружаю…"}
-        sub={p ? `${p.author} · ${tracks.length} треков · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
+        sub={p ? `${p.author} · ${countText(tracks.length)} · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
         actions={
           <>
             <PlayAll tracks={tracks} />

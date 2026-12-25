@@ -1,3 +1,4 @@
+import { countText } from "./ListsView";
 import { ReactNode, useEffect, useState } from "react";
 import { cover, fmtTime, SpFound, SpFull, SpList } from "./api";
 import { Async, Card, Chips, Icon, Loader, MoreMenu, TrackList, useAsync } from "./components";
@@ -202,7 +203,7 @@ export function SpListView({ uri }: { uri: string }) {
         image={cover(p?.cover)}
         type={uri.includes(":album:") ? "Альбом Spotify" : "Плейлист Spotify"}
         title={p?.title ?? "Загружаю…"}
-        sub={p ? `${p.author} · ${tracks.length} треков · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
+        sub={p ? `${p.author} · ${countText(tracks.length)} · ${fmtTime(tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0) / 1000)}` : undefined}
         actions={
           <>
             <PlayAll tracks={tracks} />

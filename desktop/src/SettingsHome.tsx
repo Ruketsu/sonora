@@ -69,7 +69,7 @@ function CodeRow() {
         <b>Секретный код</b>
         <input
           className="code-input"
-          placeholder="Введите код — скрытые питомцы и фишки"
+          placeholder="Введите код"
           value={code}
           onChange={(e) => {
             setCode(e.target.value);
@@ -160,7 +160,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
       title: "Звук",
       rows: [
         has("эквалайзер переход кроссфейд пресет") && (
-          <Row key="eq" icon={<Icon name="eq" size={16} />} color="#7a5cff" title="Эквалайзер и переход" value={`${audio.eqOn ? audio.preset : "выкл"} · ${audio.crossfade ? audio.crossfade + " с" : "без перехода"}`} onClick={() => go("sound")} />
+          <Row key="eq" icon={<Icon name="eq" size={16} />} color="#7a5cff" title="Эквалайзер и переход" sub={`${audio.eqOn ? audio.preset : "выкл"} · ${audio.crossfade ? audio.crossfade + " с" : "без перехода"}`} onClick={() => go("sound")} />
         ),
         has("качество битрейт трафик") && <Row key="q" icon={<Icon name="music" size={16} />} color="#3d6fd6" title="Качество потока" value={quality} onClick={() => go("sound")} />,
         has("волна после трека поиск") && (
@@ -183,7 +183,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
         ),
         has("секретный код коды фишки питомец") && <CodeRow key="code" />,
         has("горячие клавиши мини-плеер") && (
-          <Row key="hk" icon={<Icon name="queue" size={16} />} color="#3a7d4a" title="Горячие клавиши и мини-плеер" value={`${hk === "off" ? "клавиши выкл" : "клавиши вкл"} · ${mini ? "мини вкл" : "мини выкл"}`} onClick={() => go("sound")} />
+          <Row key="hk" icon={<Icon name="queue" size={16} />} color="#3a7d4a" title="Горячие клавиши и мини-плеер" sub={`${hk === "off" ? "клавиши выкл" : "клавиши вкл"} · ${mini ? "мини вкл" : "мини выкл"}`} onClick={() => go("keys")} />
         ),
         has("discord дискорд статус") && (
           <Row key="ds" icon={<Icon name="user" size={16} />} color="#5865f2" title="Статус в Discord" sub="«Слушает: трек — исполнитель»" right={<Toggle on={discord} onChange={setDiscordOn} />} />
