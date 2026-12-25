@@ -15,8 +15,8 @@ export function UpdateToast() {
 
   useEffect(() => {
     const run = () => void checkIfDue().then((x) => x && setU(x));
-    const first = setTimeout(run, 20_000); // не мешаем запуску
-    const t = setInterval(run, 30 * 60 * 1000); // проверка «пора ли» раз в 30 минут
+    const first = setTimeout(run, 5_000); // не мешаем запуску
+    const t = setInterval(run, 30 * 60 * 1000); // повтор, если не было сети или прошли сутки
     return () => {
       clearTimeout(first);
       clearInterval(t);

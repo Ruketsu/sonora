@@ -29,13 +29,20 @@ export function markChecked() {
   localStorage.setItem(KEY, String(Date.now()));
 }
 
-/** Тихая проверка раз в 24 часа (между запусками тоже). Ошибки сети молча пропускаем. */
+/** Проверяли ли уже после этого запуска. */
+let checkedThisRun = false;
+
+/**
+ * Тихая проверка при каждом запуске; если приложение не закрывают — ещё раз в сутки.
+ * Без сети молча пропускаем и пробуем при следующем вызове.
+ */
 export async function checkIfDue(): Promise<Update | null> {
   if (!autoCheckOn()) return null;
   const last = Number(localStorage.getItem(KEY) ?? 0);
-  if (Date.now() - last < EVERY) return null;
+  if (checkedThisRun && Date.now() - last < EVERY) return null;
   try {
     const u = await check();
+    checkedThisRun = true;
     localStorage.setItem(KEY, String(Date.now()));
     if (u && localStorage.getItem("update_dismissed") === u.version) return null;
     return u;

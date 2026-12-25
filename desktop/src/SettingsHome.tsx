@@ -227,7 +227,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
             key="auto"
             icon={<Icon name="timer" size={16} />}
             color="#2f9e8f"
-            title="Проверять раз в 24 часа"
+            title="Проверять при запуске"
             right={
               <Toggle
                 on={autoUpd}

@@ -39,8 +39,11 @@ import ru.ruketsu.sonora.data.Updater
 
 private const val EVERY_MS = 24 * 60 * 60 * 1000L
 
+/** Проверяли ли уже после этого запуска (поворот экрана запуском не считается). */
+private var checkedThisRun = false
+
 /**
- * Проверка обновлений раз в 24 часа (между запусками тоже) и ненавязчивое уведомление:
+ * Проверка обновлений при каждом запуске (если приложение не закрывают — ещё раз в сутки) и ненавязчивое уведомление:
  * закрывается крестиком, само исчезает через 15 секунд, ставит только по «Обновить».
  */
 @Composable
@@ -53,12 +56,17 @@ fun UpdateToast(modifier: Modifier = Modifier) {
     var progress by remember { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(Unit) {
-        delay(20_000) // не мешаем запуску
+        delay(5_000) // не мешаем запуску
         while (true) {
             val last = prefs.getLong("update_checked_at", 0)
-            if (prefs.getBoolean("update_auto", true) && System.currentTimeMillis() - last >= EVERY_MS) {
-                val u = runCatching { Updater.check(BuildConfig.VERSION_NAME) }.getOrNull()
-                prefs.edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
+            if (prefs.getBoolean("update_auto", true) && (!checkedThisRun || System.currentTimeMillis() - last >= EVERY_MS)) {
+                val r = runCatching { Updater.check(BuildConfig.VERSION_NAME) }
+                // Без сети не отмечаем: попробуем ещё раз позже.
+                if (r.isSuccess) {
+                    checkedThisRun = true
+                    prefs.edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
+                }
+                val u = r.getOrNull()
                 if (u != null && prefs.getString("update_dismissed", null) != u.version) {
                     update = u
                     visible = true

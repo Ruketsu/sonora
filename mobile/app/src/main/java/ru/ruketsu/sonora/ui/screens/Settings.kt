@@ -243,7 +243,7 @@ private fun CodeRow() {
     }
 }
 
-/** Низ главной настроек: проверка обновлений, автопроверка раз в сутки и версия. */
+/** Низ главной настроек: проверка обновлений, автопроверка при запуске и версия. */
 @Composable
 private fun UpdateRow(auto: Boolean, onAuto: (Boolean) -> Unit) {
     val ctx = LocalContext.current
@@ -272,7 +272,7 @@ private fun UpdateRow(auto: Boolean, onAuto: (Boolean) -> Unit) {
                 }
             }) {
                 Text(if (update != null) "Доступна версия ${update!!.version}" else "Проверить обновления", fontWeight = FontWeight.SemiBold)
-                Text("Sonora ${BuildConfig.VERSION_NAME} · раз в сутки", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
+                Text("Sonora ${BuildConfig.VERSION_NAME} · при запуске", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
             }
             androidx.compose.material3.Switch(checked = auto, onCheckedChange = onAuto)
         }
