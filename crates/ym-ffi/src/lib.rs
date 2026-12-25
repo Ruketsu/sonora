@@ -247,10 +247,10 @@ impl YmClient {
         Ok(self.inner.playlist_add_tracks(&kind, &list).await?)
     }
 
-    /// Публичный плейлист или альбом Spotify по ссылке: JSON {"title","items":[Wanted]}.
-    pub async fn spotify_read(&self, url: String) -> R {
+    /// Публичный плейлист или альбом по ссылке Spotify или Apple Music: JSON {"title","items":[Wanted]}.
+    pub async fn link_read(&self, url: String) -> R {
         let http = reqwest::Client::new();
-        let (title, items) = ym_core::import::spotify_tracks(&http, &url).await?;
+        let (title, items) = ym_core::import::link_tracks(&http, &url).await?;
         Ok(serde_json::json!({ "title": title, "items": items }).to_string())
     }
 

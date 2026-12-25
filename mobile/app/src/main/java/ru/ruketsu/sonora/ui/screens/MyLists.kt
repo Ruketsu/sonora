@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -146,6 +147,8 @@ fun ListsScreen() {
     val vk = rememberLoad(vkReady) { if (vkReady) Vk.playlists() else emptyList() }
     val sc = rememberLoad(scUser?.id) { Sc.playlists() }
     var src by rememberSaveable { mutableStateOf("all") }
+    var imp by remember { mutableStateOf(false) }
+    if (imp) LinkImportDialog("sonora") { imp = false }
     fun on(k: String) = src == "all" || src == k
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -157,6 +160,9 @@ fun ListsScreen() {
         if (on("sonora")) {
             item { SecTitle("Sonora — треки из любого сервиса") }
             item { NewRow(16.dp) { nav.navigate(Routes.myList(MyLists.create(it))) } }
+            item {
+                ListRow("Импорт по ссылке", "плейлист или альбом из Spotify и Apple Music", { Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Bg3), Alignment.Center) { Icon(Icons.Default.Download, null, tint = Accent) } }, onClick = { imp = true })
+            }
             items(my, key = { it.id }) { l ->
                 ListRow(l.title, countText(l.tracks.size), { Mosaic(l, 46.dp) }, onClick = { nav.navigate(Routes.myList(l.id)) }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { l.sources.forEach { SrcTag(it) } }

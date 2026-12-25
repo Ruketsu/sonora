@@ -438,12 +438,12 @@ private val VK_TABS = listOf(0 to "Мои аудио", 2 to "Плейлисты"
 fun VkScreen(initialTab: Int = 0) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var askLogout by remember { mutableStateOf(false) }
-    var spotify by remember { mutableStateOf(false) }
+    var imp by remember { mutableStateOf(false) }
     val user by Vk.user.collectAsState()
     if (user == null) return VkGate {}
     val top: @Composable () -> Unit = {
         PageBar("VK Музыка") {
-            ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт из Spotify" to { spotify = true }, "Обновить список" to { Vk.loadMine() }, "Выйти из VK" to { askLogout = true }))
+            ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт по ссылке" to { imp = true }, "Обновить список" to { Vk.loadMine() }, "Выйти из VK" to { askLogout = true }))
         }
         PickChips(VK_TABS.map { it.second }, VK_TABS.indexOfFirst { it.first == tab }) { tab = VK_TABS[it].first }
     }
@@ -453,7 +453,7 @@ fun VkScreen(initialTab: Int = 0) {
         2 -> VkPlaylists(top)
         else -> VkCatalog(top)
     }
-    if (spotify) SpotifyImportDialog(defaultVk = true) { spotify = false }
+    if (imp) LinkImportDialog("vk") { imp = false }
     if (askLogout) {
         AlertDialog(
             onDismissRequest = { askLogout = false },

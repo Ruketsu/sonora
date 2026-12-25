@@ -593,19 +593,19 @@ pub async fn transfer_vk_to_yandex(
 }
 
 #[derive(Serialize)]
-pub struct SpotifyList {
+pub struct LinkList {
     title: String,
     items: Vec<Wanted>,
 }
 
-/// Публичный плейлист или альбом Spotify по ссылке (без входа, до 100 треков).
+/// Публичный плейлист или альбом по ссылке Spotify или Apple Music (без входа).
 #[tauri::command]
-pub async fn spotify_read(vk: State<'_, VkState>, url: String) -> R<SpotifyList> {
-    let (title, items) = ym_core::import::spotify_tracks(vk.client.http(), &url).await.map_err(|e| e.to_string())?;
-    Ok(SpotifyList { title, items })
+pub async fn link_read(vk: State<'_, VkState>, url: String) -> R<LinkList> {
+    let (title, items) = ym_core::import::link_tracks(vk.client.http(), &url).await.map_err(|e| e.to_string())?;
+    Ok(LinkList { title, items })
 }
 
-/// Список треков (из Spotify) → новый плейлист в Яндексе или VK.
+/// Список треков (из Spotify или Apple Music) → новый плейлист в Яндексе или VK.
 #[tauri::command]
 pub async fn import_tracks(
     app: AppHandle,

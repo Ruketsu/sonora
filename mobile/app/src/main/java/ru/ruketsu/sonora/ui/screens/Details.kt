@@ -307,33 +307,40 @@ internal fun TransferDialog(
     )
 }
 
-/** Импорт публичного плейлиста или альбома Spotify по ссылке — в Яндекс или VK. */
+/** Импорт публичного плейлиста или альбома по ссылке Spotify или Apple Music — в Sonora («sonora»), Яндекс или VK. */
 @Composable
-internal fun SpotifyImportDialog(defaultVk: Boolean, onClose: () -> Unit) {
+internal fun LinkImportDialog(target: String, onClose: () -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var list by remember { mutableStateOf<ru.ruketsu.sonora.data.SpotifyList?>(null) }
-    var toVk by remember { mutableStateOf(defaultVk) }
+    var list by remember { mutableStateOf<ru.ruketsu.sonora.data.LinkList?>(null) }
+    var to by remember { mutableStateOf(target) }
+    val yandex = ru.ruketsu.sonora.data.YandexSession.account.collectAsState().value != null
+    val vk = ru.ruketsu.sonora.data.Vk.user.collectAsState().value != null
+    val targets = listOfNotNull("sonora" to "Sonora", if (yandex) "yandex" to "Яндекс" else null, if (vk) "vk" to "VK" else null)
     var go by remember { mutableStateOf(false) }
     val l = list
     if (go && l != null) {
-        TransferDialog(l.title, if (toVk) "VK" else "Яндекс", { p ->
-            if (toVk) ru.ruketsu.sonora.data.Vk.importTo(l.title, l.items, progress = p) else Ym.importTo(l.title, l.items, p)
+        TransferDialog(l.title, targets.first { it.first == to }.second, { p ->
+            when (to) {
+                "vk" -> ru.ruketsu.sonora.data.Vk.importTo(l.title, l.items, progress = p)
+                "yandex" -> Ym.importTo(l.title, l.items, p)
+                else -> ru.ruketsu.sonora.data.MyLists.importTo(l.title, l.items, p)
+            }
         }, onClose)
         return
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("Импорт из Spotify") },
+        title = { Text("Импорт по ссылке") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Вставьте ссылку на публичный плейлист или альбом Spotify. Входить в Spotify не нужно; берутся первые 100 треков.", color = Muted, fontSize = 13.sp)
+                Text("Вставьте ссылку на публичный плейлист или альбом Spotify или Apple Music. Входить туда не нужно. Из Spotify берутся первые 100 треков; очень длинные плейлисты Apple Music тоже приходят не целиком.", color = Muted, fontSize = 13.sp)
                 androidx.compose.material3.OutlinedTextField(
                     value = url,
                     onValueChange = { url = it; list = null },
-                    placeholder = { Text("https://open.spotify.com/playlist/…") },
+                    placeholder = { Text("Ссылка на плейлист") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -342,18 +349,18 @@ internal fun SpotifyImportDialog(defaultVk: Boolean, onClose: () -> Unit) {
                         busy = true
                         error = null
                         scope.launch {
-                            runCatching { Ym.spotifyRead(url) }.onSuccess { list = it }.onFailure { error = it.message }
+                            runCatching { Ym.linkRead(url) }.onSuccess { list = it }.onFailure { error = it.message }
                             busy = false
                         }
                     },
                     enabled = url.isNotBlank() && !busy,
                 ) { Text(if (busy) "Читаю…" else "Найти") }
                 l?.let {
-                    Text("«${it.title}» — ${it.items.size} треков. Куда перенести?")
+                    Text("«${it.title}» — треков: ${it.items.size}. Куда перенести?")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.FilterChip(!toVk, { toVk = false }, { Text("Яндекс") })
-                        androidx.compose.material3.FilterChip(toVk, { toVk = true }, { Text("VK") })
+                        targets.forEach { (k, name) -> androidx.compose.material3.FilterChip(to == k, { to = k }, { Text(name) }) }
                     }
+                    if (to == "sonora") Text("Плейлист на этом устройстве. Треки ищутся во всех подключённых сервисах и в SoundCloud.", color = Muted, fontSize = 12.sp)
                 }
                 error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFE5484D), fontSize = 13.sp) }
             }

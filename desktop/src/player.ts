@@ -207,20 +207,26 @@ async function findSub(t: Track): Promise<Track | null> {
   if (isLocal(t) || !t.title || !t.artists[0]?.name) return null;
   const hit = subs.get(t.id);
   if (hit !== undefined) return hit;
-  const artist = t.artists[0].name;
   // У отрывка длина не настоящая — сравнивать по ней нельзя.
   const ms = t.preview && (t.durationMs ?? 0) <= 31_000 ? 0 : (t.durationMs ?? 0);
+  const { track, failed } = await findAnywhere(t.artists[0].name, t.title, ms, isVk(t) ? "vk" : isSc(t) ? "sc" : "yandex");
+  if (track || !failed) subs.set(t.id, track);
+  return track;
+}
+
+/** Ищет трек по очереди во всех подключённых сервисах, кроме `skip`. `failed` — кто-то не ответил. */
+export async function findAnywhere(artist: string, title: string, ms: number, skip?: "yandex" | "vk" | "sc"): Promise<{ track: Track | null; failed: boolean }> {
   let failed = false;
   const ask = <T,>(p: Promise<T | null>) => p.catch(() => ((failed = true), null));
-  let r: Track | null = null;
-  if (!r && subSources.yandex && (isVk(t) || isSc(t))) r = await ask(api.ymFind(artist, t.title, ms));
-  if (!r && subSources.vk && !isVk(t)) {
-    const a = await ask(api.vkFind(artist, t.title, ms));
-    r = a && vkToTrack(a);
+  let track: Track | null = null;
+  // Яндекс без Плюса отдаёт отрывки — тогда его нет в источниках.
+  if (subSources.yandex && skip !== "yandex") track = await ask(api.ymFind(artist, title, ms));
+  if (!track && subSources.vk && skip !== "vk") {
+    const a = await ask(api.vkFind(artist, title, ms));
+    track = a && vkToTrack(a);
   }
-  if (!r && !isSc(t) && !scBlocked()) r = await ask(api.scFind(artist, t.title, ms));
-  if (r || !failed) subs.set(t.id, r);
-  return r;
+  if (!track && skip !== "sc" && !scBlocked()) track = await ask(api.scFind(artist, title, ms));
+  return { track, failed };
 }
 
 /** Адрес звука самого трека или его замены. */

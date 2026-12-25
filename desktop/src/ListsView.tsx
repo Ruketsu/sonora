@@ -7,6 +7,7 @@ import { createList, hasTrack, moveTrack, MyList, removeAt, removeList, renameLi
 import { useNav } from "./nav";
 import { startOwnWave } from "./player";
 import { useSc } from "./sc";
+import { LinkImportDialog } from "./TransferDialog";
 import { Header, PlayAll } from "./views";
 import { useVk } from "./vk";
 
@@ -94,6 +95,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
   const sc = useSc();
   const my = useMyLists();
   const [src, setSrc] = useState<Src>("all");
+  const [imp, setImp] = useState(false);
   const none = Promise.resolve([] as never[]);
   const ya = useAsync<Playlist[]>(() => (yandexReady ? Promise.all([api.myPlaylists(), api.likedPlaylists().catch(() => [])]).then((x) => x.flat()) : none), [yandexReady]);
   const vkPl = useAsync<VkPlaylist[]>(() => (vk.user ? api.vkPlaylists().then((r) => r.items) : none), [!!vk.user]);
@@ -121,6 +123,8 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
         <section className="pl-sec">
           <h3>Sonora — треки из любого сервиса</h3>
           <NewRow onCreate={(t) => void createList(t).then((id) => nav.go({ name: "myList", id }))} />
+          <Row pic={<Icon name="download" size={18} />} title="Импорт по ссылке" sub="плейлист или альбом из Spotify и Apple Music" onClick={() => setImp(true)} />
+          {imp && <LinkImportDialog defaultTarget="sonora" yandex={yandexReady} onClose={() => setImp(false)} />}
           {my.map((l) => (
             <Row
               key={l.id}

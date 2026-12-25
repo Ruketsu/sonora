@@ -5,7 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
@@ -50,6 +55,36 @@ object MyLists {
         val id = now.toString(36) + (1000..9999).random()
         save(listOf(MyList(id, title.trim().ifEmpty { "Новый плейлист" }, now, tracks)) + _lists.value)
         return id
+    }
+
+    /** Импорт: каждый трек ищем во всех подключённых сервисах; плейлист с тем же названием дополняется. */
+    suspend fun importTo(title: String, items: List<Wanted>, progress: (done: Int, total: Int, found: Int) -> Unit): TransferResult = coroutineScope {
+        val gate = Semaphore(3) // заметно быстрее, а сервисы не считают это перебором
+        val lock = Any()
+        var done = 0
+        var ok = 0
+        var failures = 0
+        val found = items.map { w ->
+            async {
+                gate.withPermit {
+                    val (t, failed) = ru.ruketsu.sonora.player.PlayerHub.findAnywhere(w)
+                    synchronized(lock) {
+                        done++
+                        if (t != null) ok++ else if (failed) failures++
+                        progress(done, items.size, ok)
+                    }
+                    t
+                }
+            }
+        }.awaitAll()
+        val tracks = found.filterNotNull().distinctBy { it.id }
+        if (tracks.isEmpty() && failures > 0) error("Сервисы не отвечают — проверьте интернет и попробуйте ещё раз")
+        if (tracks.isNotEmpty()) {
+            val old = _lists.value.firstOrNull { it.title.trim() == title.trim() }
+            if (old == null) create(title, tracks)
+            else patch(old.id) { l -> l.copy(tracks = l.tracks + tracks.filter { t -> l.tracks.none { it.id == t.id } }) }
+        }
+        TransferResult(items.size, tracks.size, items.filterIndexed { i, _ -> found[i] == null }.map { "${it.artist} — ${it.title}" })
     }
 
     fun rename(id: String, title: String) = patch(id) { it.copy(title = title.trim().ifEmpty { it.title }) }

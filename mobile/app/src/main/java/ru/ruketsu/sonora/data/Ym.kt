@@ -100,8 +100,8 @@ object Ym {
     suspend fun playlist(owner: String, kind: String): Playlist = call { playlist(owner, kind) }
     suspend fun createPlaylist(title: String): Playlist = call { createPlaylist(title) }
 
-    /** Публичный плейлист или альбом Spotify по ссылке (без входа, до 100 треков). */
-    suspend fun spotifyRead(url: String): SpotifyList = call { spotifyRead(url) }
+    /** Публичный плейлист или альбом по ссылке Spotify или Apple Music (без входа). */
+    suspend fun linkRead(url: String): LinkList = call { linkRead(url) }
 
     /** Тот же трек в Яндексе — для замены недоступного. */
     suspend fun find(w: Wanted): Track? = withContext(Dispatchers.IO) { client.findMatch(json.encodeToString(w)) }?.let { json.decodeFromString<Track>(it) }

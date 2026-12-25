@@ -245,7 +245,7 @@ data class Account(
 data class Plus(val hasPlus: Boolean = false)
 
 @Serializable
-data class SpotifyList(val title: String = "", val items: List<Wanted> = emptyList())
+data class LinkList(val title: String = "", val items: List<Wanted> = emptyList())
 
 /** Итог переноса: сколько было, сколько перенесено, что не нашлось. */
 data class TransferResult(val total: Int, val added: Int, val missing: List<String>)

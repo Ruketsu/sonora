@@ -50,6 +50,14 @@ export async function createList(title: string, tracks: Track[] = []) {
   await save([{ id, title: title.trim() || "Новый плейлист", at: Date.now(), tracks }, ...lists]);
   return id;
 }
+/** Импорт: дописывает в плейлист с тем же названием, иначе создаёт новый. */
+export async function importList(title: string, tracks: Track[]) {
+  await loaded;
+  const old = lists.find((l) => l.title.trim() === title.trim());
+  if (!old) return createList(title, tracks);
+  await patch(old.id, (l) => ({ ...l, tracks: [...l.tracks, ...tracks.filter((t) => !hasTrack(l, t))] }));
+  return old.id;
+}
 export const renameList = (id: string, title: string) => patch(id, (l) => ({ ...l, title: title.trim() || l.title }));
 export const removeList = (id: string) => save(lists.filter((l) => l.id !== id));
 export const hasTrack = (l: MyList, t: Track) => l.tracks.some((x) => x.id === t.id);

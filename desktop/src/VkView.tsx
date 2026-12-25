@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { api, errText, fmtTime, VkItems, VkPlaylist, vkPlaylistCover, vkToTrack } from "./api";
-import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
+import { LinkImportDialog, TransferDialog } from "./TransferDialog";
 import { Async, Card, Chips, DownloadAll, Icon, Loader, MoreMenu, Section, TrackList, useAsync } from "./components";
 import { useNav } from "./nav";
 import { isVkWave, playTracks, startOwnWave, startVkWave, toggle, usePlayer } from "./player";
@@ -132,7 +132,7 @@ const TABS = [
 
 export function VkView({ tab = "mine" }: { tab?: Tab }) {
   const nav = useNav();
-  const [spotify, setSpotify] = useState(false);
+  const [imp, setImp] = useState(false);
   return (
     <div className="page">
       <div className="page-head">
@@ -141,14 +141,14 @@ export function VkView({ tab = "mine" }: { tab?: Tab }) {
           <Chips items={TABS} value={tab} onPick={(k) => nav.go({ name: "vk", tab: k })} />
           <MoreMenu
             items={[
-              { label: "Импорт из Spotify", onClick: () => setSpotify(true) },
+              { label: "Импорт по ссылке", onClick: () => setImp(true) },
               { label: "Обновить список", onClick: () => void vkLoadMine() },
               { label: "Выйти из VK", onClick: () => confirm("Выйти из VK? Скачанные треки останутся.") && vkLogout(), danger: true },
             ]}
           />
         </div>
       </div>
-      {spotify && <SpotifyImportDialog defaultTarget="vk" onClose={() => setSpotify(false)} />}
+      {imp && <LinkImportDialog defaultTarget="vk" onClose={() => setImp(false)} />}
       {tab === "mine" ? <Mine /> : tab === "search" ? <Search /> : tab === "playlists" ? <Playlists /> : <Catalog />}
     </div>
   );

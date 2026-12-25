@@ -508,7 +508,7 @@ pub fn run() {
             vk::vk_qr_start,
             vk::vk_qr_check,
             vk::transfer_vk_to_yandex,
-            vk::spotify_read,
+            vk::link_read,
             vk::import_tracks,
             account,
             login_with_token,

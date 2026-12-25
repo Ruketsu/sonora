@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, TransferResult, Wanted } from "./api";
+import { api, errText, Track, TransferResult, Wanted } from "./api";
+import { importList } from "./mylists";
+import { findAnywhere } from "./player";
+import { useVk } from "./vk";
 
 /**
  * Перенос плейлиста в другой сервис: поиск каждого трека с прогрессом и итог.
@@ -13,8 +16,8 @@ export function TransferDialog({
   onClose,
 }: {
   title: string;
-  target: "VK" | "Яндекс";
-  run: () => Promise<TransferResult>;
+  target: "VK" | "Яндекс" | "Sonora";
+  run: (onProgress: (p: { done: number; total: number; found: number }) => void) => Promise<TransferResult>;
   onClose: () => void;
 }) {
   const [prog, setProg] = useState({ done: 0, total: 0, found: 0 });
@@ -33,7 +36,7 @@ export function TransferDialog({
     const un = listen<{ done: number; total: number; found: number }>("transfer-progress", (e) => setProg(e.payload));
     if (!started.current) {
       started.current = true;
-      run()
+      run(setProg)
         .then((r) => {
           setRes(r);
           if (!open.current) flash(r.added > 0 ? `«${title}» перенесён в ${target}: ${r.added} из ${r.total}` : `«${title}»: ни одного трека не нашлось в ${target}`);
@@ -107,21 +110,50 @@ function flash(text: string) {
   setTimeout(() => el.remove(), 5000);
 }
 
-/** Импорт публичного плейлиста или альбома Spotify по ссылке — в Яндекс или VK. */
-export function SpotifyImportDialog({ defaultTarget, onClose }: { defaultTarget: "yandex" | "vk"; onClose: () => void }) {
+type Target = "sonora" | "yandex" | "vk";
+const TARGETS = { sonora: "Sonora", yandex: "Яндекс", vk: "VK" } as const;
+
+/** Каждый трек ищем во всех подключённых сервисах и складываем в плейлист Sonora. */
+async function importToSonora(title: string, items: Wanted[], onProgress: (p: { done: number; total: number; found: number }) => void): Promise<TransferResult> {
+  const found: (Track | null)[] = items.map(() => null);
+  let next = 0;
+  let done = 0;
+  let failures = 0;
+  // По три сразу: заметно быстрее, а сервисы не считают это перебором.
+  await Promise.all(
+    [0, 1, 2].map(async () => {
+      while (next < items.length) {
+        const i = next++;
+        const w = items[i];
+        const r = await findAnywhere(w.artist, w.title, w.durationMs ?? 0);
+        found[i] = r.track;
+        if (!r.track && r.failed) failures++;
+        onProgress({ done: ++done, total: items.length, found: found.filter(Boolean).length });
+      }
+    }),
+  );
+  const tracks = [...new Map(found.filter((t): t is Track => !!t).map((t) => [t.id, t])).values()];
+  if (!tracks.length && failures) throw new Error("Сервисы не отвечают — проверьте интернет и попробуйте ещё раз");
+  if (tracks.length) await importList(title, tracks);
+  return { title, total: items.length, added: tracks.length, missing: items.filter((_, i) => !found[i]).map((w) => `${w.artist} — ${w.title}`) };
+}
+
+/** Импорт публичного плейлиста или альбома по ссылке Spotify или Apple Music — в Sonora, Яндекс или VK. */
+export function LinkImportDialog({ defaultTarget, yandex = true, onClose }: { defaultTarget: Target; yandex?: boolean; onClose: () => void }) {
+  const vk = !!useVk().user;
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [list, setList] = useState<{ title: string; items: Wanted[] } | null>(null);
-  const [target, setTarget] = useState(defaultTarget);
+  const [target, setTarget] = useState<Target>(defaultTarget);
   const [go, setGo] = useState(false);
 
   if (go && list)
     return (
       <TransferDialog
         title={list.title}
-        target={target === "vk" ? "VK" : "Яндекс"}
-        run={() => api.importTracks(target, list.title, list.items)}
+        target={TARGETS[target]}
+        run={(p) => (target === "sonora" ? importToSonora(list.title, list.items, p) : api.importTracks(target, list.title, list.items))}
         onClose={onClose}
       />
     );
@@ -130,7 +162,7 @@ export function SpotifyImportDialog({ defaultTarget, onClose }: { defaultTarget:
     setBusy(true);
     setErr(null);
     try {
-      setList(await api.spotifyRead(url));
+      setList(await api.linkRead(url));
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -141,13 +173,13 @@ export function SpotifyImportDialog({ defaultTarget, onClose }: { defaultTarget:
   return (
     <div className="modal-bg" onClick={() => !busy && onClose()}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Импорт из Spotify</h2>
-        <p className="muted small">Вставьте ссылку на публичный плейлист или альбом Spotify. Входить в Spotify не нужно; берутся первые 100 треков.</p>
+        <h2>Импорт по ссылке</h2>
+        <p className="muted small">Вставьте ссылку на публичный плейлист или альбом Spotify или Apple Music. Входить туда не нужно. Из Spotify берутся первые 100 треков; очень длинные плейлисты Apple Music тоже приходят не целиком.</p>
         <div className="toolbar">
           <input
             className="filter"
             autoFocus
-            placeholder="https://open.spotify.com/playlist/…"
+            placeholder="open.spotify.com/… или music.apple.com/…"
             value={url}
             onChange={(e) => {
               setUrl(e.target.value);
@@ -162,16 +194,16 @@ export function SpotifyImportDialog({ defaultTarget, onClose }: { defaultTarget:
         {list && (
           <>
             <p>
-              «{list.title}» — {list.items.length} треков. Куда перенести?
+              «{list.title}» — треков: {list.items.length}. Куда перенести?
             </p>
             <div className="seg">
-              <button className={target === "yandex" ? "on" : ""} onClick={() => setTarget("yandex")}>
-                Яндекс Музыка
-              </button>
-              <button className={target === "vk" ? "on" : ""} onClick={() => setTarget("vk")}>
-                VK Музыка
-              </button>
+              {(["sonora", ...(yandex ? ["yandex"] : []), ...(vk ? ["vk"] : [])] as Target[]).map((k) => (
+                <button key={k} className={target === k ? "on" : ""} onClick={() => setTarget(k)}>
+                  {TARGETS[k]}
+                </button>
+              ))}
             </div>
+            {target === "sonora" && <p className="muted small">Плейлист на этом устройстве. Треки ищутся во всех подключённых сервисах и в SoundCloud.</p>}
           </>
         )}
         {err && <p className="error-text">{err}</p>}

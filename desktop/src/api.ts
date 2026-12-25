@@ -448,7 +448,7 @@ export const api = {
     invoke<TransferResult>("transfer_vk_to_yandex", { ownerId, playlistId, accessKey: accessKey ?? null, title }),
   vkQrStart: () => invoke<{ authUrl: string; svg: string; login: string }>("vk_qr_start"),
   vkQrCheck: (login: string, code?: string) => invoke<{ status: string; info?: string }>("vk_qr_check", { login, code: code ?? null }),
-  spotifyRead: (url: string) => invoke<{ title: string; items: Wanted[] }>("spotify_read", { url }),
+  linkRead: (url: string) => invoke<{ title: string; items: Wanted[] }>("link_read", { url }),
   importTracks: (target: "yandex" | "vk", title: string, items: Wanted[]) => invoke<TransferResult>("import_tracks", { target, title, items }),
 };
 

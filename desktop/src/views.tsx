@@ -14,7 +14,7 @@ import {
   Track } from "./api";
 import { Async, Card, DownloadAll, Icon, MoreMenu, Section, TrackList, useAsync, Chips } from "./components";
 import { useNav } from "./nav";
-import { SpotifyImportDialog, TransferDialog } from "./TransferDialog";
+import { LinkImportDialog, TransferDialog } from "./TransferDialog";
 import { useVk } from "./vk";
 import { playTracks, startWave } from "./player";
 
@@ -294,7 +294,7 @@ function MyPlaylists() {
   const mine = useAsync(api.myPlaylists, []);
   const liked = useAsync(api.likedPlaylists, []);
   const nav = useNav();
-  const [spotify, setSpotify] = useState(false);
+  const [imp, setImp] = useState(false);
   const create = async () => {
     const title = prompt("Название плейлиста");
     if (!title) return;
@@ -314,13 +314,13 @@ function MyPlaylists() {
             <button className="round-act" onClick={create} title="Создать плейлист">
               <Icon name="plus" size={18} />
             </button>
-            <MoreMenu items={[{ label: "Импорт из Spotify", onClick: () => setSpotify(true) }]} />
+            <MoreMenu items={[{ label: "Импорт по ссылке", onClick: () => setImp(true) }]} />
           </>
         }
       >
         <Async state={mine}>{(d) => <PlaylistGrid lists={d} />}</Async>
       </Section>
-      {spotify && <SpotifyImportDialog defaultTarget="yandex" onClose={() => setSpotify(false)} />}
+      {imp && <LinkImportDialog defaultTarget="yandex" onClose={() => setImp(false)} />}
       <Section title="Понравившиеся">
         <Async state={liked}>{(d) => <PlaylistGrid lists={d} />}</Async>
       </Section>

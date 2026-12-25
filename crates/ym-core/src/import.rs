@@ -1,4 +1,4 @@
-//! Перенос плейлистов в Яндекс Музыку: поиск совпадений и чтение публичных плейлистов Spotify.
+//! Перенос плейлистов в Яндекс Музыку: поиск совпадений и чтение публичных плейлистов Spotify и Apple Music.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -140,22 +140,89 @@ impl Client {
     }
 }
 
+const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+/// Публичный плейлист или альбом по ссылке Spotify или Apple Music: название и треки. Вход не нужен.
+pub async fn link_tracks(http: &reqwest::Client, url: &str) -> Result<(String, Vec<Wanted>)> {
+    let (title, list) = if let Some(page) = apple_page(url) {
+        apple_tracks(http, &page).await?
+    } else if spotify_id(url).is_some() {
+        spotify_tracks(http, url).await?
+    } else {
+        return Err(Error::Api("нужна ссылка на плейлист или альбом Spotify либо Apple Music".into()));
+    };
+    if list.is_empty() {
+        return Err(Error::Api("по этой ссылке треков нет — возможно, плейлист закрыт".into()));
+    }
+    Ok((title, list))
+}
+
+/// JSON из тега `<script id="…">` страницы.
+fn page_json(html: &str, id: &str, service: &str) -> Result<Value> {
+    let bad = || Error::Parse(format!("{service}: нет данных страницы"));
+    let at = html.find(&format!("id=\"{id}\"")).or_else(|| html.find(&format!("id={id}"))).ok_or_else(bad)?;
+    let rest = &html[at..];
+    let rest = &rest[rest.find('>').ok_or_else(bad)? + 1..];
+    serde_json::from_str(&rest[..rest.find("</script>").ok_or_else(bad)?]).map_err(|e| Error::Parse(format!("{service}: {e}")))
+}
+
+/// Адрес страницы для ссылки music.apple.com/<страна>/<playlist|album>/[название/]<id>; остальные ссылки — `None`.
+fn apple_page(url: &str) -> Option<String> {
+    let u = url.trim();
+    let u = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")).unwrap_or(u);
+    let path = u.split(['?', '#']).next()?;
+    let mut p = path.split('/').filter(|x| !x.is_empty());
+    if !matches!(p.next()?, "music.apple.com" | "geo.music.apple.com" | "embed.music.apple.com" | "itunes.apple.com") {
+        return None;
+    }
+    let mut p = p.peekable();
+    // Без страны в ссылке Apple показывает каталог США.
+    let country = p.next_if(|c| c.len() == 2 && c.chars().all(|x| x.is_ascii_alphabetic())).unwrap_or("us");
+    let kind = p.next().filter(|k| matches!(*k, "playlist" | "album"))?;
+    let id = p.last()?.trim_start_matches("id");
+    let ok = if kind == "playlist" { id.starts_with("pl.") } else { id.chars().all(|c| c.is_ascii_digit()) };
+    (ok && !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))).then(|| format!("https://music.apple.com/{country}/{kind}/{id}"))
+}
+
+/// Плейлист или альбом Apple Music. Очень длинные плейлисты страница отдаёт не целиком.
+async fn apple_tracks(http: &reqwest::Client, page: &str) -> Result<(String, Vec<Wanted>)> {
+    let r = http.get(page).header("User-Agent", BROWSER).send().await?;
+    if r.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(Error::Api("Apple Music не нашёл такой плейлист — он закрыт, удалён или недоступен в стране из ссылки".into()));
+    }
+    let html = r.error_for_status()?.text().await?;
+    Ok(apple_list(&page_json(&html, "serialized-server-data", "Apple Music")?))
+}
+
+fn apple_list(v: &Value) -> (String, Vec<Wanted>) {
+    let sections = v.pointer("/data/0/data/sections").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let items = |kind: &'static str| {
+        sections.iter().filter(move |s| s.get("itemKind").and_then(Value::as_str) == Some(kind)).filter_map(|s| s.get("items")?.as_array()).flatten()
+    };
+    let title = items("containerDetailHeaderLockup").find_map(|h| h.get("title")?.as_str()).unwrap_or("Из Apple Music").to_owned();
+    let list = items("trackLockup")
+        .filter_map(|t| {
+            let title = t.get("title")?.as_str()?.to_owned();
+            // «Drake & Don Toliver» — одной строкой, а в ссылках исполнители по отдельности; берём первого.
+            let artist = t.pointer("/subtitleLinks/0/title").or_else(|| t.get("artistName")).and_then(Value::as_str).unwrap_or("").to_owned();
+            Some(Wanted { artist, title, duration_ms: t.get("duration").and_then(Value::as_u64).unwrap_or(0) })
+        })
+        .collect();
+    (title, list)
+}
+
 /// Публичный плейлист или альбом Spotify по ссылке: название и треки (без входа, до 100 треков).
-pub async fn spotify_tracks(http: &reqwest::Client, url: &str) -> Result<(String, Vec<Wanted>)> {
+async fn spotify_tracks(http: &reqwest::Client, url: &str) -> Result<(String, Vec<Wanted>)> {
     let (kind, id) = spotify_id(url).ok_or_else(|| Error::Api("это не ссылка на плейлист или альбом Spotify".into()))?;
     let html = http
         .get(format!("https://open.spotify.com/embed/{kind}/{id}"))
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+        .header("User-Agent", BROWSER)
         .send()
         .await?
         .error_for_status()?
         .text()
         .await?;
-    let start = html.find(r#"<script id="__NEXT_DATA__" type="application/json">"#).ok_or_else(|| Error::Parse("Spotify: нет данных страницы".into()))?;
-    let json = &html[start..];
-    let json = &json[json.find('>').unwrap_or(0) + 1..];
-    let json = &json[..json.find("</script>").unwrap_or(json.len())];
-    let v: Value = serde_json::from_str(json).map_err(|e| Error::Parse(format!("Spotify: {e}")))?;
+    let v = page_json(&html, "__NEXT_DATA__", "Spotify")?;
     let e = v.pointer("/props/pageProps/state/data/entity").ok_or_else(|| Error::Api("Spotify не отдал плейлист — он приватный или удалён".into()))?;
     let title = e.get("name").or(e.get("title")).and_then(Value::as_str).unwrap_or("Из Spotify").to_owned();
     let list = e
@@ -207,6 +274,50 @@ mod tests {
         assert_eq!(spotify_id("https://open.spotify.com/intl-ru/album/4aawyAB9vmqN3uQ7FjRGTy"), Some(("album", "4aawyAB9vmqN3uQ7FjRGTy".into())));
         assert_eq!(spotify_id("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"), Some(("playlist", "37i9dQZF1DXcBWIGoYBM5M".into())));
         assert_eq!(spotify_id("https://example.com"), None);
+    }
+
+    #[test]
+    fn apple_links() {
+        let p = |u: &str| apple_page(u);
+        assert_eq!(p("https://music.apple.com/ru/playlist/только-хиты/pl.f4d106fed2bd41149aaacabb233eb5eb?l=ru").as_deref(), Some("https://music.apple.com/ru/playlist/pl.f4d106fed2bd41149aaacabb233eb5eb"));
+        assert_eq!(p("music.apple.com/us/album/abbey-road-remastered/1441164426?i=1441164430").as_deref(), Some("https://music.apple.com/us/album/1441164426"));
+        assert_eq!(p("https://music.apple.com/album/1441164426").as_deref(), Some("https://music.apple.com/us/album/1441164426"));
+        assert_eq!(p("https://music.apple.com/us/playlist/x/pl.u-abc_DEF-12").as_deref(), Some("https://music.apple.com/us/playlist/pl.u-abc_DEF-12"));
+        for bad in ["https://music.apple.com/us/artist/x/123", "https://evil.com/music.apple.com/us/album/1", "https://music.apple.com/library/playlist/p.abc", "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy", ""] {
+            assert_eq!(p(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn apple_parsing() {
+        let html = r#"<script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+            {"itemKind":"containerDetailHeaderLockup","items":[{"title":"Дорога"}]},
+            {"itemKind":"trackLockup","items":[
+                {"title":"A","artistName":"Drake & Don Toliver","duration":1000,"subtitleLinks":[{"title":"Drake"},{"title":"Don Toliver"}]},
+                {"title":"B","artistName":"Кино","duration":2000}]},
+            {"itemKind":"squareLockup","items":[{"title":"не трек"}]}]}}]}</script>"#;
+        let (title, l) = apple_list(&page_json(html, "serialized-server-data", "Apple Music").unwrap());
+        assert_eq!(title, "Дорога");
+        assert_eq!(l.iter().map(|w| (w.artist.as_str(), w.title.as_str(), w.duration_ms)).collect::<Vec<_>>(), [("Drake", "A", 1000), ("Кино", "B", 2000)]);
+        assert!(page_json("<html></html>", "serialized-server-data", "Apple Music").is_err());
+    }
+
+    /// Живая проверка: cargo test -p ym-core live_links -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_links() {
+        let http = reqwest::Client::new();
+        for u in [
+            "https://music.apple.com/ru/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb",
+            "https://music.apple.com/us/playlist/top-100-global/pl.d25f5d1181894928af76c85c967f8f31",
+            "https://music.apple.com/ru/album/1441164426",
+            "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy",
+        ] {
+            let (t, l) = link_tracks(&http, u).await.unwrap();
+            println!("{t}: {} — {:?}", l.len(), l.first());
+            assert!(!l.is_empty());
+        }
+        println!("{}", link_tracks(&http, "https://music.apple.com/us/playlist/pl.0000").await.unwrap_err());
     }
 
     #[test]

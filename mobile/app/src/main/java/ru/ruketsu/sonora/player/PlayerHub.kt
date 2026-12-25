@@ -43,6 +43,8 @@ import ru.ruketsu.sonora.data.Local
 import ru.ruketsu.sonora.data.Net
 import kotlin.math.abs
 import ru.ruketsu.sonora.data.isLocal
+import ru.ruketsu.sonora.data.Source
+import ru.ruketsu.sonora.data.src
 import ru.ruketsu.sonora.data.Track
 import ru.ruketsu.sonora.data.Ym
 import ru.ruketsu.sonora.data.artistNames
@@ -231,6 +233,16 @@ object PlayerHub {
         if (t.isLocal || t.id in noSub || t.title.isBlank() || artist.isBlank() || !Net.online.value) return null
         // У отрывка длина не настоящая — сравнивать по ней нельзя.
         val w = ru.ruketsu.sonora.data.Wanted(artist, t.title, if (t.preview && (t.durationMs ?: 0) <= 31_000) 0 else t.durationMs ?: 0)
+        val (r, failed) = findAnywhere(w, t.src)
+        if (r != null) {
+            subs[t.id] = r
+            _subName.value += t.id to if (r.isVk) "VK" else if (r.isSc) "SoundCloud" else "Яндекса"
+        } else if (!failed) noSub += t.id
+        return r
+    }
+
+    /** Ищет трек по очереди во всех подключённых сервисах, кроме [skip]. Второе значение — кто-то не ответил. */
+    suspend fun findAnywhere(w: ru.ruketsu.sonora.data.Wanted, skip: Source? = null): Pair<Track?, Boolean> {
         var failed = false
         suspend fun ask(f: suspend () -> Track?): Track? = try {
             f()
@@ -242,14 +254,10 @@ object PlayerHub {
         }
         // Яндекс без Плюса отдаёт отрывки — не подходит.
         val plus = ru.ruketsu.sonora.data.YandexSession.account.value?.plus?.hasPlus == true
-        val r = (if (plus && (t.isVk || t.isSc)) ask { Ym.find(w) } else null)
-            ?: (if (!t.isVk && Vk.user.value != null) ask { Vk.find(w) } else null)
-            ?: (if (!t.isSc && !Sc.blocked) ask { Sc.find(w) } else null)
-        if (r != null) {
-            subs[t.id] = r
-            _subName.value += t.id to if (r.isVk) "VK" else if (r.isSc) "SoundCloud" else "Яндекса"
-        } else if (!failed) noSub += t.id
-        return r
+        val r = (if (plus && skip != Source.YANDEX) ask { Ym.find(w) } else null)
+            ?: (if (skip != Source.VK && Vk.user.value != null) ask { Vk.find(w) } else null)
+            ?: (if (skip != Source.SC && !Sc.blocked) ask { Sc.find(w) } else null)
+        return r to failed
     }
 
     /** Ставит замену вместо текущего трека; false — не нашлась. */

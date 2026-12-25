@@ -160,15 +160,15 @@ private fun MyPlaylists() {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var create by remember { mutableStateOf(false) }
-    var spotify by remember { mutableStateOf(false) }
+    var imp by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
-    if (spotify) SpotifyImportDialog(defaultVk = false) { spotify = false }
+    if (imp) LinkImportDialog("yandex") { imp = false }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Мои плейлисты", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 ru.ruketsu.sonora.ui.ActionIcon(Icons.Default.Add, "Создать плейлист") { create = true }
-                ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт из Spotify" to { spotify = true }))
+                ru.ruketsu.sonora.ui.MoreMenu(listOf("Импорт по ссылке" to { imp = true }))
             }
             LoadBox(mine) { if (it.isEmpty()) Empty("Своих плейлистов пока нет") else Box(Modifier.padding(horizontal = 16.dp)) { ru.ruketsu.sonora.ui.CardGrid(it) { p -> PlaylistCard(p) } } }
         }
