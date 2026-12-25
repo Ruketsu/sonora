@@ -8,9 +8,12 @@ import kotlinx.serialization.encodeToString
 import ru.ruketsu.sonora.data.Local
 import ru.ruketsu.sonora.data.Ym
 
-/** Оформление: тема (dark|light|oled|system), акцент, масштаб. Те же ключи, что на ПК. */
+/**
+ * Оформление: тема, её день или ночь (day|night|system), акцент, масштаб. Те же ключи, что на ПК.
+ * `snow` — живая сцена темы (раньше — снег и лепестки, отсюда имя). Пустой `mode` — настройки до 0.9.
+ */
 @Serializable
-data class UiPrefs(val theme: String = "dark", val accent: String = "violet", val scale: Float = 0f, val snow: Boolean = true)
+data class UiPrefs(val theme: String = "plain", val mode: String = "", val accent: String = "violet", val scale: Float = 0f, val snow: Boolean = true)
 
 @Serializable
 data class CatPrefs(
@@ -88,12 +91,9 @@ data class CatsData(
 
 data class AccentOption(val id: String, val name: String, val color: Long)
 
-/** Палитра темы — общая с ПК (shared/themes.json). */
+/** Один вид темы, дневной или ночной — общий с ПК (shared/themes.json). */
 @Serializable
-data class ThemeDef(
-    val id: String,
-    val name: String,
-    val light: Boolean = false,
+data class ThemeLook(
     val bg: String,
     val bg2: String,
     val bg3: String,
@@ -101,15 +101,48 @@ data class ThemeDef(
     val text: String,
     val muted: String,
     val accent2: String,
+    /** Текст поверх акцента. */
+    val on: String,
+    /** Свой акцент: выбор акцента в такой теме не действует. */
     val accent: String? = null,
-    /** Анимация темы: snow | petals | leaves | fireflies. */
-    val fx: String? = null,
+    /** Кнопка «Играть»: заливка и значок. Нет — как в «Простой». */
+    val play: String? = null,
+    val playInk: String? = null,
+    val playLine: String? = null,
+    /** Жёсткая тень под кнопкой или свечение. */
+    val drop: String? = null,
+    val glow: String? = null,
+    /** Цвет под сценой: продолжает её низ за карточками станций. */
+    val ground: String? = null,
+    /** Краски сцены. */
+    val sc: List<String>? = null,
 )
+
+@Serializable
+data class ThemeDef(
+    val id: String,
+    val name: String,
+    val desc: String,
+    val scene: String,
+    val day: ThemeLook? = null,
+    val night: ThemeLook? = null,
+    val font: String? = null,
+    val fontK: Float = 1f,
+    /** Множитель скруглений, толщина рамок, скругление кнопки «Играть» в процентах. */
+    val r: Float = 1f,
+    val bw: Float = 1f,
+    val playR: Int = 50,
+    val dropX: Int = 0,
+) {
+    /** День или ночь сейчас. Тема с одним видом всегда показывает его. */
+    fun light(mode: String, systemDark: Boolean) = night == null || (day != null && (mode == "day" || (mode == "system" && !systemDark)))
+    fun look(light: Boolean) = (if (light) day else night)!!
+}
 
 object Prefs {
     lateinit var themes: List<ThemeDef>
         private set
-    val THEMES get() = themes.map { it.id to it.name } + ("system" to "Как в системе")
+    val MODES = listOf("day" to "Светлая", "night" to "Тёмная", "system" to "Как в системе")
     fun theme(id: String) = themes.firstOrNull { it.id == id } ?: themes.first()
     val ACCENTS = listOf(
         AccentOption("violet", "Фиолетовый", 0xFF8B6CFF),
@@ -129,7 +162,7 @@ object Prefs {
     lateinit var cats: CatsData
         private set
 
-    private val _ui = MutableStateFlow(UiPrefs())
+    private val _ui = MutableStateFlow(UiPrefs(mode = "night"))
     val ui: StateFlow<UiPrefs> = _ui
     private val _cat = MutableStateFlow(CatPrefs())
     val cat: StateFlow<CatPrefs> = _cat
@@ -137,8 +170,16 @@ object Prefs {
     fun init(context: Context) {
         cats = Ym.json.decodeFromString(context.assets.open("cats.json").bufferedReader().use { it.readText() })
         themes = Ym.json.decodeFromString(context.assets.open("themes.json").bufferedReader().use { it.readText() })
-        Local.setting("ui_prefs")?.let { s -> runCatching { _ui.value = Ym.json.decodeFromString(s) } }
-        Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = migrate(Ym.json.decodeFromString(s)) } }
+        Local.setting("ui_prefs")?.let { s -> runCatching { _ui.value = migrate(Ym.json.decodeFromString<UiPrefs>(s)) } }
+        Local.setting("cat_prefs")?.let { s -> runCatching { _cat.value = migrate(Ym.json.decodeFromString<CatPrefs>(s)) } }
+    }
+
+    /** Старые темы: «Чёрная» осталась, остальные стали «Простой» — светлой или тёмной. */
+    private fun migrate(p: UiPrefs): UiPrefs = when {
+        p.mode.isNotEmpty() -> p
+        p.theme == "oled" -> p.copy(theme = "black", mode = "night")
+        p.theme == "system" -> p.copy(theme = "plain", mode = "system")
+        else -> p.copy(theme = "plain", mode = if (p.theme in setOf("light", "sand", "lavender", "sakura")) "day" else "night")
     }
 
     private fun migrate(p: CatPrefs): CatPrefs {

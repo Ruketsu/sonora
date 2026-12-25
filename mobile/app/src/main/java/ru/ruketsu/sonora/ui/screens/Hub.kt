@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -67,7 +66,7 @@ fun TopHeader(title: String? = null) {
     ) {
         RoundIcon(Icons.Default.Settings, "Настройки") { nav.navigate(Routes.SETTINGS) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (title != null) ru.ruketsu.sonora.ui.Heading(title, 18.sp)
             else Box(
                 Modifier.size(46.dp).clip(CircleShape).background(Bg2).border(2.dp, Color(0xFFC9437A), CircleShape),
                 contentAlignment = Alignment.Center,
@@ -86,7 +85,7 @@ fun BackHeader(title: String, action: (@Composable () -> Unit)? = null) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        ru.ruketsu.sonora.ui.Heading(title, 18.sp, Modifier.weight(1f))
         action?.invoke()
     }
 }
@@ -224,9 +223,16 @@ fun WaveHomeScreen() {
 
     if (filterSheet) FilterSheet(all.data.orEmpty()) { filterSheet = false }
 
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        item { TopHeader() }
-        item {
+    // Низ сцены продолжается за станциями тем же цветом.
+    val pal = ru.ruketsu.sonora.ui.LocalPalette.current
+    val ground = pal.look.ground?.let { Color(android.graphics.Color.parseColor(it)) } ?: Bg
+    val onGround = if (androidx.core.graphics.ColorUtils.calculateLuminance(ground.toArgb()) < 0.35) Color.White else MaterialTheme.colorScheme.onSurface
+    LazyColumn(Modifier.fillMaxSize().background(ground), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Без станций сцена занимает весь экран.
+        item { Box((if ("yandex" in sel) Modifier.height(590.dp) else Modifier.fillParentMaxHeight().heightIn(min = 480.dp)).fillMaxWidth().background(Bg), contentAlignment = Alignment.TopCenter) {
+            ThemeBack(waveColors(SRC.filter { it.key in sel }.map { it.color }), playing && (mine || pal.def.scene != "waves")) { if (cat.wave) PixelCat(63.dp, pick = true, live = true) }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            TopHeader()
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.TopCenter) {
                 SourcePicker(sel, connected) { k ->
                     when {
@@ -237,23 +243,14 @@ fun WaveHomeScreen() {
                     }
                 }
             }
-        }
-        item {
             val w = wave
             val title = if (mine && w != null && w.station != "user:onyourwave" && !w.station.startsWith("wave:")) w.title else "Моя волна"
-            Box(Modifier.fillMaxWidth().height(470.dp).padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
-                Horizon(waveColors(SRC.filter { it.key in sel }.map { it.color }), mine && playing, Modifier.matchParentSize()) { if (cat.wave) PixelCat(63.dp, pick = true, live = true) }
-                Column(Modifier.padding(top = 46.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(76.dp).clip(CircleShape).background(Color.White).clickable {
-                            if (sel.isNotEmpty()) play() else connect(picked.first())
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (busy || (mine && buffering)) CircularProgressIndicator(color = Color(0xFF121018), modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                        else Icon(if (mine && playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color(0xFF121018), modifier = Modifier.size(40.dp))
+                Column(Modifier.padding(top = if (pal.def.scene == "waves") 46.dp else 26.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ru.ruketsu.sonora.ui.PlayButton(76.dp, true, { if (sel.isNotEmpty()) play() else connect(picked.first()) }) { ink ->
+                        if (busy || (mine && buffering)) CircularProgressIndicator(color = ink, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                        else Icon(if (mine && playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = ink, modifier = Modifier.size(40.dp))
                     }
-                    Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ru.ruketsu.sonora.ui.Heading(title, 25.sp, Modifier.padding(top = 14.dp))
                     Text(
                         when {
                             sel.isEmpty() -> "Подключите ${SRC.first { it.key in picked }.name}, чтобы слушать"
@@ -271,26 +268,26 @@ fun WaveHomeScreen() {
                         color = Muted, fontSize = 13.sp,
                     )
                     if (yaReady && "yandex" in sel) Row(
-                        Modifier.padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.3f)).clickable { filterSheet = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        Modifier.padding(top = 10.dp).clip(rounded(16.dp)).background(Bg2).themeLine(rounded(16.dp)).clickable { filterSheet = true }.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.Tune, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text(if (filters.isEmpty()) " Настроить" else " Фильтры: ${filters.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.Tune, null, modifier = Modifier.size(16.dp))
+                        Text(if (filters.isEmpty()) " Настроить" else " Фильтры: ${filters.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-        }
+        } }
         if ("yandex" in sel) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Избранные и недавние", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Избранные и недавние", color = onGround, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     shelf.forEach { (s, isFav) -> StationCard(s, isFav, wave?.station == s.id, Modifier.weight(1f)) { playStation(s) } }
                     repeat(3 - shelf.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Box(
-                    Modifier.padding(16.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(Bg2).clickable { nav.navigate(Routes.STATIONS) },
+                    Modifier.padding(16.dp).fillMaxWidth().height(44.dp).clip(rounded(12.dp)).background(Bg2).clickable { nav.navigate(Routes.STATIONS) },
                     contentAlignment = Alignment.Center,
                 ) { Text("Все станции  ›", fontWeight = FontWeight.SemiBold) }
             }
@@ -317,7 +314,7 @@ private fun SourcePicker(sel: Set<String>, connected: Set<String>, onToggle: (St
     }
     Box(contentAlignment = Alignment.TopCenter) {
         Row(
-            Modifier.clip(RoundedCornerShape(23.dp)).background(if (open) Bg3 else Bg2)
+            Modifier.clip(rounded(23.dp)).background(if (open) Bg3 else Bg2).themeLine(rounded(23.dp))
                 .clickable(onClickLabel = "Из чего собирать волну") { if (android.os.SystemClock.uptimeMillis() - closedAt > 250) open = true }
                 .heightIn(min = 46.dp).padding(start = 10.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -334,12 +331,12 @@ private fun SourcePicker(sel: Set<String>, connected: Set<String>, onToggle: (St
             onDismissRequest = { open = false; closedAt = android.os.SystemClock.uptimeMillis() },
             properties = androidx.compose.ui.window.PopupProperties(focusable = true),
         ) {
-            Surface(color = Bg2, shape = RoundedCornerShape(18.dp), shadowElevation = 16.dp, border = androidx.compose.foundation.BorderStroke(1.dp, Bg3)) {
+            Surface(color = Bg2, shape = rounded(18.dp), shadowElevation = 16.dp, border = androidx.compose.foundation.BorderStroke(1.dp, Bg3)) {
                 Column(Modifier.width(290.dp).padding(6.dp)) {
                     SRC.forEach { s ->
                         val ready = s.key in connected
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (!ready) open = false; onToggle(s.key) }.heightIn(min = 50.dp).padding(horizontal = 10.dp),
+                            Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { if (!ready) open = false; onToggle(s.key) }.heightIn(min = 50.dp).padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -431,6 +428,14 @@ private fun horizonPalette(base: Color): HorizonPalette {
     )
 }
 
+/** Задник главной и страницы «Оформление»: волны «Простой» или сцена темы. */
+@Composable
+internal fun BoxScope.ThemeBack(waves: List<Color>, playing: Boolean, rider: @Composable () -> Unit) {
+    val p = ru.ruketsu.sonora.ui.LocalPalette.current
+    if (p.def.scene == "waves") Horizon(waves, playing, Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.78f), rider)
+    else ru.ruketsu.sonora.ui.ThemeScene(p.def, p.look, playing, Modifier.matchParentSize(), rider)
+}
+
 /** «Горизонт»: слои волн и свечение над ними; при игре волны выше и быстрее. */
 @Composable
 private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier, rider: @Composable () -> Unit) {
@@ -438,9 +443,10 @@ private fun Horizon(base: List<Color>, playing: Boolean, modifier: Modifier, rid
     val amp by animateFloatAsState(if (playing) 1f else 0f, tween(1400), label = "horizon")
     val ampNow by rememberUpdatedState(amp)
     var t by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val live = Prefs.ui.collectAsState().value.snow
+    LaunchedEffect(live) {
         var last = 0L
-        while (true) {
+        while (live) {
             withFrameNanos { n ->
                 if (last != 0L) t += ((n - last) / 1e9f).coerceAtMost(0.05f) * (0.35f + ampNow * 0.9f)
                 last = n
@@ -497,8 +503,8 @@ private fun stationColor(s: StationInfo): Color =
 @Composable
 private fun StationCard(s: StationInfo, fav: Boolean, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(66.dp).clip(RoundedCornerShape(14.dp)).background(stationColor(s))
-            .then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
+        modifier.height(66.dp).clip(rounded(14.dp)).background(stationColor(s))
+            .then(if (on) Modifier.border(2.dp, Color.White, rounded(14.dp)) else Modifier)
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -543,7 +549,7 @@ fun StationsScreen() {
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, "Очистить") } },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = rounded(14.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         if (f.isEmpty()) {
@@ -558,8 +564,8 @@ fun StationsScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { s ->
                             Box(
-                                Modifier.weight(1f).height(68.dp).clip(RoundedCornerShape(14.dp)).background(stationColor(s))
-                                    .then(if (wave?.station == s.id) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
+                                Modifier.weight(1f).height(68.dp).clip(rounded(14.dp)).background(stationColor(s))
+                                    .then(if (wave?.station == s.id) Modifier.border(2.dp, Color.White, rounded(14.dp)) else Modifier)
                                     .clickable { playStation(s) }.padding(10.dp),
                             ) {
                                 Text(s.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(end = 22.dp))
@@ -582,8 +588,8 @@ fun StationsScreen() {
 @Composable
 fun ChipPill(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Accent else Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    ) { Text(label, color = if (on) Color.White else InkSoft, fontSize = 13.sp, maxLines = 1, softWrap = false) }
+        Modifier.clip(rounded(16.dp)).background(if (on) Accent else Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
+    ) { Text(label, color = if (on) OnAccent else InkSoft, fontSize = 13.sp, maxLines = 1, softWrap = false) }
 }
 
 // ---------- Коллекция ----------
@@ -630,7 +636,7 @@ fun CollectionHubScreen() {
         // Вход в плейлисты виден всегда, какой бы сервис ни был выбран.
         item {
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Bg2).clickable { nav.navigate(Routes.LISTS) }.padding(14.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(rounded(18.dp)).background(Bg2).clickable { nav.navigate(Routes.LISTS) }.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -729,7 +735,7 @@ private fun ServiceCard(title: String, sub: String, icon: ImageVector, color: Co
 @Composable
 private fun HubLink(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(54.dp).clip(RoundedCornerShape(14.dp)).background(Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp),
+        modifier.height(54.dp).clip(rounded(14.dp)).background(Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -772,11 +778,11 @@ fun LibraryScreen() {
                     Icons.Default.Download, listOf(Color(0xFF1F6B5F), Color(0xFF24455F)), downloaded + own,
                 ) { nav.navigate(Routes.local(0)) }
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Bg2).clickable { nav.navigate(Routes.STATS) }.padding(14.dp),
+                    Modifier.fillMaxWidth().clip(rounded(18.dp)).background(Bg2).clickable { nav.navigate(Routes.STATS) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF3B2D6B)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(rounded(12.dp)).background(Color(0xFF3B2D6B)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                     }
                     Column(Modifier.weight(1f)) {
@@ -798,11 +804,11 @@ fun LibraryScreen() {
 @Composable
 private fun LibCard(title: String, sub: String, icon: ImageVector, colors: List<Color>, tracks: List<Track>, play: Boolean = true, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(colors)).clickable(onClick = onOpen).padding(14.dp),
+        Modifier.fillMaxWidth().clip(rounded(18.dp)).background(Brush.linearGradient(colors)).clickable(onClick = onOpen).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(54.dp).clip(rounded(12.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -853,7 +859,7 @@ fun GlobalSearchScreen(initial: String = "") {
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(Icons.Default.Clear, "Очистить") } },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = rounded(14.dp),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
         }
@@ -947,7 +953,7 @@ fun EqualizerScreen() {
                 }
             }
             item {
-                Column(Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Bg2).padding(14.dp)) {
+                Column(Modifier.padding(top = 18.dp).fillMaxWidth().clip(rounded(14.dp)).background(Bg2).padding(14.dp)) {
                     Text("Плавный переход: " + if (a.crossfade > 0) "${a.crossfade} с" else "выключен", fontWeight = FontWeight.SemiBold)
                     Slider(value = a.crossfade.toFloat(), onValueChange = { fx.set(a.copy(crossfade = it.toInt())) }, valueRange = 0f..12f, steps = 11)
                     Text("Конец трека плавно затихает, следующий плавно нарастает.", color = Muted, fontSize = 12.sp)

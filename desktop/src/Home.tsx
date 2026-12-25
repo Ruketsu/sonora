@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Horizon } from "./Horizon";
+import { ThemeScene } from "./ThemeScene";
+import { themeDef, themeLook, useUiPrefs } from "./theme";
 import { api, cover, localToTrack, StationInfo, Track } from "./api";
 import { FilterInput, Icon, useAsync } from "./components";
 import { getDownloadedList } from "./downloads";
@@ -140,6 +142,7 @@ function SourcePicker({ sel, connected, onToggle }: { sel: Src[]; connected: Src
 
 export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const cat = useCatPrefs();
+  const ui = useUiPrefs();
   const nav = useNav();
   const p = usePlayer();
   const vk = useVk();
@@ -257,15 +260,23 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
             : only === "files"
               ? "Скачанное и свои файлы, без интернета"
               : names.join(", ").replace(", Файлы", ", файлы") + " — вперемешку";
+  const theme = themeDef(ui.theme);
+  // «Простая» — волны в цвет источников, у остальных тем своя сцена.
+  const waves = theme.scene === "waves";
+  const rider = cat.wave !== false && <Cat size={78} pick live />;
   // Один источник — его цвет, два — переход между ними, больше — цвет темы.
   const colors = SRC.filter((x) => sel.includes(x.key)).map((x) => x.color);
 
   return (
-    <div className="page wave-home">
+    <div className={"page wave-home" + (waves ? "" : " scene-home")}>
       <SourcePicker sel={sel} connected={connected} onToggle={toggleSrc} />
 
       <div className="horizon">
-        <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} rider={cat.wave !== false && <Cat size={78} pick live />} />
+        {waves ? (
+          <Horizon colors={colors.length === 1 || colors.length === 2 ? colors : ["var(--accent)"]} playing={playingHere} rider={rider} />
+        ) : (
+          <ThemeScene id={theme.id} look={themeLook(theme, ui.mode).look} playing={p.playing} rider={rider} />
+        )}
         <div className="horizon-row">
           <button className="wave-play" onClick={() => void play()} title={playingHere ? "Пауза" : "Слушать"}>
             {busy || (mine && p.loading) ? <span className="spin" /> : <Icon name={playingHere ? "pause" : "play"} size={30} />}

@@ -20,7 +20,6 @@ import { takePendingInstall } from "./updates";
 import { Cat } from "./Cat";
 import { CATS, setCatPrefs, styleAvailable, useCatPrefs } from "./catPrefs";
 import { EQ_BANDS, EQ_PRESETS, QUALITIES, setAudioPrefs, useAudioPrefs } from "./audioFx";
-import { ACCENTS, autoScale, SCALES, setUiPrefs, THEME_DEFS, THEMES, themeDef, useUiPrefs } from "./theme";
 
 type UpdState =
   | { kind: "idle" }
@@ -33,7 +32,6 @@ type UpdState =
 
 /** Разделы страницы: id, название и слова для поиска по настройкам. */
 const SECTIONS: { id: string; title: string; words: string }[] = [
-  { id: "look", title: "Оформление", words: "тема цвет акцент размер масштаб анимация снег светлая тёмная oled" },
   { id: "pet", title: "Питомец", words: "котик питомец стиль цвет эмоция шапка" },
   { id: "sound", title: "Звук", words: "звук переход кроссфейд эквалайзер пресет бас частоты качество битрейт трафик волна по треку" },
   { id: "keys", title: "Горячие клавиши и мини-плеер", words: "горячие клавиши мини-плеер" },
@@ -52,10 +50,9 @@ export interface YandexAccountInfo {
 
 export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; start?: string }) {
   const cat = useCatPrefs();
-  const ui = useUiPrefs();
   const audio = useAudioPrefs();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState("look");
+  const [active, setActive] = useState("pet");
   const refs = useRef<Record<string, HTMLElement | null>>({});
   const lastFade = useRef(6);
   const q = query.trim().toLowerCase();
@@ -146,14 +143,6 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
       {!q && !start && (
         <div className="quick">
           <QuickTile
-            icon="❄"
-            title="Анимация"
-            sub={themeDef(ui.theme).fx ? (ui.snow !== false ? "Вкл" : "Выкл") : "Нет в этой теме"}
-            on={!!themeDef(ui.theme).fx && ui.snow !== false}
-            disabled={!themeDef(ui.theme).fx}
-            onClick={() => setUiPrefs({ snow: ui.snow === false })}
-          />
-          <QuickTile
             icon="🎚"
             title="Эквалайзер"
             sub={audio.eqOn ? audio.preset : "Выкл"}
@@ -182,62 +171,6 @@ export function SettingsView({ yandex, start }: { yandex: YandexAccountInfo; sta
         ))}
         {!shown.length && <span className="muted">Ничего не нашлось</span>}
       </nav>}
-
-      {visible("look") && (
-      <section className="set-card" {...sec("look")}>
-        <h2>Оформление</h2>
-        <h3>Тема</h3>
-        <div className="theme-grid">
-          {THEMES.map((t) => {
-            const d = t.id === "system" ? null : THEME_DEFS.find((x) => x.id === t.id)!;
-            const half = (x: string) => themeDef(x);
-            return (
-              <button key={t.id} className={"theme-tile" + (ui.theme === t.id ? " on" : "")} onClick={() => setUiPrefs({ theme: t.id })}>
-                <span
-                  className="theme-prev"
-                  style={
-                    d
-                      ? { background: `linear-gradient(135deg, ${d.bg} 50%, ${d.bg3} 50%)` }
-                      : { background: `linear-gradient(135deg, ${half("dark").bg} 50%, ${half("light").bg} 50%)` }
-                  }
-                >
-                  <i style={{ background: d?.accent ?? "var(--accent)" }} />
-                  <i style={{ background: d?.accent2 ?? "#3fd0c9" }} />
-                  {d?.fx && <b>{{ snow: "❄", petals: "🌸", leaves: "🍂", fireflies: "✨", rain: "🌧" }[d.fx]}</b>}
-                </span>
-                {t.name}
-              </button>
-            );
-          })}
-        </div>
-        {themeDef(ui.theme).accent && <p className="muted small">В этой теме свои цвета — акцент не меняется.</p>}
-        {themeDef(ui.theme).fx && (
-          <label className={"switch" + (ui.snow !== false ? " on" : "")}>
-            <input type="checkbox" checked={ui.snow !== false} onChange={() => setUiPrefs({ snow: ui.snow === false })} /> Анимация темы
-          </label>
-        )}
-        <h3>Акцентный цвет</h3>
-        <div className="swatches">
-          {ACCENTS.map((a) => (
-            <button
-              key={a.id}
-              className={"swatch" + (ui.accent === a.id ? " on" : "")}
-              style={{ background: a.color, borderColor: a.color }}
-              title={a.name}
-              onClick={() => setUiPrefs({ accent: a.id })}
-            />
-          ))}
-        </div>
-        <h3>Размер интерфейса</h3>
-        <div className="seg">
-          {SCALES.map((s) => (
-            <button key={s} className={ui.scale === s ? "on" : ""} onClick={() => setUiPrefs({ scale: s })}>
-              {s ? `${Math.round(s * 100)}%` : `Авто (${Math.round(autoScale() * 100)}%)`}
-            </button>
-          ))}
-        </div>
-      </section>
-      )}
 
       {visible("pet") && (
       <section className="set-card" {...sec("pet")}>

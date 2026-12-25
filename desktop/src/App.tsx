@@ -15,7 +15,7 @@ import { Nav, NavContext, Route } from "./nav";
 import { loadDownloads } from "./downloads";
 import { Cat, HatToast } from "./Cat";
 import { ListsView, MyListView } from "./ListsView";
-import { Garland, Snow } from "./Festive";
+import { ThemePage } from "./ThemePage";
 import { UpdateToast } from "./UpdateToast";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
@@ -283,7 +283,6 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     <NavContext.Provider value={nav}>
       <div className={"shell3" + (npOpen ? " with-np" : "") + (mini ? " side-mini" : "")}>
         <aside className="side">
-          <Garland />
           {mini ? (
             <span className="side-pet">
               <Cat size={34} pick live />
@@ -367,7 +366,9 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
           ) : route.name === "likes" ? (
             <LikesView yandexReady={!!account} />
           ) : route.name === "settings" ? (
-            route.sec ? (
+            route.sec === "look" ? (
+              <ThemePage />
+            ) : route.sec ? (
               <SettingsView key={route.sec} start={route.sec} yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
             ) : (
               <SettingsHome yandex={{ name, plus: !!hasPlus, checking: account === undefined, onLogout: yandex.onLogout }} />
@@ -405,7 +406,6 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
 
         {!npOpen && <PlayerBar onTrack={() => setNpOpen(true)} onKaraoke={() => setKaraoke(true)} onQueue={() => { setNpTab("queue"); setNpOpen(true); }} onEq={openEq} />}
         {karaoke && <Karaoke onClose={() => setKaraoke(false)} />}
-        <Snow />
         <UpdateToast />
         <HatToast />
       </div>

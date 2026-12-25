@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -68,15 +67,15 @@ fun countText(n: Int) = "$n " + when {
 @Composable
 fun SrcTag(s: Source) = Text(
     s.tag, color = Color(s.color), fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold,
-    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Bg3).padding(horizontal = 5.dp, vertical = 1.dp),
+    modifier = Modifier.clip(rounded(4.dp)).background(Bg3).padding(horizontal = 5.dp, vertical = 1.dp),
 )
 
 /** Обложка из первых четырёх разных треков. */
 @Composable
 fun Mosaic(l: MyList, size: Dp, corner: Dp = 10.dp) {
     val pics = remember(l.tracks) { l.tracks.distinctBy { it.localCover ?: it.coverUri ?: "" }.filter { it.coverUri != null || it.localCover != null }.take(4) }
-    Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(Bg3)) {
-        val none = RoundedCornerShape(0.dp)
+    Box(Modifier.size(size).clip(rounded(corner)).background(Bg3)) {
+        val none = rounded(0.dp)
         when {
             pics.isEmpty() -> CoverImage(null, size, none)
             pics.size < 4 -> TrackCover(pics[0], size, none)
@@ -90,7 +89,7 @@ fun MyListCard(l: MyList?, onClick: () -> Unit) {
     val w = LocalCardWidth.current
     Column(Modifier.width(w).clickable(onClick = onClick)) {
         if (l != null) Mosaic(l, w, 12.dp)
-        else Box(Modifier.size(w).clip(RoundedCornerShape(12.dp)).background(Bg2), Alignment.Center) { Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(40.dp)) }
+        else Box(Modifier.size(w).clip(rounded(12.dp)).background(Bg2), Alignment.Center) { Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(40.dp)) }
         Text(l?.title ?: "Новый плейлист", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         Text(if (l != null) "Sonora · ${countText(l.tracks.size)}" else "из любых сервисов", maxLines = 1, color = Muted, fontSize = 12.sp)
     }
@@ -116,7 +115,7 @@ private fun ListRow(title: String, sub: String, pic: @Composable () -> Unit, ena
 @Composable
 private fun NewRow(pad: Dp, onCreate: (String) -> Unit) {
     var ask by remember { mutableStateOf(false) }
-    ListRow("Новый плейлист", "", { Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Accent.copy(alpha = 0.18f)), Alignment.Center) { Icon(Icons.Default.Add, null, tint = Accent) } }, pad = pad, onClick = { ask = true })
+    ListRow("Новый плейлист", "", { Box(Modifier.size(46.dp).clip(rounded(10.dp)).background(Accent.copy(alpha = 0.18f)), Alignment.Center) { Icon(Icons.Default.Add, null, tint = Accent) } }, pad = pad, onClick = { ask = true })
     if (ask) NameDialog("Новый плейлист", "", { ask = false }) { onCreate(it); ask = false }
 }
 
@@ -163,7 +162,7 @@ fun ListsScreen() {
             item { SecTitle("Sonora — треки из любого сервиса") }
             item { NewRow(16.dp) { nav.navigate(Routes.myList(MyLists.create(it))) } }
             item {
-                ListRow("Импорт по ссылке", "плейлист или альбом из Spotify и Apple Music", { Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Bg3), Alignment.Center) { Icon(Icons.Default.Download, null, tint = Accent) } }, onClick = { imp = true })
+                ListRow("Импорт по ссылке", "плейлист или альбом из Spotify и Apple Music", { Box(Modifier.size(46.dp).clip(rounded(10.dp)).background(Bg3), Alignment.Center) { Icon(Icons.Default.Download, null, tint = Accent) } }, onClick = { imp = true })
             }
             items(my, key = { it.id }) { l ->
                 ListRow(l.title, countText(l.tracks.size), { Mosaic(l, 46.dp) }, onClick = { nav.navigate(Routes.myList(l.id)) }) {
@@ -199,8 +198,8 @@ fun AddToPlaylistDialog(t: Track, onClose: () -> Unit) {
     val state = remember { mutableStateMapOf<String, String>() }
     val own = t.src == Source.YANDEX
     @Composable
-    fun mark(on: Boolean) = Box(Modifier.size(28.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Accent else Bg3), Alignment.Center) {
-        Icon(if (on) Icons.Default.Check else Icons.Default.Add, if (on) "Уже внутри" else "Добавить", tint = Color.White, modifier = Modifier.size(16.dp))
+    fun mark(on: Boolean) = Box(Modifier.size(28.dp).clip(rounded(14.dp)).background(if (on) Accent else Bg3), Alignment.Center) {
+        Icon(if (on) Icons.Default.Check else Icons.Default.Add, if (on) "Уже внутри" else "Добавить", tint = if (on) OnAccent else ru.ruketsu.sonora.ui.Ink, modifier = Modifier.size(16.dp))
     }
     AlertDialog(
         onDismissRequest = onClose,

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
@@ -96,7 +95,7 @@ private fun SpLogin() {
         item { PageBar("Spotify") }
         item {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF23C465), Color(0xFF127A3B)))), Alignment.Center) {
+                Box(Modifier.size(76.dp).clip(rounded(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF23C465), Color(0xFF127A3B)))), Alignment.Center) {
                     Icon(Icons.Default.GraphicEq, null, tint = SP_DARK, modifier = Modifier.size(40.dp))
                 }
                 Text("Spotify в Sonora", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -133,7 +132,7 @@ fun SpStatus() {
     val own by Sp.own.collectAsState()
     val error by Sp.error.collectAsState()
     val starting by Sp.starting.collectAsState()
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Bg2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(rounded(16.dp)).background(Bg2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (u.avatar != null) CoverImage(u.avatar, 40.dp, CircleShape)
             else Box(Modifier.size(40.dp).clip(CircleShape).background(SP_GREEN), Alignment.Center) { Text("SP", color = SP_DARK, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
@@ -143,7 +142,7 @@ fun SpStatus() {
                     Text(
                         if (u.premium) "Premium" else "Бесплатный", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                         color = if (u.premium) SP_DARK else Muted,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (u.premium) SP_GREEN else Bg3).padding(horizontal = 7.dp, vertical = 1.dp),
+                        modifier = Modifier.clip(rounded(6.dp)).background(if (u.premium) SP_GREEN else Bg3).padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
                 Text(
@@ -162,11 +161,11 @@ fun SpStatus() {
                 TextButton(onClick = { if (again) Sp.startLogin() else Sp.start() }) { Text(if (again) "Войти" else "Повторить") }
             }
         }
-        if (u.sound) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Bg3).padding(3.dp)) {
+        if (u.sound) Row(Modifier.fillMaxWidth().clip(rounded(12.dp)).background(Bg3).padding(3.dp)) {
             for ((v, label) in listOf(true to "Звук Spotify", false to "Другие сервисы")) Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (own == v) Accent else Color.Transparent).clickable { Sp.setOwn(v) }.padding(vertical = 8.dp),
+                Modifier.weight(1f).clip(rounded(10.dp)).background(if (own == v) Accent else Color.Transparent).clickable { Sp.setOwn(v) }.padding(vertical = 8.dp),
                 Alignment.Center,
-            ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (own == v) Color.White else Muted, maxLines = 1) }
+            ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (own == v) OnAccent else Muted, maxLines = 1) }
         }
     }
 }

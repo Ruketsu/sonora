@@ -1,5 +1,7 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.ui.rounded
+import ru.ruketsu.sonora.ui.OnAccent
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Search
@@ -34,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Close
@@ -127,7 +128,7 @@ internal fun PageBar(title: String, back: Boolean = true, actions: @Composable (
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
         else Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        ru.ruketsu.sonora.ui.Heading(title, 22.sp, Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }
@@ -144,7 +145,7 @@ internal fun ListSearch(filter: String, onFilter: (String) -> Unit, onClose: () 
         leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = { IconButton(onClick = { onFilter(""); onClose() }) { Icon(Icons.Default.Close, "Закрыть поиск") } },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
+        shape = rounded(14.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
     )
 }
@@ -175,11 +176,11 @@ internal fun PickChips(items: List<String>, selected: Int, onPick: (Int) -> Unit
             val on = i == selected
             Text(
                 items[i],
-                color = if (on) Color.White else Muted,
+                color = if (on) OnAccent else Muted,
                 fontWeight = if (on) FontWeight.SemiBold else null,
                 fontSize = 13.sp,
                 maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Accent else Bg2).clickable { onPick(i) }.padding(horizontal = 14.dp, vertical = 7.dp),
+                modifier = Modifier.clip(rounded(16.dp)).background(if (on) Accent else Bg2).clickable { onPick(i) }.padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
     }
@@ -324,12 +325,12 @@ fun LocalScreen(initialTab: Int = 0) {
 @Composable
 private fun StorageCard(count: Int, bytes: Long, ownFiles: Int?, inQueue: Int) {
     val free = remember { runCatching { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Bg2).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(rounded(16.dp)).background(Bg2).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Скачано $count · ${fmtSize(bytes)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (free > 0) Text("свободно ${fmtSize(free)}", color = Muted, fontSize = 12.sp)
         }
-        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Bg3)) {
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(rounded(3.dp)).background(Bg3)) {
             val k = if (free + bytes > 0) (bytes.toFloat() / (free + bytes)).coerceIn(0.02f, 1f) else 0f
             Box(Modifier.fillMaxWidth(k).height(6.dp).background(Accent2))
         }
@@ -349,7 +350,7 @@ private fun FoldersPanel(
     hasDownloads: Boolean,
     onClearDownloads: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(Bg2).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(14.dp)).background(Bg2).padding(12.dp)) {
         Text("Папки со своей музыкой", fontWeight = FontWeight.SemiBold)
         if (folders.isEmpty()) Text("Не выбраны", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
         folders.forEach { f ->

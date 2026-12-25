@@ -291,9 +291,10 @@ private fun PillBar(section: String, go: (String) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(62.dp)
-                .shadow(12.dp, androidx.compose.foundation.shape.RoundedCornerShape(31.dp))
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(31.dp))
+                .shadow(12.dp, rounded(31.dp))
+                .clip(rounded(31.dp))
                 .background(Bg3)
+                .themeLine(rounded(31.dp))
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -305,7 +306,7 @@ private fun PillBar(section: String, go: (String) -> Unit) {
 @Composable
 private fun PillItem(s: Section, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        modifier.clip(rounded(20.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(s.icon, s.label, tint = if (on) Accent else Muted, modifier = Modifier.size(24.dp))

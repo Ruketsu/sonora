@@ -9,7 +9,7 @@ import { FilterInput, Icon } from "./components";
 import { setDiscordOn, useDiscordOn } from "./discord";
 import { useNav } from "./nav";
 import { useMiniOn, useHotkeys } from "./remote";
-import { THEMES, useUiPrefs } from "./theme";
+import { autoScale, SCALES, setUiPrefs, themeDef, useUiPrefs } from "./theme";
 import { autoCheckOn, lastChecked, markChecked, setAutoCheck, setPendingInstall } from "./updates";
 import { YandexAccountInfo } from "./SettingsView";
 import { redeemCode } from "./catPrefs";
@@ -112,7 +112,7 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
 
   const go = (sec: string) => nav.go({ name: "settings", sec });
   const vkName = vk.user ? `${vk.user.first_name} ${vk.user.last_name}`.trim() : null;
-  const theme = THEMES.find((t) => t.id === ui.theme)?.name ?? "Тёмная";
+  const theme = themeDef(ui.theme).name;
   const quality = QUALITIES.find((x) => x.kbps === (audio.quality ?? 0))?.name ?? "Высокое";
   const checked = lastChecked();
   const when = checked
@@ -177,7 +177,27 @@ export function SettingsHome({ yandex }: { yandex: YandexAccountInfo }) {
     {
       title: "Приложение",
       rows: [
-        has("оформление тема цвет акцент размер масштаб анимация") && <Row key="look" icon={<Icon name="settings" size={16} />} color="#c9a23d" title="Оформление" value={theme} onClick={() => go("look")} />,
+        has("оформление тема цвет акцент светлая тёмная чёрная белая") && <Row key="look" icon={<Icon name="settings" size={16} />} color="#c9a23d" title="Оформление" value={theme} onClick={() => go("look")} />,
+        has("живая сцена анимация темы движение") && (
+          <Row key="live" icon={<Icon name="radio" size={16} />} color="#6b3fd6" title="Живая сцена" sub="Картинка темы двигается, пока играет музыка" right={<Toggle on={ui.snow !== false} onChange={(v) => setUiPrefs({ snow: v })} />} />
+        ),
+        has("размер интерфейса масштаб крупнее мельче") && (
+          <Row
+            key="scale"
+            icon={<Icon name="grid" size={16} />}
+            color="#4a5568"
+            title="Размер интерфейса"
+            right={
+              <select className="scale-sel" value={ui.scale} onChange={(e) => setUiPrefs({ scale: +e.target.value })}>
+                {SCALES.map((s) => (
+                  <option key={s} value={s}>
+                    {s ? `${Math.round(s * 100)}%` : `Авто (${Math.round(autoScale() * 100)}%)`}
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        ),
         has("питомец котик") && (
           <Row key="pet" icon={<Cat size={22} />} color="#2a2140" title="Питомец" sub="Вид, цвет и эмоции" onClick={() => go("pet")} />
         ),

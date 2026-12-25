@@ -1,9 +1,32 @@
 package ru.ruketsu.sonora.ui
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.runtime.setValue
-
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.times
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -33,19 +56,71 @@ data class Palette(
     val accent: Color,
     val accent2: Color,
     val light: Boolean,
+    val line: Color,
+    /** Текст поверх акцента. */
+    val on: Color,
+    val def: ThemeDef,
+    val look: ThemeLook,
+    /** Шрифт заголовков. */
+    val head: FontFamily?,
 )
 
 private fun hex(s: String) = Color(android.graphics.Color.parseColor(s))
 
-/** Палитра из shared/themes.json; у новогодней темы свой акцент. */
-private fun palette(t: ThemeDef, accent: Color): Palette =
-    Palette(hex(t.bg), hex(t.bg2), hex(t.bg3), hex(t.text), hex(t.muted), t.accent?.let(::hex) ?: accent, hex(t.accent2), t.light)
+private fun palette(t: ThemeDef, light: Boolean, accent: Color, head: FontFamily?): Palette {
+    val l = t.look(light)
+    return Palette(hex(l.bg), hex(l.bg2), hex(l.bg3), hex(l.text), hex(l.muted), l.accent?.let(::hex) ?: accent, hex(l.accent2), light, hex(l.line), hex(l.on), t, l, head)
+}
 
-val LocalPalette = staticCompositionLocalOf {
-    Palette(Color(0xFF0F0E14), Color(0xFF16141E), Color(0xFF1F1C2A), Color(0xFFECEBF2), Color(0xFF8F8BA3), Color(0xFF8B6CFF), Color(0xFF3FD0C9), false)
+val LocalPalette = staticCompositionLocalOf<Palette> { error("Нет темы") }
+
+/** Скругление с учётом темы: у «Манги» и «Пикселя» углы острые, у «Акварели» мягче. */
+@Composable
+@ReadOnlyComposable
+fun rounded(r: Dp) = RoundedCornerShape(r * LocalPalette.current.def.r)
+
+/** Рамка темы. */
+@Composable
+fun Modifier.themeLine(shape: Shape) = LocalPalette.current.let { border(it.def.bw.dp, it.line, shape) }
+
+/** Заголовок шрифтом темы. */
+@Composable
+fun Heading(text: String, size: TextUnit, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val p = LocalPalette.current
+    // У рукописных и пиксельных шрифтов есть только одно начертание — жирное рисовалось бы искусственно.
+    Text(text, modifier, color, fontSize = size * p.def.fontK, fontFamily = p.head, fontWeight = if (p.head == null) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Кнопка «Играть» в форме и цвете темы. `hero` — большая на главной, иначе — в плеере. */
+@Composable
+fun PlayButton(size: Dp, hero: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    val p = LocalPalette.current
+    val l = p.look
+    val shape = RoundedCornerShape(p.def.playR)
+    val fill = l.play?.let(::hex) ?: if (hero) Color.White else Ink
+    val ink = l.playInk?.let(::hex) ?: if (hero) Color(0xFF121018) else p.bg
+    val drop = l.drop?.let(::hex)
+    val glow = l.glow?.let(::hex)
+    Box(
+        Modifier.size(size)
+            .drawBehind {
+                if (drop != null) {
+                    val r = this.size.minDimension * p.def.playR / 100
+                    drawRoundRect(drop, Offset(if (p.def.dropX > 0) 4.dp.toPx() else 0f, 4.dp.toPx()), this.size, CornerRadius(r, r))
+                }
+                if (glow != null) this.size.minDimension.let { drawCircle(Brush.radialGradient(0.4f to glow.copy(alpha = 0.35f), 1f to Color.Transparent, radius = it), it) }
+            }
+            .then(if (p.light && drop == null) Modifier.shadow(8.dp, shape) else Modifier)
+            .clip(shape).background(fill)
+            .then(l.playLine?.let { Modifier.border(3.dp, hex(it), shape) } ?: Modifier)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content(ink) }
 }
 
 val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
+/** Текст и значки поверх акцента. */
+val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.on
 val Accent2: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent2
 val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
 val Bg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
@@ -60,20 +135,22 @@ val Danger = Color(0xFFFF5C7A)
 fun SonoraTheme(content: @Composable () -> Unit) {
     val ui by Prefs.ui.collectAsState()
     val systemDark = isSystemInDarkTheme()
-    val theme = if (ui.theme == "system") (if (systemDark) "dark" else "light") else ui.theme
     val accent = Color(Prefs.ACCENTS.firstOrNull { it.id == ui.accent }?.color ?: 0xFF8B6CFF)
-    val def = Prefs.theme(theme)
-    val p = palette(def, accent)
+    val def = Prefs.theme(ui.theme)
+    val assets = LocalContext.current.assets
+    val head = remember(def.font) { def.font?.let { FontFamily(Font("fonts/$it.ttf", assets)) } }
+    val light = def.light(ui.mode, systemDark)
+    val p = remember(def, light, accent, head) { palette(def, light, accent, head) }
 
     val scheme = if (p.light) {
         lightColorScheme(
-            primary = p.accent, onPrimary = Color.White, secondary = p.accent2, background = p.bg, onBackground = p.text,
+            primary = p.accent, onPrimary = p.on, secondaryContainer = p.bg3, onSecondaryContainer = p.text, surfaceContainerLow = p.bg2, surfaceContainerLowest = p.bg, outline = p.line, outlineVariant = p.line, secondary = p.accent2, background = p.bg, onBackground = p.text,
             surface = p.bg2, onSurface = p.text, surfaceVariant = p.bg3, onSurfaceVariant = p.muted,
             surfaceContainer = p.bg2, surfaceContainerHigh = p.bg3, surfaceContainerHighest = p.bg3, error = Danger,
         )
     } else {
         darkColorScheme(
-            primary = p.accent, onPrimary = Color.White, secondary = p.accent2, background = p.bg, onBackground = p.text,
+            primary = p.accent, onPrimary = p.on, secondaryContainer = p.bg3, onSecondaryContainer = p.text, surfaceContainerLow = p.bg2, surfaceContainerLowest = p.bg, outline = p.line, outlineVariant = p.line, secondary = p.accent2, background = p.bg, onBackground = p.text,
             surface = p.bg2, onSurface = p.text, surfaceVariant = p.bg3, onSurfaceVariant = p.muted,
             surfaceContainer = p.bg2, surfaceContainerHigh = p.bg3, surfaceContainerHighest = p.bg3, error = Danger,
         )
@@ -94,99 +171,9 @@ fun SonoraTheme(content: @Composable () -> Unit) {
     // Размер интерфейса: масштабируем плотность (и шрифты вместе с ней).
     val d = LocalDensity.current
     CompositionLocalProvider(LocalPalette provides p, LocalDensity provides Density(d.density * (if (ui.scale > 0f) ui.scale else Prefs.autoScale(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)), d.fontScale)) {
-        MaterialTheme(colorScheme = scheme) {
-            Surface(color = p.bg, contentColor = p.text) {
-                androidx.compose.foundation.layout.Box {
-                    content()
-                    if (def.fx != null && ui.snow) SeasonFx(def.fx)
-                }
-            }
-        }
-    }
-}
-
-
-/** Анимация сезонной темы поверх приложения; касания проходят насквозь. */
-@Composable
-private fun SeasonFx(fx: String) {
-    class Pt(var x: Float, var y: Float, var r: Float, var v: Float, var phase: Float, var rot: Float, val spin: Float, val color: Color)
-    val leafColors = listOf(Color(0xFFE0782F), Color(0xFFD9A441), Color(0xFFC2452D), Color(0xFFA8612A))
-    fun rnd() = Math.random().toFloat()
-    fun make(top: Boolean) = Pt(
-        rnd(), if (top) -0.02f else rnd(),
-        when (fx) { "snow" -> 1.5f + rnd() * 3.5f; "fireflies" -> 2f + rnd() * 2f; else -> 6f + rnd() * 6f },
-        when (fx) { "rain" -> 0.012f + rnd() * 0.008f; "fireflies" -> 0.0002f + rnd() * 0.0003f; "snow" -> 0.0006f + rnd() * 0.0012f; else -> 0.0008f + rnd() * 0.001f },
-        rnd() * 6.28f, rnd() * 6.28f, (rnd() - 0.5f) * 0.05f,
-        when (fx) {
-            "leaves" -> leafColors[(rnd() * leafColors.size).toInt().coerceAtMost(leafColors.size - 1)]
-            "petals" -> if (rnd() < 0.5f) Color(0xFFF7A8C4) else Color(0xFFFBC9DA)
-            "fireflies" -> Color(0xFFFFD76A)
-            else -> Color.White
-        },
-    )
-    val pts = androidx.compose.runtime.remember(fx) { MutableList(when (fx) { "snow" -> 70; "rain" -> 80; "fireflies" -> 24; else -> 34 }) { make(false) } }
-    var tick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    androidx.compose.runtime.LaunchedEffect(fx) {
-        var last = 0L
-        while (true) {
-            androidx.compose.runtime.withFrameNanos { now ->
-                val dt = if (last == 0L) 1f else ((now - last) / 16_000_000f).coerceAtMost(3f)
-                last = now
-                for (i in pts.indices) {
-                    val p = pts[i]
-                    p.phase += 0.01f * dt
-                    p.rot += p.spin * dt
-                    if (fx == "fireflies") {
-                        p.y -= p.v * dt
-                        p.x += kotlin.math.sin(p.phase * 1.3f) * 0.0008f * dt
-                        if (p.y < -0.02f) pts[i] = make(false).also { it.y = 1.02f }
-                    } else if (fx == "rain") {
-                        p.y += p.v * dt
-                        p.x -= p.v * 0.18f * dt
-                        if (p.y > 1.05f) pts[i] = make(true).also { it.x = rnd() * 1.2f }
-                    } else {
-                        p.y += p.v * dt
-                        p.x += kotlin.math.sin(p.phase) * (if (fx == "snow") 0.0006f else 0.0012f) * dt
-                        if (p.y > 1.02f) pts[i] = make(true)
-                    }
-                }
-                tick = now
-            }
-        }
-    }
-    androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
-        tick // перерисовка на каждом кадре
-        for (p in pts) {
-            val c = androidx.compose.ui.geometry.Offset(p.x * size.width, p.y * size.height)
-            when (fx) {
-                "snow" -> drawCircle(Color.White.copy(alpha = 0.35f + p.r / 10f), p.r, c)
-                "rain" -> {
-                    val len = p.v * size.height * 2.2f
-                    drawLine(
-                        Color(0xFFA9C7DD).copy(alpha = 0.25f + (p.v - 0.012f) * 15f),
-                        c,
-                        androidx.compose.ui.geometry.Offset(c.x + len * 0.18f, c.y - len),
-                        strokeWidth = 2.5f,
-                    )
-                }
-                "fireflies" -> {
-                    val glow = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(p.phase * 2f))
-                    drawCircle(p.color.copy(alpha = glow * 0.25f), p.r * 4f, c)
-                    drawCircle(p.color.copy(alpha = glow), p.r, c)
-                }
-                else -> rotate(Math.toDegrees(p.rot.toDouble()).toFloat(), c) {
-                    if (fx == "petals") {
-                        drawOval(p.color.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(c.x - p.r, c.y - p.r * 0.55f), androidx.compose.ui.geometry.Size(p.r * 2, p.r * 1.1f))
-                    } else {
-                        val path = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(c.x, c.y - p.r)
-                            quadraticTo(c.x + p.r * 0.8f, c.y, c.x, c.y + p.r)
-                            quadraticTo(c.x - p.r * 0.8f, c.y, c.x, c.y - p.r)
-                        }
-                        drawPath(path, p.color.copy(alpha = 0.85f))
-                    }
-                }
-            }
+        val shapes = Shapes(rounded(4.dp), rounded(8.dp), rounded(12.dp), rounded(16.dp), rounded(28.dp))
+        MaterialTheme(colorScheme = scheme, shapes = shapes) {
+            Surface(color = p.bg, contentColor = p.text) { content() }
         }
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.*
@@ -74,7 +73,7 @@ fun ScScreen(initialTab: Int = 0) {
 
 @Composable
 private fun ScConnectCard(onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(18.dp)).background(Bg2).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(16.dp).clip(rounded(18.dp)).background(Bg2).padding(18.dp)) {
         Icon(Icons.Default.Cloud, null, tint = SC_ORANGE, modifier = Modifier.size(34.dp))
         Text("Подключите профиль", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
         Text(

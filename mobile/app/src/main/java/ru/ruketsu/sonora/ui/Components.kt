@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -201,7 +200,7 @@ fun ErrorBox(text: String, onRetry: (() -> Unit)? = null, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(rounded(12.dp))
             .background(Danger.copy(alpha = 0.12f))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -220,7 +219,7 @@ fun Empty(text: String) {
 
 /** Обложка: локальный файл для скачанных треков (работает офлайн) или адрес из сети. */
 @Composable
-fun CoverImage(url: String?, size: Dp, shape: Shape = RoundedCornerShape(8.dp), localFile: String? = null) {
+fun CoverImage(url: String?, size: Dp, shape: Shape = rounded(8.dp), localFile: String? = null) {
     Box(
         Modifier.size(size).clip(shape).background(Bg3),
         contentAlignment = Alignment.Center,
@@ -235,7 +234,7 @@ fun CoverImage(url: String?, size: Dp, shape: Shape = RoundedCornerShape(8.dp), 
 }
 
 @Composable
-fun TrackCover(t: Track, size: Dp, shape: Shape = RoundedCornerShape(8.dp)) {
+fun TrackCover(t: Track, size: Dp, shape: Shape = rounded(8.dp)) {
     val done by Downloads.done.collectAsState()
     CoverImage(t.coverUrl(if (size > 100.dp) 400 else 100), size, shape, t.localCover ?: done[t.id]?.cover)
 }
@@ -244,7 +243,7 @@ fun TrackCover(t: Track, size: Dp, shape: Shape = RoundedCornerShape(8.dp)) {
 fun MediaCard(image: String?, title: String, subtitle: String? = null, round: Boolean = false, onClick: () -> Unit) {
     val w = LocalCardWidth.current
     Column(Modifier.width(w).clickable(onClick = onClick)) {
-        CoverImage(image, w, if (round) CircleShape else RoundedCornerShape(12.dp))
+        CoverImage(image, w, if (round) CircleShape else rounded(12.dp))
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted, fontSize = 12.sp)
     }
@@ -309,7 +308,7 @@ fun TrackRow(
         Box(contentAlignment = Alignment.Center) {
             TrackCover(t, 48.dp)
             if (active) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Bg.copy(alpha = 0.55f)), Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(rounded(8.dp)).background(Bg.copy(alpha = 0.55f)), Alignment.Center) {
                     Icon(Icons.Default.GraphicEq, null, tint = if (playing) Accent else Muted)
                 }
             }
@@ -520,7 +519,7 @@ fun Header(image: String?, type: String, title: String, subtitle: String?, round
         } else {
             Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.shadow(14.dp, RoundedCornerShape(14.dp))) { art?.invoke() ?: CoverImage(image, 124.dp, RoundedCornerShape(14.dp)) }
+                    Box(Modifier.shadow(14.dp, rounded(14.dp))) { art?.invoke() ?: CoverImage(image, 124.dp, rounded(14.dp)) }
                     Column(Modifier.padding(start = 14.dp)) {
                         Text(type.uppercase(), color = Ink.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 1.sp)
                         Text(title, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))

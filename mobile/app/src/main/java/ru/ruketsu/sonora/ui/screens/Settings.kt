@@ -1,11 +1,16 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.ui.rounded
+import ru.ruketsu.sonora.ui.themeLine
+import ru.ruketsu.sonora.ui.OnAccent
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.Tune
@@ -31,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -80,7 +84,7 @@ import ru.ruketsu.sonora.ui.Prefs
 private data class SetSection(val id: String, val title: String, val words: String)
 
 private val SECTIONS = listOf(
-    SetSection("look", "Оформление", "тема цвет акцент размер масштаб анимация снег светлая тёмная oled"),
+    SetSection("look", "Оформление", "тема цвет акцент сцена светлая тёмная чёрная"),
     SetSection("pet", "Питомец", "котик питомец стиль цвет эмоция шапка"),
     SetSection("sound", "Звук", "звук переход кроссфейд эквалайзер пресет бас частоты"),
     SetSection("never", "Не ставить в волне", "не ставить волна исполнитель трек скрыть"),
@@ -95,13 +99,13 @@ private val SECTIONS = listOf(
  */
 @Composable
 fun SettingsScreen(sec: String = "") {
+    if (sec == "look") return ThemeScreen()
     if (sec.isNotEmpty()) {
         val title = SECTIONS.firstOrNull { it.id == sec }?.title ?: "Настройки"
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
             item { ru.ruketsu.sonora.ui.screens.PageBar(title) }
             item {
                 when (sec) {
-                    "look" -> AppearanceCard()
                     "pet" -> CatCard()
                     "sound" -> SoundCard()
                     "never" -> NeverCard()
@@ -134,6 +138,7 @@ private fun SettingsHome() {
     val done by ru.ruketsu.sonora.data.Downloads.done.collectAsState()
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
+    var scaling by remember { mutableStateOf(false) }
     var autoUpd by remember { mutableStateOf(prefs.getBoolean("update_auto", true)) }
     val q = query.trim().lowercase()
     val qName = { id: Int -> ru.ruketsu.sonora.player.AudioFx.QUALITIES.firstOrNull { it.first == id }?.second?.lowercase() ?: "$id" }
@@ -160,14 +165,19 @@ private fun SettingsHome() {
             "одинаковая громкость выравнивание нормализация тихо громко", toggle = a.norm, onToggle = { ru.ruketsu.sonora.player.AudioFx.set(a.copy(norm = it)) }),
         R("Звук", Icons.Default.Block, Color(0xFF6B2D2D), "Не ставить в волне", if (blocked.size == 0) "список пуст" else "${blocked.size} в списке",
             "не ставить волна исполнитель трек скрыть", onClick = { open("never") }),
-        R("Приложение", Icons.Default.Palette, Color(0xFF6B2D55), "Тема и масштаб",
-            Prefs.theme(ui.theme).name + " · масштаб " + (if (ui.scale > 0f) "${(ui.scale * 100).toInt()}%" else "авто"), "тема цвет акцент размер масштаб анимация снег", onClick = { open("look") }),
+        R("Приложение", Icons.Default.Palette, Color(0xFF6B2D55), "Оформление",
+            Prefs.theme(ui.theme).let { t -> t.name + if (t.day != null && t.night != null) " · " + Prefs.MODES.first { it.first == ui.mode }.second.lowercase() else "" }, "тема цвет акцент светлая тёмная чёрная", onClick = { open("look") }),
+        R("Приложение", Icons.Default.Animation, Color(0xFF4A3B8A), "Живая сцена", "двигается, пока играет музыка",
+            "анимация сцена тема движение", toggle = ui.snow, onToggle = { Prefs.setUi(ui.copy(snow = it)) }),
+        R("Приложение", Icons.Default.FormatSize, Color(0xFF3B5A4A), "Размер интерфейса", scaleName(ui.scale),
+            "размер масштаб крупнее мельче", onClick = { scaling = true }),
         R("Приложение", Icons.Default.Pets, Color(0xFF6B552D), "Питомец",
             Prefs.cats.styles.firstOrNull { it.id == cat.style }?.name ?: "питомец", "котик питомец стиль цвет эмоция шапка код секретный", onClick = { open("pet") }),
         R("Приложение", Icons.Default.Download, Color(0xFF2D5A6B), "Загрузки",
             "${done.size} скачано · папка, имена файлов, теги", "папка имя файла теги обложка загрузки скачивание автоскачивание лайки", onClick = { open("downloads") }),
         R("Приложение", Icons.Default.Info, Color(0xFF4A2D6B), "О приложении", "отчёт о сбое, версия", "версия о приложении сбой отчёт", onClick = { open("about") }),
     )
+    if (scaling) ScaleDialog { scaling = false }
     val shown = rows.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.words.contains(q) || it.group.lowercase().contains(q) }
 
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
@@ -180,7 +190,7 @@ private fun SettingsHome() {
         shown.groupBy { it.group }.forEach { (group, list) ->
             item {
                 Text(group.uppercase(), color = Muted, fontSize = 12.sp, letterSpacing = 1.sp, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp))
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(Bg2)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(18.dp)).background(Bg2).themeLine(rounded(18.dp))) {
                     list.forEachIndexed { i, r ->
                         if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(Bg3))
                         Row(
@@ -190,7 +200,7 @@ private fun SettingsHome() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(Modifier.size(36.dp).clip(if (r.badge != null) CircleShape else RoundedCornerShape(10.dp)).background(r.tint), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(36.dp).clip(if (r.badge != null) CircleShape else rounded(10.dp)).background(r.tint), contentAlignment = Alignment.Center) {
                                 if (r.badge != null) Text(r.badge, color = if (r.badge == "Я") Color(0xFF1A1500) else Color.White, fontWeight = FontWeight.Bold, fontSize = if (r.badge.length > 1) 12.sp else 15.sp)
                                 else Icon(r.icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
                             }
@@ -223,9 +233,9 @@ private fun CodeRow() {
         if (title != null) code = ""
     }
     Text("СЕКРЕТНЫЙ КОД", color = Muted, fontSize = 12.sp, letterSpacing = 1.sp, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp))
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(Bg2).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(18.dp)).background(Bg2).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF8A2E5A)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(rounded(10.dp)).background(Color(0xFF8A2E5A)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Key, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             androidx.compose.foundation.text.BasicTextField(
@@ -255,13 +265,13 @@ private fun UpdateRow(auto: Boolean, onAuto: (Boolean) -> Unit) {
     var progress by remember { mutableStateOf<Float?>(null) }
     var busy by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(16.dp, 18.dp, 16.dp, 0.dp).clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().padding(16.dp, 18.dp, 16.dp, 0.dp).clip(rounded(18.dp))
             .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.28f), Bg2))).padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Accent), contentAlignment = Alignment.Center) {
-                if (busy && progress == null) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                else Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(36.dp).clip(rounded(10.dp)).background(Accent), contentAlignment = Alignment.Center) {
+                if (busy && progress == null) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = OnAccent, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Refresh, null, tint = OnAccent, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f).clickable(enabled = !busy && update == null) {
                 busy = true
@@ -294,51 +304,6 @@ private fun UpdateRow(auto: Boolean, onAuto: (Boolean) -> Unit) {
             }) { Text("Обновить") }
             progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = Accent) }
         }
-    }
-}
-
-/** Быстрые переключатели: анимация темы, эквалайзер, переход, автоскачивание. */
-@Composable
-private fun QuickTiles() {
-    val nav = LocalNav.current
-    val ui by Prefs.ui.collectAsState()
-    val audio by ru.ruketsu.sonora.player.AudioFx.prefs.collectAsState()
-    val mode by AutoDownload.mode.collectAsState()
-    val fx = Prefs.theme(ui.theme).fx != null
-    var lastFade by remember { mutableStateOf(6) }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickTile("❄", "Анимация", if (!fx) "Нет в теме" else if (ui.snow) "Вкл" else "Выкл", fx && ui.snow, fx, Modifier.weight(1f)) {
-                Prefs.setUi(ui.copy(snow = !ui.snow))
-            }
-            // Эквалайзер — своя страница с ползунками и пресетами.
-            QuickTile("🎚", "Эквалайзер", if (audio.eqOn) audio.preset else "Выкл", audio.eqOn, true, Modifier.weight(1f)) {
-                nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickTile("〰", "Переход", if (audio.crossfade > 0) "${audio.crossfade} с" else "Выкл", audio.crossfade > 0, true, Modifier.weight(1f)) {
-                if (audio.crossfade > 0) lastFade = audio.crossfade
-                ru.ruketsu.sonora.player.AudioFx.set(audio.copy(crossfade = if (audio.crossfade > 0) 0 else lastFade))
-            }
-            QuickTile("⬇", "Автоскачивание", mode.label, mode != AutoDownload.Mode.Off, true, Modifier.weight(1f)) {
-                AutoDownload.setMode(if (mode == AutoDownload.Mode.Off) AutoDownload.Mode.Wifi else AutoDownload.Mode.Off, PlayerHub.liked.value)
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickTile(icon: String, title: String, sub: String, on: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.clip(RoundedCornerShape(18.dp))
-            .background(if (on) Accent else Bg2)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(14.dp),
-    ) {
-        Text(icon, fontSize = 18.sp)
-        Text(title, fontWeight = FontWeight.Bold, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f), modifier = Modifier.padding(top = 6.dp))
-        Text(sub, fontSize = 12.sp, color = if (on) Color.White.copy(alpha = 0.8f) else Muted)
     }
 }
 
@@ -428,7 +393,7 @@ private fun AccountRow(badge: String, color: Color, title: String, sub: String, 
 private fun Card(title: String, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(18.dp)).background(Bg2).padding(16.dp),
+            .clip(rounded(18.dp)).background(Bg2).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -455,34 +420,30 @@ private fun Swatch(color: Color, selected: Boolean, size: androidx.compose.ui.un
     ) { if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppearanceCard() {
+private fun scaleName(s: Float) = if (s > 0f) "${(s * 100).toInt()}%" else "Авто (${(Prefs.autoScale(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp) * 100).toInt()}%)"
+
+@Composable
+private fun ScaleDialog(onClose: () -> Unit) {
     val ui by Prefs.ui.collectAsState()
-    Card("Оформление") {
-        Label("Тема")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Prefs.THEMES.forEach { (id, name) -> Chip(name, ui.theme == id) { Prefs.setUi(ui.copy(theme = id)) } }
-        }
-        if (Prefs.theme(ui.theme).fx != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Анимация темы", modifier = Modifier.weight(1f))
-                androidx.compose.material3.Switch(checked = ui.snow, onCheckedChange = { Prefs.setUi(ui.copy(snow = it)) })
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Размер интерфейса", fontSize = 18.sp) },
+        text = {
+            Column {
+                Prefs.SCALES.forEach { s ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { Prefs.setUi(ui.copy(scale = s)) }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(ui.scale == s, null, Modifier.padding(10.dp))
+                        Text(scaleName(s))
+                    }
+                }
             }
-        }
-        Label("Акцент")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Prefs.ACCENTS.forEach { a -> Swatch(Color(a.color), ui.accent == a.id) { Prefs.setUi(ui.copy(accent = a.id)) } }
-        }
-        Label("Размер интерфейса")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-            Prefs.SCALES.forEach { s ->
-                val label = if (s > 0f) "${(s * 100).toInt()}%" else "Авто (${(Prefs.autoScale(w) * 100).toInt()}%)"
-                Chip(label, ui.scale == s) { Prefs.setUi(ui.copy(scale = s)) }
-            }
-        }
-    }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text("Готово") } },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -510,7 +471,7 @@ private fun CatCard() {
                 list.forEach { s ->
                     val on = cat.style == s.id
                     Column(
-                        Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
+                        Modifier.width(96.dp).clip(rounded(14.dp))
                             .background(if (on) Accent.copy(alpha = 0.22f) else Bg3)
                             .clickable { Prefs.setCat(cat.copy(style = s.id)) }
                             .padding(8.dp),
@@ -588,7 +549,7 @@ private fun DownloadsCard() {
         }
     }
     Card("Файлы") {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { picker.launch(null) }.padding(vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { picker.launch(null) }.padding(vertical = 6.dp)) {
             Text("Папка", fontWeight = FontWeight.SemiBold)
             Text(dl.folder.path.replace("/storage/emulated/0/", "").replace("/", " / "), color = Muted, fontSize = 13.sp)
         }
@@ -716,7 +677,7 @@ private fun SoundCard() {
     val nav = ru.ruketsu.sonora.ui.LocalNav.current
     Card("Звук") {
         Row(
-            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }.padding(vertical = 10.dp),
+            Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { nav.navigate(ru.ruketsu.sonora.ui.Routes.EQ) }.padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

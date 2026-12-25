@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.ui.rounded
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.ui.text.style.TextOverflow
 import ru.ruketsu.sonora.ui.Bg2
@@ -31,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -307,7 +307,7 @@ private fun VkAppLogin(onDone: () -> Unit) {
 private fun QrImage(text: String, modifier: Modifier = Modifier) {
     val cells = remember(text) { uniffi.ym_ffi.qrMatrix(text) }
     val n = kotlin.math.sqrt(cells.size.toDouble()).toInt()
-    androidx.compose.foundation.Canvas(modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp)) {
+    androidx.compose.foundation.Canvas(modifier.background(Color.White, rounded(12.dp)).padding(12.dp)) {
         if (n == 0) return@Canvas
         val cell = size.minDimension / n
         cells.forEachIndexed { i, dark ->
@@ -545,7 +545,7 @@ internal fun ServiceSearchField(text: String, onText: (String) -> Unit, hint: St
         leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = { if (text.isNotEmpty()) IconButton(onClick = { onText("") }) { Icon(Icons.Default.Clear, "Очистить") } },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
+        shape = rounded(14.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
@@ -631,7 +631,7 @@ private fun VkCatalog(top: @Composable () -> Unit) {
 @Composable
 internal fun WaveRow(title: String, sub: String, color: Color, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(16.dp, 6.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(16.dp, 6.dp).clip(rounded(16.dp))
             .background(Brush.linearGradient(listOf(color.copy(alpha = 0.55f), Bg2))).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

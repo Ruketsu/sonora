@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.ui.rounded
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import ru.ruketsu.sonora.data.playable
 import androidx.compose.material.icons.filled.Search
@@ -31,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -222,7 +222,7 @@ fun LikesScreen() {
 private fun LikesHero(ya: Int, vk: Int, sc: Int, sp: Int, hasYa: Boolean, hasVk: Boolean, total: Int, ms: Long) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF4D6D), Color(0xFFA83279)))),
+            Modifier.size(84.dp).clip(rounded(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF4D6D), Color(0xFFA83279)))),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Default.Favorite, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
         Column(Modifier.padding(start = 14.dp)) {
@@ -240,7 +240,7 @@ private fun LikesHero(ya: Int, vk: Int, sc: Int, sp: Int, hasYa: Boolean, hasVk:
 
 @Composable
 private fun SourceTag(text: String, bg: Color, fg: Color) {
-    Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp))
+    Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(rounded(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp))
 }
 
 /** Ряд действий: «Слушать», вперемешку, скачать всё, волна, сортировка и ⋮ (экспорт, импорт, разделы). */
@@ -343,7 +343,7 @@ private fun NoveltyWave(all: List<Track>) {
         Modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(rounded(20.dp))
             .background(Brush.linearGradient(listOf(Accent.copy(alpha = 0.4f), Accent2.copy(alpha = 0.2f), Bg3)))
             .padding(18.dp),
     ) {
@@ -646,7 +646,7 @@ private fun StatsView(all: List<Track>) {
             sum.topArtists.forEach { a ->
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(a.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp), fontSize = 14.sp)
-                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Bg3)) {
+                    Box(Modifier.weight(1f).height(10.dp).clip(rounded(5.dp)).background(Bg3)) {
                         Box(
                             Modifier.fillMaxWidth(a.playedMs / maxMs.toFloat()).height(10.dp)
                                 .background(Brush.horizontalGradient(listOf(Accent, Accent2))),
@@ -664,7 +664,7 @@ private fun StatsView(all: List<Track>) {
 
 @Composable
 private fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Bg2).padding(14.dp)) {
+    Column(modifier.clip(rounded(14.dp)).background(Bg2).padding(14.dp)) {
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Muted, fontSize = 13.sp)
     }
@@ -698,7 +698,7 @@ private fun OverviewCards(all: List<Track>, onOpen: (String) -> Unit) {
             Triple(c?.third?.let { if (it >= 10) "${it.toInt()} ч" else "%.1f ч".format(it) } ?: "…", "статистика", "stats"),
         ).forEach { (value, label, id) ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Bg2).clickable { onOpen(id) }.padding(12.dp),
+                Modifier.weight(1f).clip(rounded(14.dp)).background(Bg2).clickable { onOpen(id) }.padding(12.dp),
             ) {
                 Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text("$label →", color = Muted, fontSize = 12.sp, maxLines = 1)

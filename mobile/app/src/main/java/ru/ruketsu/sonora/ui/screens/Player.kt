@@ -1,5 +1,6 @@
 package ru.ruketsu.sonora.ui.screens
 
+import ru.ruketsu.sonora.ui.rounded
 import androidx.compose.ui.graphics.luminance
 import coil3.toBitmap
 import coil3.request.allowHardware
@@ -273,7 +274,7 @@ fun PlayerScreen(onClose: () -> Unit) {
         if (track != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ru.ruketsu.sonora.ui.Heading(track.title, 22.sp)
                     Text(
                         track.artistNames,
                         color = Muted,
@@ -328,12 +329,9 @@ fun PlayerScreen(onClose: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Default.Shuffle, "Вперемешку", tint = if (shuffle) Accent else if (wave == null && own == null) Ink else Muted) }
                 IconButton(onClick = { PlayerHub.prev() }) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(36.dp)) }
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape).background(Ink).clickable { PlayerHub.toggle() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (buffering && !playing) CircularProgressIndicator(Modifier.size(28.dp), color = Bg)
-                    else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза", tint = Bg, modifier = Modifier.size(40.dp))
+                ru.ruketsu.sonora.ui.PlayButton(72.dp, false, { PlayerHub.toggle() }) { ink ->
+                    if (buffering && !playing) CircularProgressIndicator(Modifier.size(28.dp), color = ink)
+                    else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Играть/пауза", tint = ink, modifier = Modifier.size(40.dp))
                 }
                 IconButton(onClick = { PlayerHub.next() }) { Icon(Icons.Default.SkipNext, "Дальше", Modifier.size(36.dp)) }
                 IconButton(onClick = { PlayerHub.cycleRepeat() }) {
@@ -586,12 +584,12 @@ private fun KaraokeScreen(track: Track, pos: Long, dur: Long, playing: Boolean, 
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f }
                 .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(60.dp) else Modifier),
-        ) { TrackCover(track, 800.dp, RoundedCornerShape(0.dp)) }
+        ) { TrackCover(track, 800.dp, rounded(0.dp)) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x8C08060E), Color(0xD908060E)))))
 
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                TrackCover(track, 48.dp, RoundedCornerShape(8.dp))
+                TrackCover(track, 48.dp, rounded(8.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(track.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artistNames, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
@@ -686,7 +684,7 @@ private fun SwipeCover(track: Track) = androidx.compose.foundation.layout.BoxWit
                 rotationZ = x.floatValue / width * 8f
                 alpha = 1f - (kotlin.math.abs(x.floatValue) / width).coerceIn(0f, 0.6f)
             },
-    ) { TrackCover(track, side, RoundedCornerShape(20.dp)) }
+    ) { TrackCover(track, side, rounded(20.dp)) }
 }
 
 /** Очередь | История (повторы подряд — одна строка с «×N»). */

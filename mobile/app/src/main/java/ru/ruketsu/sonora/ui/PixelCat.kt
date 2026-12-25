@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -223,7 +222,7 @@ fun HatToast() {
     }
     val last = won.lastOrNull() ?: return
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Bg3).padding(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(rounded(16.dp)).background(Bg3).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -286,8 +285,8 @@ private fun PetPickerDialog(onClose: () -> Unit) {
 @Composable
 private fun PetOption(name: String, on: Boolean, onClick: () -> Unit, open: Boolean = true, note: String? = null, pet: @Composable () -> Unit) {
     Column(
-        Modifier.width(72.dp).graphicsLayer { alpha = if (open) 1f else 0.45f }.clip(RoundedCornerShape(12.dp)).background(Bg3)
-            .border(2.dp, if (on) Accent else Color.Transparent, RoundedCornerShape(12.dp))
+        Modifier.width(72.dp).graphicsLayer { alpha = if (open) 1f else 0.45f }.clip(rounded(12.dp)).background(Bg3)
+            .border(2.dp, if (on) Accent else Color.Transparent, rounded(12.dp))
             .clickable(onClick = onClick).padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
