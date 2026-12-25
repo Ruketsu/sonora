@@ -51,6 +51,9 @@ val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.mu
 val Bg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
 val Bg2: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg2
 val Bg3: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg3
+/** Значки и текст поверх фона темы: белые на тёмной, тёмные на светлой. */
+val Ink: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.let { if (it.light) it.text else Color.White }
+val InkSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.let { if (it.light) it.text.copy(alpha = 0.75f) else Color(0xFFD6D2E6) }
 val Danger = Color(0xFFFF5C7A)
 
 @Composable

@@ -74,6 +74,9 @@ export function useFavStations() {
   return { fav, toggleFav };
 }
 
+/** Кнопка «Играть» в плеере включает волну с главной; `want` — главная ещё не открыта. */
+export const homePlay = { want: false, run: null as (() => void) | null };
+
 /** Включить станцию Яндекса целиком (не фильтром) и запомнить её в недавних. */
 export function playStation(s: StationInfo) {
   writeList(RECENT_KEY, [s.id, ...readList(RECENT_KEY).filter((x) => x !== s.id)].slice(0, 12));
@@ -196,7 +199,7 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
   const play = async () => {
     setHint(null);
     if (!sel.length) return connect(chosen[0]);
-    if (mine) return toggle();
+    if (mine && p.index >= 0) return toggle();
     if (only === "yandex") return void startWave();
     if (only === "vk") return void startVkWave();
     setBusy(true);
@@ -218,6 +221,17 @@ export function WaveHome({ yandexReady }: { yandexReady: boolean }) {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    homePlay.run = () => void play();
+    if (homePlay.want) {
+      homePlay.want = false;
+      void play();
+    }
+    return () => {
+      homePlay.run = null;
+    };
+  });
 
   const title = mine && p.wave && !isMyWave(p.wave.station) ? p.wave.title : "Моя волна";
   const sub = hint

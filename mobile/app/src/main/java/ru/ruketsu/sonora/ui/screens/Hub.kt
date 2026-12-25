@@ -94,7 +94,7 @@ fun BackHeader(title: String, action: (@Composable () -> Unit)? = null) {
 @Composable
 private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(Bg2).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = Color(0xFFD6D2E6), modifier = Modifier.size(21.dp))
+        Icon(icon, label, tint = InkSoft, modifier = Modifier.size(21.dp))
     }
 }
 
@@ -583,7 +583,7 @@ fun StationsScreen() {
 fun ChipPill(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Accent else Bg2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    ) { Text(label, color = if (on) Color.White else Color(0xFFC9C4DA), fontSize = 13.sp, maxLines = 1, softWrap = false) }
+    ) { Text(label, color = if (on) Color.White else InkSoft, fontSize = 13.sp, maxLines = 1, softWrap = false) }
 }
 
 // ---------- Коллекция ----------

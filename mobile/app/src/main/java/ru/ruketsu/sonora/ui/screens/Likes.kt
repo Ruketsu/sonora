@@ -101,6 +101,7 @@ import ru.ruketsu.sonora.ui.ActionIcon
 import ru.ruketsu.sonora.ui.Empty
 import ru.ruketsu.sonora.ui.LoadBox
 import ru.ruketsu.sonora.ui.LocalNav
+import ru.ruketsu.sonora.ui.Ink
 import ru.ruketsu.sonora.ui.Muted
 import ru.ruketsu.sonora.ui.PixelCat
 import ru.ruketsu.sonora.ui.Routes
@@ -349,7 +350,7 @@ private fun NoveltyWave(all: List<Track>) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Волна по лайкам", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Сдвиньте вправо — подмешаю похожие, которых у вас нет", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                Text("Сдвиньте вправо — подмешаю похожие, которых у вас нет", color = Ink.copy(alpha = 0.7f), fontSize = 13.sp)
             }
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(if (all.isEmpty()) Muted else Color.White)
@@ -358,7 +359,7 @@ private fun NoveltyWave(all: List<Track>) {
             ) { Icon(if (on && playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Запустить волну", tint = Color.Black) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Знакомое", fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
+            Text("Знакомое", fontSize = 12.sp, color = Ink.copy(alpha = 0.7f))
             Slider(
                 value = novelty,
                 onValueChange = { novelty = it },
@@ -367,7 +368,7 @@ private fun NoveltyWave(all: List<Track>) {
                 steps = 9,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            Text("Новое ${(novelty * 100).toInt()}%", fontSize = 12.sp, color = Color.White.copy(alpha = 0.7f))
+            Text("Новое ${(novelty * 100).toInt()}%", fontSize = 12.sp, color = Ink.copy(alpha = 0.7f))
         }
     }
 }

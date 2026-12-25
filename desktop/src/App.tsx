@@ -23,10 +23,10 @@ import { SettingsHome } from "./SettingsHome";
 import { LocalView } from "./LocalView";
 import { VkGate, VkPlaylistView, VkView } from "./VkView";
 import { vkCheck } from "./vk";
-import { loadLikes, stop, setSubSource } from "./player";
+import { loadLikes, setEmptyPlay, stop, setSubSource } from "./player";
 import { Karaoke, NowPlaying, NpTab, PlayerBar } from "./PlayerBar";
 import { GlobalSearchBox, GlobalSearchView } from "./GlobalSearch";
-import { StationsPage, WaveHome } from "./Home";
+import { homePlay, StationsPage, WaveHome } from "./Home";
 import { CollectionHub, LibraryView, SidePlaylists } from "./Hub";
 import { AlbumView, ArtistView, ChartView, CollectionView, PlaylistView, SearchView } from "./views";
 
@@ -222,6 +222,19 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
     }),
     [route, stack.length],
   );
+
+  // «Играть» без очереди и без Яндекса — волна из источников, выбранных на главной.
+  useEffect(() => {
+    setEmptyPlay(
+      account
+        ? null
+        : () => {
+            if (homePlay.run) return homePlay.run();
+            homePlay.want = true;
+            nav.go({ name: "home" });
+          },
+    );
+  }, [account, nav]);
 
   // Кнопка «назад» на мыши.
   useEffect(() => {

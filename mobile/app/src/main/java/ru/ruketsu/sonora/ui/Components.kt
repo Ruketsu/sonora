@@ -513,7 +513,7 @@ fun Header(image: String?, type: String, title: String, subtitle: String?, round
             Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 CoverImage(image, 132.dp, CircleShape)
                 Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
-                if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, color = Ink.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(12.dp))
                 actions()
             }
@@ -522,9 +522,9 @@ fun Header(image: String?, type: String, title: String, subtitle: String?, round
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.shadow(14.dp, RoundedCornerShape(14.dp))) { art?.invoke() ?: CoverImage(image, 124.dp, RoundedCornerShape(14.dp)) }
                     Column(Modifier.padding(start = 14.dp)) {
-                        Text(type.uppercase(), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 1.sp)
+                        Text(type.uppercase(), color = Ink.copy(alpha = 0.7f), fontSize = 11.sp, letterSpacing = 1.sp)
                         Text(title, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
-                        if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (subtitle != null) Text(subtitle, color = Ink.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(14.dp))

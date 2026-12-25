@@ -313,6 +313,27 @@ img {
 .back-btn:has(+ .page > .page-title, + .page > .page-head > .page-title, + .page > .likes-head > .page-title, + .page > .set-head > .page-title):hover {
   background: var(--line);
 }
+/* Нет заголовка (загрузка или ошибка) — содержимое ниже стрелки, а не под ней. */
+.back-btn + .page:has(> .error-box:first-child, > .loader:first-child),
+.back-btn + .error-box,
+.back-btn + .loader {
+  margin-top: 56px;
+}
+.back-btn + .error-box {
+  margin-inline: 36px;
+}
+/* Поиск: стрелка в одной строке с полем и остаётся на месте вместе с ним. */
+.back-btn:has(+ .search-page) {
+  top: 24px;
+  margin: 24px 0 -58px 36px;
+  z-index: 7;
+  background: var(--bg3);
+  color: var(--text);
+  backdrop-filter: none;
+}
+.back-btn + .search-page > .search-top {
+  padding-left: 84px;
+}
 .back-btn + .page > .page-title,
 .back-btn + .page > :is(.page-head, .likes-head, .set-head) > .page-title {
   padding-left: 48px;
@@ -345,6 +366,9 @@ img {
 }
 .section-head h2 {
   font-size: 20px;
+}
+.section-head h2:has(~ .round-act) {
+  margin-right: auto;
 }
 .empty {
   color: var(--muted);
@@ -1572,6 +1596,15 @@ input[type="range"]:hover::-webkit-slider-thumb {
   bottom: calc(100% + 10px);
   right: 0;
   max-height: none;
+}
+/* В боковой панели справа от кнопки мало места — меню по её центру. */
+.np-panel .sleep-menu {
+  right: auto;
+  left: 50%;
+  translate: -50% 0;
+}
+.shell3.with-np > .karaoke {
+  bottom: 0;
 }
 .menu button.on {
   color: var(--accent);
@@ -4405,4 +4438,11 @@ button.side-lbl.on {
 :root[style*="color-scheme: light"] .np-bg {
   filter: blur(60px) saturate(1.3) brightness(1.25);
   opacity: 0.35;
+}
+
+/* Строки плейлистов: обложка на одной линии с заголовком раздела, подсветка шире. */
+.pl-sec > .pl-row,
+.pl-sec > * > .pl-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
 }

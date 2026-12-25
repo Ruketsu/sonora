@@ -110,6 +110,8 @@ import ru.ruketsu.sonora.ui.Bg
 import ru.ruketsu.sonora.ui.Bg2
 import ru.ruketsu.sonora.ui.Danger
 import ru.ruketsu.sonora.ui.LocalNav
+import ru.ruketsu.sonora.ui.Ink
+import ru.ruketsu.sonora.ui.InkSoft
 import ru.ruketsu.sonora.ui.Muted
 import ru.ruketsu.sonora.ui.Routes
 import ru.ruketsu.sonora.ui.TrackCover
@@ -310,7 +312,7 @@ fun PlayerScreen(onClose: () -> Unit) {
                 onValueChange = { dragging = true; dragPos = it },
                 onValueChangeFinished = { PlayerHub.seekTo(dragPos.toLong()); dragging = false },
                 valueRange = 0f..total.toFloat(),
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
+                colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Ink),
             )
             Row {
                 Text(fmtTime(if (dragging) dragPos.toLong() else pos), color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -321,13 +323,13 @@ fun PlayerScreen(onClose: () -> Unit) {
                 // «Вперемешку» — крупно и подсвечено, когда включено.
                 Box(
                     Modifier.size(46.dp).clip(CircleShape)
-                        .background(if (shuffle) Accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
+                        .background(if (shuffle) Accent.copy(alpha = 0.25f) else Ink.copy(alpha = 0.08f))
                         .clickable(enabled = wave == null && own == null) { PlayerHub.toggleShuffle() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Shuffle, "Вперемешку", tint = if (shuffle) Accent else if (wave == null && own == null) Color.White else Muted) }
+                ) { Icon(Icons.Default.Shuffle, "Вперемешку", tint = if (shuffle) Accent else if (wave == null && own == null) Ink else Muted) }
                 IconButton(onClick = { PlayerHub.prev() }) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(36.dp)) }
                 Box(
-                    Modifier.size(72.dp).clip(CircleShape).background(Color.White).clickable { PlayerHub.toggle() },
+                    Modifier.size(72.dp).clip(CircleShape).background(Ink).clickable { PlayerHub.toggle() },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (buffering && !playing) CircularProgressIndicator(Modifier.size(28.dp), color = Bg)
@@ -405,9 +407,9 @@ private fun tintOf(b: android.graphics.Bitmap, light: Boolean): Color? {
 @Composable
 private fun PaneButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.07f)).clickable(onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(if (on) Ink.copy(alpha = 0.2f) else Ink.copy(alpha = 0.07f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = if (on) Color.White else Color(0xFFD9D4E8), modifier = Modifier.size(23.dp)) }
+    ) { Icon(icon, label, tint = if (on) Ink else InkSoft, modifier = Modifier.size(23.dp)) }
 }
 
 // ---------- таймер сна ----------
@@ -506,7 +508,7 @@ private fun LyricsPane(trackId: String, pos: Long) {
                             line.text.ifBlank { "♪" },
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (i == cur) Color.White else Muted.copy(alpha = 0.6f),
+                            color = if (i == cur) Ink else Muted.copy(alpha = 0.6f),
                             modifier = Modifier.fillMaxWidth().clickable { PlayerHub.seekTo(line.ms) }.padding(vertical = 6.dp),
                         )
                     }

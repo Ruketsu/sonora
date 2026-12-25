@@ -876,8 +876,12 @@ async function extendWave() {
 
 // ---------- управление ----------
 
+/** Что включать, когда ничего не играет, а Яндекс не подключён: волну из источников с главной. */
+let emptyPlay: (() => void) | null = null;
+export const setEmptyPlay = (f: (() => void) | null) => void (emptyPlay = f);
+
 export function toggle() {
-  if (state.index < 0) return void startWave();
+  if (state.index < 0) return emptyPlay ? emptyPlay() : void startWave();
   // Перед треком идёт реклама Spotify — её можно поставить на паузу.
   if (spNow?.ok) {
     if (state.ad) spSend(state.playing ? "pause" : "resume");
