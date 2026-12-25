@@ -2,9 +2,9 @@
 
 # 🎧 Sonora
 
-**Один плеер для Яндекс Музыки, VK Музыки и своих файлов — на ПК и Android**
+**Один плеер для Яндекс Музыки, VK Музыки, SoundCloud, Spotify и своих файлов — на ПК и Android**
 
-`0.7.0-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
+`0.8.0-alpha` · Windows (Tauri 2) · Android 8+ (Jetpack Compose) · общее ядро на Rust
 
 </div>
 
