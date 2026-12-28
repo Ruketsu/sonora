@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, artistNames, localToTrack, SpFound, Track, vkToTrack } from "./api";
 import { Async, Icon, Section, TrackList, useAsync } from "./components";
 import { useDownloads } from "./downloads";
+import { glue, useGroups } from "./dupes";
 import { useNav } from "./nav";
 import { spCall, useSp } from "./sp";
 import { useVk } from "./vk";
@@ -38,6 +39,8 @@ export function GlobalSearchBox({ autoFocus }: { autoFocus?: boolean } = {}) {
   );
 }
 
+type AsyncState = { data: Track[] | null; error: string | null; loading: boolean; reload: () => void };
+
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 
 /** Результаты по всем сервисам: Яндекс, VK, SoundCloud и «Локально». */
@@ -50,12 +53,28 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
   const sp = useSp();
   const spRes = useAsync(() => (sp.user ? spCall<SpFound>("search", { q, limit: 10 }).then((r) => r.tracks) : Promise.resolve([] as Track[])), [q, !!sp.user]);
   const scRes = useAsync(() => api.scSearch(q), [q]);
-  const local = useAsync(async () => {
+  const local = useAsync(async (): Promise<Track[]> => {
     const f = norm(q);
     const files = (await api.localScan().catch(() => [])).map(localToTrack);
     const all = [...[...dl.done.values()].map((d) => d.track), ...files];
     return all.filter((t) => norm(`${artistNames(t.artists)} ${t.title}`).includes(f)).slice(0, 30);
   }, [q]);
+
+  // Один и тот же трек показываем один раз — в верхнем разделе, где он нашёлся.
+  const parts = useMemo(() => [ya.data, vkRes.data, scRes.data, spRes.data].map((l) => (l ?? []).slice(0, 10)).concat([local.data ?? []]), [ya.data, vkRes.data, scRes.data, spRes.data, local.data]);
+  const flat = useMemo(() => parts.flat(), [parts]);
+  const groups = useGroups(flat);
+  const rows = useMemo(() => {
+    if (!groups) return parts;
+    const owner = parts.flatMap((l, k) => l.map(() => k));
+    return parts.map((_, k) => groups.filter((g) => owner[g[0]] === k).map((g) => glue(flat, g)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, parts, flat, dl.done]);
+  const show = (k: number, state: AsyncState, album = true, empty = "Ничего не нашлось") => (
+    <Async state={state}>
+      {() => (rows[k].length ? <TrackList tracks={rows[k]} showAlbum={album} single={k < 4} /> : <div className="empty">{parts[k].length ? "Всё найденное уже показано выше" : empty}</div>)}
+    </Async>
+  );
 
   return (
     <div className="page">
@@ -69,12 +88,12 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
             </button>
           }
         >
-          <Async state={ya}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+          {show(0, ya)}
         </Section>
       )}
       {vk.user && (
         <Section title="VK Музыка">
-          <Async state={vkRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+          {show(1, vkRes, false)}
         </Section>
       )}
       <Section
@@ -85,7 +104,7 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
           </button>
         }
       >
-        <Async state={scRes}>{(list) => (list.length ? <TrackList tracks={list.slice(0, 10)} showAlbum={false} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+        {show(2, scRes, false)}
       </Section>
       {sp.user && (
         <Section
@@ -96,11 +115,11 @@ export function GlobalSearchView({ q, yandexReady }: { q: string; yandexReady: b
             </button>
           }
         >
-          <Async state={spRes}>{(list) => (list.length ? <TrackList tracks={list} single /> : <div className="empty">Ничего не нашлось</div>)}</Async>
+          {show(3, spRes)}
         </Section>
       )}
       <Section title="Локально">
-        <Async state={local}>{(list) => (list.length ? <TrackList tracks={list} /> : <div className="empty">Среди скачанных и своих файлов нет</div>)}</Async>
+        {show(4, local, true, "Среди скачанных и своих файлов нет")}
       </Section>
       {!yandexReady && !vk.user && <p className="muted">Подключите Яндекс Музыку или VK, чтобы искать и в них.</p>}
     </div>

@@ -79,6 +79,18 @@ object Local {
         }
     }.getOrDefault(emptyList())
 
+    @kotlinx.serialization.Serializable
+    private data class RepeatRow(val track: String = "", val plays: Int = 0)
+
+    /** «Сейчас на повторе»: чаще всего слушали за 30 дней. */
+    suspend fun onRepeat(): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            Ym.json.decodeFromString<List<RepeatRow>>(store.onRepeat(30u, 30u)).mapNotNull { r ->
+                runCatching { Ym.json.decodeFromString(Track.serializer(), r.track) }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
+    }
+
     fun historyClear() {
         runCatching { store.historyClear() }
     }

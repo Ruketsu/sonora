@@ -152,6 +152,7 @@ object Routes {
     const val SP_LIST = "splist/{uri}"
     fun spList(uri: String) = "splist/" + android.net.Uri.encode(uri)
     const val LISTS = "lists"
+    const val REPEAT = "repeat"
     fun myList(id: String) = "mylist/$id"
     fun playlist(owner: String, kind: String) = "playlist/$owner/$kind"
     fun album(id: String) = "album/$id"
@@ -285,13 +286,17 @@ fun TrackRow(
     onRemove: (() -> Unit)? = null,
     /** Показывать, из какого сервиса трек. */
     tagged: Boolean = false,
+    /** Включить копию склеенного трека из другого сервиса. */
+    onPick: (Track) -> Unit = { PlayerHub.playTracks(listOf(it)) },
 ) {
     val current by PlayerHub.current.collectAsState()
     val playing by PlayerHub.playing.collectAsState()
     val liked by PlayerHub.liked.collectAsState()
     val done by Downloads.done.collectAsState()
     val pending by Downloads.pending.collectAsState()
-    val active = current?.id == t.id
+    val copies = listOf(t) + t.also
+    val active = current != null && copies.any { it.id == current?.id }
+    val tags = tagged || t.also.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
     val alpha = if (t.playable) 1f else 0.4f
 
@@ -322,9 +327,9 @@ fun TrackRow(
                 color = if (active) Accent else MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tagged) { ru.ruketsu.sonora.ui.screens.SrcTag(t.src); Spacer(Modifier.width(4.dp)) }
+                if (tags) copies.map { it.src }.distinct().forEach { ru.ruketsu.sonora.ui.screens.SrcTag(it); Spacer(Modifier.width(4.dp)) }
                 when {
-                    t.isLocal && tagged -> {}
+                    t.isLocal && tags -> {}
                     t.isLocal -> Icon(Icons.Default.Folder, "Свой файл", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     done.containsKey(t.id) -> Icon(Icons.Default.CheckCircle, "Скачан", tint = Accent2, modifier = Modifier.size(14.dp).padding(end = 2.dp))
                     pending[t.id] == DlStatus.Loading || pending[t.id] == DlStatus.Queued ->
@@ -345,21 +350,24 @@ fun TrackRow(
                 )
             }
         }
-        if (!t.isLocal) {
-            IconButton(onClick = { PlayerHub.toggleLike(t) }) {
-                val on = t.id in liked
+        // Склеенная строка: сердечко относится к той копии, что уже в лайках.
+        val service = copies.filter { !it.isLocal }
+        if (service.isNotEmpty()) {
+            val loved = service.firstOrNull { it.id in liked }
+            IconButton(onClick = { PlayerHub.toggleLike(loved ?: service.first()) }) {
+                val on = loved != null
                 Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Мне нравится", tint = if (on) Danger else Muted)
             }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Ещё", tint = Muted) }
-            TrackMenu(t, menu, { menu = false }, onRemove)
+            TrackMenu(t, menu, { menu = false }, onRemove, onPick)
         }
     }
 }
 
 @Composable
-fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null) {
+fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null, onPick: (Track) -> Unit = {}) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val done by Downloads.done.collectAsState()
@@ -368,6 +376,9 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem({ Text("Играть следующим") }, { PlayerHub.playNext(t); onDismiss() })
         DropdownMenuItem({ Text("Добавить в очередь") }, { PlayerHub.addToQueue(t); onDismiss() })
+        t.also.forEach { c ->
+            DropdownMenuItem({ Text(if (c.isLocal) "Включить свой файл" else "Включить из ${c.src.title}" + if (c.isYa) "а" else "") }, { onDismiss(); onPick(c) })
+        }
         DropdownMenuItem({ Text("Добавить в плейлист…") }, { pickPlaylist = true; onDismiss() })
         // Для своих файлов действия сервиса не имеют смысла.
         if (!t.isLocal) {

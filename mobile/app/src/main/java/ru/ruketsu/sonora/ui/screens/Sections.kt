@@ -257,7 +257,8 @@ fun LocalScreen(initialTab: Int = 0) {
     val downloadedPaths = downloaded.map { it.file }.toSet()
     // Скачанное лежит в Music/Sonora — если эта папка добавлена, не показываем файлы дважды.
     val own = files.orEmpty().filter { it.file !in downloadedPaths }
-    val all = downloaded.map { it.track } + own
+    val every = remember(done, files) { downloaded.map { it.track } + own }
+    val all = ru.ruketsu.sonora.ui.rememberMerged(every)
     val base = when (tab) {
         1 -> downloaded.map { it.track }
         2 -> own
@@ -306,7 +307,7 @@ fun LocalScreen(initialTab: Int = 0) {
                 )
             }
         }
-        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
+        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }, onPick = { c -> PlayerHub.playTracks(shown.toMutableList().also { it[i] = c }, i) }) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 

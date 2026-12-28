@@ -5,6 +5,7 @@
 //!
 //! Используется и ПК-клиентом (Tauri), и Android (через UniFFI-мост).
 
+pub mod dupes;
 pub mod export;
 pub mod files;
 pub mod library;

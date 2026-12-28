@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { isAutoDownload, setAutoDownload } from "./autodl";
 import { Async, Chips, DownloadAll, FilterInput, Icon, Loader, TrackList, useAsync } from "./components";
+import { useMerged } from "./dupes";
 import { download, getDownloaded, getDownloadedList, useDownloads } from "./downloads";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
@@ -27,11 +28,6 @@ import { useSp } from "./sp";
 
 type Source = "all" | "yandex" | "vk" | "sc" | "sp";
 
-/** Ключ для склейки одного и того же трека из разных сервисов. */
-function dupKey(t: Track) {
-  const n = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/\(.*?\)|\[.*?\]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  return `${n(t.artists[0]?.name ?? "")}|${n(t.title)}`;
-}
 type Sort = "added" | "artist" | "title" | "duration";
 
 const SMART_KEY = "smart_playlists";
@@ -52,25 +48,15 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
   const [sub, setSub] = useState<null | "wave" | "forgotten" | "never" | "smart">(null);
   const [source, setSource] = useState<Source>("all");
 
-  // Яндекс + VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
-  const merged = useMemo(() => {
-    const ya = likes.data ?? [];
-    const seen = new Set(ya.map(dupKey));
-    const vkOnly = (vk.mine ?? []).filter((t) => !seen.has(dupKey(t)));
-    return { ya, vk: vk.mine ?? [], vkOnly, glued: (vk.mine?.length ?? 0) - vkOnly.length };
-  }, [likes.data, vk.mine]);
   const sc = useSc();
   const sp = useSp();
   const spMine = sp.mine ?? [];
-  // Те же песни в Spotify, что уже есть в Яндексе или VK, второй раз не показываем.
-  const spOnly = useMemo(() => {
-    const seen = new Set([...merged.ya, ...merged.vkOnly].map(dupKey));
-    return (sp.mine ?? []).filter((t) => !seen.has(dupKey(t)));
-  }, [merged, sp.mine]);
-  const all = useMemo(
-    () => (source === "yandex" ? merged.ya : source === "vk" ? merged.vk : source === "sc" ? sc.mine : source === "sp" ? spMine : [...merged.ya, ...merged.vkOnly, ...spOnly, ...sc.mine]),
-    [source, merged, sc.mine, sp.mine, spOnly],
-  );
+  const ya = useMemo(() => likes.data ?? [], [likes.data]);
+  const vkMine = useMemo(() => vk.mine ?? [], [vk.mine]);
+  // Один трек из разных сервисов — одна строка.
+  const every = useMemo(() => [...ya, ...vkMine, ...(sp.mine ?? []), ...sc.mine], [ya, vkMine, sp.mine, sc.mine]);
+  const merged = useMerged(every);
+  const all = source === "yandex" ? ya : source === "vk" ? vkMine : source === "sc" ? sc.mine : source === "sp" ? spMine : merged;
   const ready = yandexReady || vkReady || sc.mine.length > 0 || !!sp.user;
   const loading = (yandexReady && likes.data == null) || (vkReady && vk.mine == null);
 
@@ -80,9 +66,9 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
         <h1 className="page-title">Мне нравится</h1>
         <Chips
           items={[
-            ["all", `Все · ${merged.ya.length + merged.vkOnly.length + spOnly.length + sc.mine.length}`],
-            ...(yandexReady ? ([["yandex", `Яндекс · ${merged.ya.length}`]] as const) : []),
-            ...(vkReady ? ([["vk", `VK · ${merged.vk.length}`]] as const) : []),
+            ["all", `Все · ${merged.length}`],
+            ...(yandexReady ? ([["yandex", `Яндекс · ${ya.length}`]] as const) : []),
+            ...(vkReady ? ([["vk", `VK · ${vkMine.length}`]] as const) : []),
             ...(sc.mine.length ? ([["sc", `SoundCloud · ${sc.mine.length}`]] as const) : []),
             ...(sp.user ? ([["sp", `Spotify · ${spMine.length}`]] as const) : []),
           ]}
@@ -120,7 +106,7 @@ export function LikesView({ yandexReady }: { yandexReady: boolean }) {
         </>
       ) : (
         <>
-          {source === "all" && merged.glued > 0 && <p className="muted small">Одинаковые треки из Яндекса и VK склеены: {merged.glued}</p>}
+          {source === "all" && every.length > merged.length && <p className="muted small">Одинаковые треки из разных сервисов показаны одной строкой: {every.length - merged.length}</p>}
           <AllLikes all={all} reload={likes.reload} onOpen={setSub} />
         </>
       )}

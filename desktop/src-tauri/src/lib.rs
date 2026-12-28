@@ -631,6 +631,8 @@ pub fn run() {
             local::similar_backfill,
             local::smart_apply,
             local::smart_presets,
+            local::on_repeat,
+            local::dupe_groups,
             local::listen_stats,
             local::listened,
             local::export_list,

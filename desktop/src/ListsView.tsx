@@ -11,6 +11,7 @@ import { LinkImportDialog } from "./TransferDialog";
 import { Header, PlayAll } from "./views";
 import { useSp } from "./sp";
 import { useVk } from "./vk";
+import { REPEAT, RepeatPic, useRepeat } from "./repeat";
 
 export function SrcTag({ k }: { k: SrcKey }) {
   return (
@@ -96,6 +97,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
   const sc = useSc();
   const my = useMyLists();
   const sp = useSp();
+  const repeat = useRepeat();
   const [src, setSrc] = useState<Src>("all");
   const [imp, setImp] = useState(false);
   const none = Promise.resolve([] as never[]);
@@ -128,6 +130,7 @@ export function ListsView({ yandexReady }: { yandexReady: boolean }) {
           <NewRow onCreate={(t) => void createList(t).then((id) => nav.go({ name: "myList", id }))} />
           <Row pic={<Icon name="download" size={18} />} title="Импорт по ссылке" sub="плейлист или альбом из Spotify и Apple Music" onClick={() => setImp(true)} />
           {imp && <LinkImportDialog defaultTarget="sonora" yandex={yandexReady} onClose={() => setImp(false)} />}
+          {repeat.length > 0 && <Row pic={<RepeatPic list={repeat} size={100} />} title={REPEAT} sub={`${countText(repeat.length)} · собирается сам`} onClick={() => nav.go({ name: "repeat" })} />}
           {my.map((l) => (
             <Row
               key={l.id}

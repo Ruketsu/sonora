@@ -152,6 +152,20 @@ impl Store {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
+    /// Слушали с момента `since`: (ключ, трек из истории, сколько раз, сколько мс). Пропуски не считаются.
+    pub(crate) fn plays_since(&self, since: i64) -> Result<Vec<(String, String, u32, u64)>> {
+        let conn = self.conn.lock().unwrap();
+        let mut st = conn.prepare(
+            "SELECT p.key, h.track, p.n, p.ms FROM
+               (SELECT key, COUNT(*) AS n, SUM(played_ms) AS ms, MAX(at) AS last FROM plays WHERE at >= ?1 AND skipped = 0 GROUP BY key) p
+             JOIN (SELECT key, MAX(id) AS id FROM history GROUP BY key) l ON l.key = p.key
+             JOIN history h ON h.id = l.id
+             ORDER BY p.n DESC, p.ms DESC, p.last DESC",
+        )?;
+        let rows = st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u32, r.get::<_, i64>(3)? as u64)))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     pub fn history_clear(&self) -> Result<()> {
         self.conn.lock().unwrap().execute("DELETE FROM history", [])?;
         Ok(())

@@ -137,7 +137,7 @@ function finishPlay(completed = false) {
   if (!p) return;
   const played = completed ? p.durationMs : p.maxSec * 1000;
   if (played < 1000 && !completed) return; // случайный клик — не считаем
-  api.recordPlay(p.key, played, p.durationMs).then(checkHats).catch(() => {});
+  api.recordPlay(p.key, played, p.durationMs).then(checkHats).catch(() => {}).then(() => import("./repeat")).then((m) => m.refreshRepeat());
 }
 audio.addEventListener("durationchange", () => {
   if (isFinite(audio.duration) && !spNow) set({ duration: audio.duration });
@@ -486,9 +486,24 @@ export function neverPlayArtist(name: string) {
 
 const candidate = (t: Track): Candidate => ({ key: t.id, artist: t.artists[0]?.name ?? "", liked: state.liked.has(t.id) });
 
+/** «Вперемешку»: следующий трек выбираем заранее, чтобы успеть его подготовить. */
+let soon: Track | null = null;
+const shuffling = () => state.shuffle && !state.wave && state.queue.length > 1;
+function upNext(): number {
+  if (!shuffling()) return state.index + 1;
+  let i = soon ? state.queue.indexOf(soon) : -1;
+  if (i < 0 || i === state.index) {
+    do i = Math.floor(Math.random() * state.queue.length);
+    while (i === state.index);
+    soon = state.queue[i];
+  }
+  return i;
+}
+const prefetchNext = () => prefetch(state.queue[upNext()]);
+
 /** Заранее кладёт следующий трек VK или SoundCloud в кэш — «Дальше» срабатывает сразу. */
 function prefetch(t: Track | undefined) {
-  if (!t || state.shuffle || t.available === false || getDownloaded(t.id)) return;
+  if (!t || t.available === false || getDownloaded(t.id)) return;
   if (isVk(t)) api.vkFile(t.vkId ?? t.id.slice(3)).catch(() => {});
   else if (isSc(t) && !scBlocked()) api.scFile(t.id).catch(() => {});
 }
@@ -539,7 +554,7 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
     }
     sendWave("trackStarted", t, null);
     failsInRow = 0;
-    prefetch(state.queue[i + 1]);
+    prefetchNext();
   } catch (e) {
     if (my === loadToken) {
       set({ error: errText(e), playing: false });
@@ -671,6 +686,7 @@ export function addToQueue(t: Track, next = false) {
   else q.push(t);
   set({ queue: q });
   if (state.index < 0) void loadIndex(0);
+  else prefetchNext();
 }
 
 export function removeFromQueue(i: number) {
@@ -897,13 +913,8 @@ export function next(manual = true) {
   const cur = currentTrack();
   if (manual && cur) sendWave("skip", cur, audio.currentTime);
   if (!state.queue.length) return;
-  let i: number;
-  if (state.shuffle && !state.wave && state.queue.length > 1) {
-    do i = Math.floor(Math.random() * state.queue.length);
-    while (i === state.index);
-  } else {
-    i = state.index + 1;
-  }
+  let i = upNext();
+  soon = null;
   if (i >= state.queue.length) {
     if (state.repeat === "all") i = 0;
     else {
@@ -964,6 +975,7 @@ export function toggleMute() {
 export function toggleShuffle() {
   if (state.wave || state.own) return;
   set({ shuffle: !state.shuffle });
+  if (state.index >= 0) prefetchNext();
 }
 
 export function cycleRepeat() {

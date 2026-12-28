@@ -105,6 +105,18 @@ pub fn smart_apply(st: State<'_, LocalState>, items: Vec<smart::Item>, rules: sm
     smart::apply(&st.store, &items, &rules).map_err(e)
 }
 
+/// «Сейчас на повторе».
+#[tauri::command]
+pub fn on_repeat(st: State<'_, LocalState>, days: u32, limit: usize) -> R<Vec<sonora_core::stats::Repeat>> {
+    sonora_core::stats::on_repeat(&st.store, days, limit).map_err(e)
+}
+
+/// Группы одинаковых треков из разных сервисов.
+#[tauri::command(async)]
+pub fn dupe_groups(items: Vec<sonora_core::dupes::DupItem>) -> Vec<Vec<usize>> {
+    sonora_core::dupes::groups(&items)
+}
+
 #[tauri::command]
 pub fn smart_presets() -> Vec<smart::Rules> {
     vec![smart::Rules::forgotten(), smart::Rules::never()]

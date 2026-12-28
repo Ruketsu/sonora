@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, artistNames, errText, fmtSize, fmtTime, LocalTrack, localToTrack, Track } from "./api";
 import { FilterInput, Icon, Loader, TrackList } from "./components";
 import { cancelQueued, removeAllDownloads, useDownloads } from "./downloads";
+import { useMerged } from "./dupes";
 import { useNav } from "./nav";
 import { playTracks, startOwnWave, usePlayer } from "./player";
 
@@ -65,9 +66,10 @@ export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
   const size = downloaded.reduce((s, d) => s + d.size, 0);
   const inQueue = [...dl.pending.values()].filter((s) => s === "queued" || s === "loading").length;
 
+  const every = useMemo(() => [...downloaded.map((d) => d.track), ...own], [downloaded, own]);
+  const all = useMerged(every);
   const tracks: Track[] = useMemo(() => {
-    const base =
-      tab === "downloaded" ? downloaded.map((d) => d.track) : tab === "files" ? own : [...downloaded.map((d) => d.track), ...own];
+    const base = tab === "downloaded" ? downloaded.map((d) => d.track) : tab === "files" ? own : all;
     const f = filter.trim().toLowerCase();
     const filtered = f
       ? base.filter((t) => `${t.title} ${artistNames(t.artists)} ${t.albums[0]?.title ?? ""}`.toLowerCase().includes(f))
@@ -83,9 +85,8 @@ export function LocalView({ tab: initial = "all" }: { tab?: Tab }) {
       default:
         return filtered;
     }
-  }, [tab, sort, filter, downloaded, own]);
+  }, [tab, sort, filter, downloaded, own, all]);
 
-  const all = useMemo(() => [...downloaded.map((d) => d.track), ...own], [downloaded, own]);
   const totalMs = tracks.reduce((s, t) => s + (t.durationMs ?? 0), 0);
   const waveOn = p.own?.title === "Волна по локальным";
 

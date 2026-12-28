@@ -151,6 +151,8 @@ object PlayerHub {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // Когда текущий трек набрал запас, заранее берём ссылку и начало следующего: «Дальше» без ожидания.
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(15_000_000L)
         player.addListener(listener)
         AudioFx.attach(player.audioSessionId)
         scope.launch { Net.online.collect { if (it) goBack() else goOffline() } }

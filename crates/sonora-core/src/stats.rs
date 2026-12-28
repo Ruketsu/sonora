@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dupes::{groups, DupItem};
 use crate::smart::Item;
-use crate::{Result, Store};
+use crate::{now, Result, Store};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -76,9 +77,70 @@ pub fn summary(store: &Store, items: &[Item], top: usize) -> Result<Summary> {
     })
 }
 
+/// Трек плейлиста «Сейчас на повторе».
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Repeat {
+    /// Трек в формате клиента (JSON).
+    pub track: String,
+    pub plays: u32,
+}
+
+/// «Сейчас на повторе»: чаще всего слушали за `days` дней, минимум дважды. Прослушивания
+/// одной песни в разных сервисах складываются.
+pub fn on_repeat(store: &Store, days: u32, limit: usize) -> Result<Vec<Repeat>> {
+    let rows = store.plays_since(now() - i64::from(days) * 86_400)?;
+    let items: Vec<DupItem> = rows
+        .iter()
+        .map(|(key, json, _, _)| {
+            let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+            let s = |k: &str| v[k].as_str().unwrap_or("").to_owned();
+            let names: Vec<&str> = v["artists"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
+            // «vk:1_2», «sc:3» — сервис; у Яндекса id начинается с цифры.
+            let src = key.split(':').next().filter(|p| !p.starts_with(|c: char| c.is_ascii_digit())).unwrap_or("ya");
+            DupItem {
+                key: key.clone(),
+                src: src.to_owned(),
+                artist: names.join(", "),
+                title: format!("{} {}", s("title"), if s("version").is_empty() { String::new() } else { format!("({})", s("version")) }),
+                duration_ms: v["durationMs"].as_u64().unwrap_or(0),
+            }
+        })
+        .collect();
+    let mut out: Vec<(u32, u64, usize)> = groups(&items)
+        .into_iter()
+        // Играем ту копию, что слушали чаще: строки уже отсортированы, она первая.
+        .map(|g| (g.iter().map(|&i| rows[i].2).sum(), g.iter().map(|&i| rows[i].3).sum(), g[0]))
+        .filter(|(plays, _, _)| *plays >= 2)
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    out.truncate(limit);
+    Ok(out.into_iter().map(|(plays, _, i)| Repeat { track: rows[i].1.clone(), plays }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_repeat_counts_and_glues() {
+        let s = Store::memory().unwrap();
+        let t = |id: &str, title: &str| format!(r#"{{"id":"{id}","title":"{title}","artists":[{{"name":"Кино"}}],"durationMs":200000}}"#);
+        for (id, title, n) in [("1", "Пачка сигарет", 2), ("2", "Звезда", 3), ("vk:5_5", "Пачка сигарет", 2), ("3", "Один раз", 1)] {
+            s.history_add(id, &t(id, title)).unwrap();
+            for _ in 0..n {
+                s.record_play(id, 200_000, 200_000).unwrap();
+            }
+        }
+        s.history_add("4", &t("4", "Пропуск")).unwrap();
+        for _ in 0..5 {
+            s.record_play("4", 3_000, 200_000).unwrap();
+        }
+        let r = on_repeat(&s, 30, 30).unwrap();
+        assert_eq!(r.iter().map(|x| x.plays).collect::<Vec<_>>(), vec![4, 3]);
+        assert!(r[0].track.contains("Пачка") && r[1].track.contains("Звезда"));
+        assert_eq!(on_repeat(&s, 30, 1).unwrap().len(), 1);
+    }
 
     #[test]
     fn summary_counts() {

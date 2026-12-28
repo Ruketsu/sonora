@@ -133,13 +133,11 @@ fun LikesScreen() {
     val spAll = spMine.orEmpty()
     val ready = account != null || vkUser != null || sc.isNotEmpty() || spUser != null
 
-    // Яндекс + «Мои аудиозаписи» VK; трек VK, который уже есть в лайках Яндекса, не дублируем.
+    // Один трек из разных сервисов — одна строка.
     val ya = likes.data
     val vk = vkMine.orEmpty()
-    val seen = ya.orEmpty().map { dupKey(it) }.toSet()
-    val vkOnly = vk.filter { dupKey(it) !in seen }
-    val seenAll = seen + vkOnly.map { dupKey(it) }
-    val spOnly = spAll.filter { dupKey(it) !in seenAll }
+    val every = remember(ya, vk, spAll, sc) { ya.orEmpty() + vk + spAll + sc }
+    val glued = ru.ruketsu.sonora.ui.rememberMerged(every)
     val merged: List<Track>? = when {
         account != null && ya == null -> null
         vkUser != null && vkMine == null && account == null -> null
@@ -147,7 +145,7 @@ fun LikesScreen() {
         source == 2 -> vk
         source == 3 -> sc
         source == 4 -> spAll
-        else -> ya.orEmpty() + vkOnly + spOnly + sc
+        else -> glued
     }
 
     var open by rememberSaveable { mutableStateOf<String?>(null) } // раздел из меню ⋮: давно/ещё/статистика/умные/волна
@@ -206,13 +204,13 @@ fun LikesScreen() {
             val sources = listOfNotNull(0 to "Все", (1 to "Яндекс").takeIf { account != null }, (2 to "VK").takeIf { vkUser != null }, (3 to "SoundCloud").takeIf { sc.isNotEmpty() }, (4 to "Spotify").takeIf { spUser != null })
             if (sources.size > 2) PickChips(sources.map { it.second }, sources.indexOfFirst { it.first == source }) { source = sources[it].first }
             if (searching) ListSearch(filter, { filter = it }) { searching = false }
-            if (source == 0 && vk.size > vkOnly.size) {
-                Text("Одинаковые треки из Яндекса и VK склеены: ${vk.size - vkOnly.size}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            if (source == 0 && every.size > glued.size) {
+                Text("Одинаковые треки из разных сервисов показаны одной строкой: ${every.size - glued.size}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             }
             if (shown.isEmpty()) Text(if (filter.isBlank()) "Пока пусто" else "Ничего не нашлось", color = Muted, modifier = Modifier.padding(16.dp))
         }
         // Треки — отдельными элементами ленивого списка: длинный список не тормозит.
-        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }) }
+        itemsIndexed(shown, key = { i, t -> "${t.id}:$i" }) { i, t -> TrackRow(t, { PlayerHub.playTracks(shown, i) }, onPick = { c -> PlayerHub.playTracks(shown.toMutableList().also { it[i] = c }, i) }) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
@@ -668,13 +666,6 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Muted, fontSize = 13.sp)
     }
-}
-
-/** Ключ для склейки одного и того же трека из разных сервисов. */
-internal fun dupKey(t: Track): String {
-    fun n(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("""\(.*?\)|\[.*?]"""), "")
-        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
-    return "${n(t.artists.firstOrNull()?.name.orEmpty())}|${n(t.title)}"
 }
 
 /** Сводка «Обзора»: давно не слушал, ещё не слушал, статистика — с переходами. */

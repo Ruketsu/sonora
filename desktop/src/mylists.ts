@@ -42,12 +42,15 @@ export function useMyLists() {
   );
 }
 
+/** Без списка копий из других сервисов: в плейлисте хранится сам трек. */
+const plain = (t: Track): Track => (t.also ? { ...t, also: undefined } : t);
+
 const patch = (id: string, f: (l: MyList) => MyList) => save(lists.map((l) => (l.id === id ? { ...f(l), at: Date.now() } : l)));
 
 export async function createList(title: string, tracks: Track[] = []) {
   await loaded;
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  await save([{ id, title: title.trim() || "Новый плейлист", at: Date.now(), tracks }, ...lists]);
+  await save([{ id, title: title.trim() || "Новый плейлист", at: Date.now(), tracks: tracks.map(plain) }, ...lists]);
   return id;
 }
 /** Импорт: дописывает в плейлист с тем же названием, иначе создаёт новый. */
@@ -62,7 +65,7 @@ export const renameList = (id: string, title: string) => patch(id, (l) => ({ ...
 export const removeList = (id: string) => save(lists.filter((l) => l.id !== id));
 export const hasTrack = (l: MyList, t: Track) => l.tracks.some((x) => x.id === t.id);
 /** Добавить или, если трек уже внутри, убрать. */
-export const toggleInList = (id: string, t: Track) => patch(id, (l) => ({ ...l, tracks: hasTrack(l, t) ? l.tracks.filter((x) => x.id !== t.id) : [...l.tracks, t] }));
+export const toggleInList = (id: string, t: Track) => patch(id, (l) => ({ ...l, tracks: hasTrack(l, t) ? l.tracks.filter((x) => x.id !== t.id) : [...l.tracks, plain(t)] }));
 export const removeAt = (id: string, i: number) => patch(id, (l) => ({ ...l, tracks: l.tracks.filter((_, k) => k !== i) }));
 export const moveTrack = (id: string, from: number, to: number) =>
   patch(id, (l) => {

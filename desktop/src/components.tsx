@@ -189,7 +189,10 @@ export function TrackList({
   return (
     <div className={"tracks" + (numbered ? "" : " plain") + (showAlbum ? "" : " noalbum")}>
       {tracks.map((t, i) => {
-        const active = cur?.id === t.id;
+        const active = !!cur && (cur.id === t.id || !!t.also?.some((x) => x.id === cur.id));
+        // Склеенная строка: сердечко относится к той копии, что уже в лайках.
+        const loved = [t, ...(t.also ?? [])].find(isLiked);
+        const srcs = [...new Set([t, ...(t.also ?? [])].map(srcOf))];
         const off = t.available === false;
         return (
           <div
@@ -233,7 +236,7 @@ export function TrackList({
                 {t.preview && <span className="badge" title="SoundCloud отдаёт только отрывок этого трека">30 с</span>}
               </div>
               <div className="track-artists">
-                {tagged && <span className={"src-tag " + srcOf(t)} title={SRC_TAG[srcOf(t)][1]}>{SRC_TAG[srcOf(t)][0]}</span>}
+                {(tagged || srcs.length > 1) && srcs.map((k) => <span key={k} className={"src-tag " + k} title={SRC_TAG[k][1]}>{SRC_TAG[k][0]}</span>)}
                 {t.artists.map((a, k) => (
                   <span key={a.id + k}>
                     {k > 0 && ", "}
@@ -252,17 +255,17 @@ export function TrackList({
                   ))}
               </div>
             )}
-            {isLocal(t) ? (
+            {isLocal(t) && !t.also ? (
               <span className="icon-btn" title="Свой файл">
                 <Icon name="folder" size={16} />
               </span>
             ) : (
               <button
-                className={"icon-btn like" + (isLiked(t) ? " on" : "")}
-                onClick={() => toggleLike(t)}
+                className={"icon-btn like" + (loved ? " on" : "")}
+                onClick={() => toggleLike(loved ?? (isLocal(t) ? t.also![0] : t))}
                 title="Мне нравится"
               >
-                <Icon name="heart" size={18} filled={isLiked(t)} />
+                <Icon name="heart" size={18} filled={!!loved} />
               </button>
             )}
             <DlMark status={isLocal(t) || dl.done.has(t.id) ? "done" : dl.pending.get(t.id)} onCancel={() => cancelDownloads([t.id])} />
@@ -280,6 +283,7 @@ export function TrackList({
           y={menu.y}
           onClose={() => setMenu(null)}
           onRemove={onRemove ? () => onRemove(menu.i) : undefined}
+          onPick={(copy) => (single ? playTracks([copy]) : playTracks(tracks.map((t, i) => (i === menu.i ? copy : t)), menu.i))}
         />
       )}
     </div>
@@ -383,12 +387,15 @@ function TrackMenu({
   y,
   onClose,
   onRemove,
+  onPick,
 }: {
   track: Track;
   x: number;
   y: number;
   onClose: () => void;
   onRemove?: () => void;
+  /** Включить копию трека из другого сервиса. */
+  onPick?: (copy: Track) => void;
 }) {
   const nav = useNav();
   const dl = useDownloads();
@@ -425,6 +432,11 @@ function TrackMenu({
         <>
           <button onClick={act(() => addToQueue(track, true))}>Играть следующим</button>
           <button onClick={act(() => addToQueue(track))}>Добавить в очередь</button>
+          {onPick && track.also?.map((c) => (
+            <button key={c.id} onClick={act(() => onPick(c))}>
+              {isLocal(c) ? "Включить свой файл" : `Включить из ${SRC_TAG[srcOf(c)][1]}${srcOf(c) === "yandex" ? "а" : ""}`}
+            </button>
+          ))}
           {/* Для своих файлов действия сервиса (скачать, плейлисты, похожие) не имеют смысла. */}
           {!isLocal(track) &&
             (dl.done.has(track.id) ? (

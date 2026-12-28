@@ -23,6 +23,7 @@ export type Route =
   | { name: "sp"; tab?: "likes" | "playlists" | "search" }
   | { name: "spList"; uri: string }
   | { name: "lists" }
+  | { name: "repeat" }
   | { name: "myList"; id: string };
 
 export interface Nav {

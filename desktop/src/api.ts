@@ -46,6 +46,8 @@ export interface Track {
   link?: string | null;
   /** SoundCloud отдаёт только 30-секундный отрывок. */
   preview?: boolean;
+  /** Тот же трек в других сервисах и файлах (склеенная строка списка, см. dupes.ts). */
+  also?: Track[];
 }
 
 /** Как сохранять скачанное (src-tauri/src/downloads.rs). */
@@ -462,7 +464,7 @@ export const api = {
   copyDownload: (id: string) => invoke<void>("copy_download", { id }),
   openDownloadsFolder: () => invoke<void>("open_downloads_folder"),
 
-  historyAdd: (key: string, track: Track) => invoke<void>("history_add", { key, track: JSON.stringify(track) }),
+  historyAdd: (key: string, track: Track) => invoke<void>("history_add", { key, track: JSON.stringify({ ...track, also: undefined }) }),
   history: (limit = 200) => invoke<{ key: string; track: string; at: number; count: number }[]>("history", { limit }),
   historyClear: () => invoke<void>("history_clear"),
   recordPlay: (key: string, playedMs: number, durationMs: number) =>
@@ -476,6 +478,8 @@ export const api = {
 
   tracksByIds: (ids: string[]) => invoke<Track[]>("tracks_by_ids", { ids }),
   smartApply: (items: SmartItem[], rules: Rules) => invoke<string[]>("smart_apply", { items, rules }),
+  onRepeat: (days: number, limit: number) => invoke<{ track: string; plays: number }[]>("on_repeat", { days, limit }),
+  dupeGroups: (items: { key: string; src: string; artist: string; title: string; durationMs: number }[]) => invoke<number[][]>("dupe_groups", { items }),
   smartPresets: () => invoke<Rules[]>("smart_presets"),
   listened: () => invoke<[number, number]>("listened"),
   listenStats: (items: SmartItem[]) => invoke<Summary>("listen_stats", { items }),

@@ -253,6 +253,7 @@ private fun MainScaffold() {
                     composable(Routes.SP_TAB, listOf(navArgument("tab") { type = NavType.IntType })) { e -> SpScreen(e.arguments!!.getInt("tab")) }
                     composable(Routes.SP_LIST) { e -> SpListScreen(e.arguments!!.getString("uri")!!) }
                     composable(Routes.LISTS) { ListsScreen() }
+                    composable(Routes.REPEAT) { RepeatScreen() }
                     composable("mylist/{id}") { e -> MyListScreen(e.arguments!!.getString("id")!!) }
                     composable(Routes.CHART) { YandexGate { ChartScreen() } }
                     composable(

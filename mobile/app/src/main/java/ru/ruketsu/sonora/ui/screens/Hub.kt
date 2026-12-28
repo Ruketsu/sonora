@@ -760,7 +760,8 @@ fun LibraryScreen() {
     val scMine by Sc.mine.collectAsState()
     val spUser by Sp.user.collectAsState()
     val spMine by Sp.mine.collectAsState()
-    val liked = (likes.data.orEmpty() + vkMine.orEmpty() + spMine.orEmpty() + scMine).distinctBy { it.id }
+    val liked = rememberMerged(remember(likes.data, vkMine, spMine, scMine) { likes.data.orEmpty() + vkMine.orEmpty() + spMine.orEmpty() + scMine })
+    val repeat = rememberRepeat()
     val downloaded = done.values.sortedByDescending { it.added }.map { it.track }
     val paths = done.values.map { it.file }.toSet()
     val own = files.orEmpty().filter { it.file !in paths }
@@ -792,6 +793,10 @@ fun LibraryScreen() {
                     Text("›", color = Muted, fontSize = 22.sp)
                 }
             }
+        }
+        if (repeat.isNotEmpty()) {
+            item { ShelfTitle(REPEAT, "Весь плейлист") { nav.navigate(Routes.REPEAT) } }
+            itemsIndexed(repeat.take(3)) { i, t -> TrackRow(t, { PlayerHub.playTracks(repeat, i) }, number = i + 1) }
         }
         if (history.isNotEmpty()) {
             item { ShelfTitle("Недавно слушали", "Вся история") { nav.navigate(Routes.HISTORY) } }
@@ -846,8 +851,23 @@ fun GlobalSearchScreen(initial: String = "") {
     val spRes = rememberLoad(query, spUser != null) { if (query.isBlank() || spUser == null) null else Sp.search(query, 15).tracks }
     val scRes = rememberLoad(query) { if (query.isBlank()) null else Sc.search(query) }
     val norm = { s: String -> s.lowercase().replace('ё', 'е') }
-    val local = if (query.isBlank()) emptyList() else (done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
-        .filter { norm(it.title + " " + it.artistNames).contains(norm(query)) }
+    val local = remember(query, done, files) {
+        if (query.isBlank()) emptyList() else (done.values.map { it.track } + files.orEmpty()).distinctBy { it.id }
+            .filter { norm(it.title + " " + it.artistNames).contains(norm(query)) }
+    }
+    // «Все»: один и тот же трек показываем один раз — в верхнем разделе, где он нашёлся.
+    val parts = remember(yaRes.data, vkRes.data, scRes.data, spRes.data, local) {
+        listOf(yaRes.data?.tracks?.results.orEmpty(), vkRes.data.orEmpty(), scRes.data.orEmpty(), spRes.data.orEmpty()).map { it.take(6) } + listOf(local)
+    }
+    val flat = remember(parts) { parts.flatten() }
+    val groups = rememberGroups(flat)
+    val rows = remember(groups, parts, done) {
+        if (groups == null) parts else {
+            val owner = parts.flatMapIndexed { k, l -> l.map { k } }
+            parts.indices.map { k -> groups.filter { owner[it[0]] == k }.map { glue(flat, it, done.keys) } }
+        }
+    }
+    fun part(k: Int, own: List<Track>) = if (src == "all") rows[k] else own
     val nav = LocalNav.current
 
     Column(Modifier.fillMaxSize()) {
@@ -873,34 +893,34 @@ fun GlobalSearchScreen(initial: String = "") {
         LazyColumn(Modifier.fillMaxSize()) {
             val ya = yaRes.data
             if (src == "all" || src == "yandex") {
-                val tr = ya?.tracks?.results.orEmpty()
+                val tr = part(0, ya?.tracks?.results.orEmpty())
                 if (tr.isNotEmpty()) {
                     item { ShelfTitle("Яндекс Музыка") }
-                    items(if (src == "all") tr.take(6) else tr) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                    items(tr) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 }
                 ya?.artists?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { ShelfTitle("Исполнители"); CardRow(list) { ArtistCard(it) } } }
                 ya?.albums?.results?.takeIf { it.isNotEmpty() }?.let { list -> item { ShelfTitle("Альбомы"); CardRow(list) { AlbumCard(it) } } }
                 if (account != null && yaRes.data == null) item { LoadBox(yaRes) {} }
             }
             if (src == "all" || src == "vk") {
-                val v = vkRes.data.orEmpty()
+                val v = part(1, vkRes.data.orEmpty())
                 if (v.isNotEmpty()) {
                     item { ShelfTitle("VK Музыка") }
-                    items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                    items(v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 }
             }
             if (src == "all" || src == "sc") {
-                val v = scRes.data.orEmpty()
+                val v = part(2, scRes.data.orEmpty())
                 if (v.isNotEmpty()) {
                     item { ShelfTitle("SoundCloud") }
-                    items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                    items(v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 } else if (src == "sc") item { LoadBox(scRes) { Empty("Ничего не нашлось") } }
             }
             if (src == "all" || src == "sp") {
-                val v = spRes.data.orEmpty()
+                val v = part(3, spRes.data.orEmpty())
                 if (v.isNotEmpty()) {
                     item { ShelfTitle("Spotify") }
-                    items(if (src == "all") v.take(6) else v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                    items(v) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
                 } else if (src == "sp") item {
                     if (spUser == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Empty("Для поиска в Spotify нужен вход")
@@ -908,9 +928,10 @@ fun GlobalSearchScreen(initial: String = "") {
                     } else LoadBox(spRes) { Empty("Ничего не нашлось") }
                 }
             }
-            if ((src == "all" || src == "files") && local.isNotEmpty()) {
+            val onPhone = part(4, local)
+            if ((src == "all" || src == "files") && onPhone.isNotEmpty()) {
                 item { ShelfTitle("На телефоне") }
-                items(local) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
+                items(onPhone) { t -> TrackRow(t, { PlayerHub.playTracks(listOf(t)) }) }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }

@@ -10,6 +10,8 @@ import { useSp } from "./sp";
 import { ScLinkDialog } from "./ScView";
 import { countText, Mosaic } from "./ListsView";
 import { useMyLists } from "./mylists";
+import { useMerged } from "./dupes";
+import { REPEAT, useRepeat } from "./repeat";
 import { ChartPreview } from "./views";
 
 type Src = "all" | "yandex" | "vk" | "sc" | "sp";
@@ -252,11 +254,8 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
   const dl = useDownloads();
   const likes = useAsync(() => (yandexReady ? api.likedTracks() : Promise.resolve([] as Track[])), [yandexReady]);
   const files = useAsync(() => api.localScan().then((l) => l.map(localToTrack)), []);
-  const liked = useMemo(() => {
-    const ya = likes.data ?? [];
-    const seen = new Set(ya.map((t) => t.id));
-    return [...ya, ...(vk.mine ?? []).filter((t) => !seen.has(t.id)), ...(sp.mine ?? []), ...sc.mine];
-  }, [likes.data, vk.mine, sp.mine, sc.mine]);
+  const liked = useMerged(useMemo(() => [...(likes.data ?? []), ...(vk.mine ?? []), ...(sp.mine ?? []), ...sc.mine], [likes.data, vk.mine, sp.mine, sc.mine]));
+  const repeat = useRepeat();
   const downloaded = useMemo(() => getDownloadedList(), [dl.done]);
   const [hist, setHist] = useState<Track[] | null>(null);
   useEffect(() => {
@@ -321,6 +320,17 @@ export function LibraryView({ yandexReady }: { yandexReady: boolean }) {
           </div>
         ))}
       </div>
+      {repeat.length > 0 && (
+        <section className="section">
+          <div className="section-head">
+            <h2>{REPEAT}</h2>
+            <button className="link" onClick={() => nav.go({ name: "repeat" })}>
+              Весь плейлист ›
+            </button>
+          </div>
+          <TrackList tracks={repeat.slice(0, 5)} numbered />
+        </section>
+      )}
       <section className="section">
         <div className="section-head">
           <h2>Недавно слушали</h2>
@@ -342,6 +352,7 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
   const vkPl = useAsync(() => (vk.user ? api.vkPlaylists().then((r) => r.items) : Promise.resolve([] as VkPlaylist[])), [!!vk.user]);
   const sp = useSp();
   const my = useMyLists();
+  const repeat = useRepeat();
   if (mini) return null;
   const route = nav.route;
   return (
@@ -355,6 +366,14 @@ export function SidePlaylists({ yandexReady, mini }: { yandexReady: boolean; min
         </span>
         Мне нравится
       </button>
+      {repeat.length > 0 && (
+        <button className={"side-item" + (route.name === "repeat" ? " on" : "")} onClick={() => nav.go({ name: "repeat" })}>
+          <span className="side-cov repeat">
+            <Icon name="repeat" size={13} />
+          </span>
+          <span className="side-txt">{REPEAT}</span>
+        </button>
+      )}
       {my.map((l) => (
         <button key={l.id} className={"side-item" + (route.name === "myList" && route.id === l.id ? " on" : "")} onClick={() => nav.go({ name: "myList", id: l.id })} title={l.title}>
           <span className="side-cov">

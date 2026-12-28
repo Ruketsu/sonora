@@ -71,6 +71,11 @@ impl SonoraStore {
     pub fn history(&self, limit: u32) -> R {
         serde_json::to_string(&self.inner.history(limit)?).map_err(|e| YmError::Other { msg: e.to_string() })
     }
+    /// «Сейчас на повторе»: JSON-массив {track (JSON), plays}.
+    pub fn on_repeat(&self, days: u32, limit: u32) -> R {
+        let l = sonora_core::stats::on_repeat(&self.inner, days, limit as usize)?;
+        serde_json::to_string(&l).map_err(|e| YmError::Other { msg: e.to_string() })
+    }
     pub fn history_clear(&self) -> Result<(), YmError> {
         Ok(self.inner.history_clear()?)
     }
@@ -347,6 +352,13 @@ impl YmClient {
 }
 
 // ---------- файлы скачанного (sonora-core) ----------
+
+/// Группы одинаковых треков: `items_json` — массив DupItem, ответ — массив массивов номеров.
+#[uniffi::export]
+pub fn dupe_groups(items_json: String) -> R {
+    let items: Vec<sonora_core::dupes::DupItem> = parse(&items_json)?;
+    serde_json::to_string(&sonora_core::dupes::groups(&items)).map_err(|e| YmError::Other { msg: e.to_string() })
+}
 
 /// Имя файла внутри папки загрузок без расширения (может содержать папку исполнителя).
 #[uniffi::export]

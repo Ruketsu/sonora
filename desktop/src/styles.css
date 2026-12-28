@@ -4653,3 +4653,7 @@ button.side-lbl.on {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.side-cov.repeat {
+  background: linear-gradient(135deg, #2f8f83, #3a4fb5);
+  color: #fff;
+}

@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -147,6 +148,7 @@ fun ListsScreen() {
     val ya = rememberLoad(yaReady) { if (yaReady) Ym.myPlaylists() + runCatching { Ym.likedPlaylists() }.getOrDefault(emptyList()) else emptyList() }
     val vk = rememberLoad(vkReady) { if (vkReady) Vk.playlists() else emptyList() }
     val sc = rememberLoad(scUser?.id) { Sc.playlists() }
+    val repeat = rememberRepeat()
     var src by rememberSaveable { mutableStateOf("all") }
     var imp by remember { mutableStateOf(false) }
     if (imp) LinkImportDialog("sonora") { imp = false }
@@ -163,6 +165,9 @@ fun ListsScreen() {
             item { NewRow(16.dp) { nav.navigate(Routes.myList(MyLists.create(it))) } }
             item {
                 ListRow("Импорт по ссылке", "плейлист или альбом из Spotify и Apple Music", { Box(Modifier.size(46.dp).clip(rounded(10.dp)).background(Bg3), Alignment.Center) { Icon(Icons.Default.Download, null, tint = Accent) } }, onClick = { imp = true })
+            }
+            if (repeat.isNotEmpty()) item {
+                ListRow(REPEAT, countText(repeat.size) + " · собирается сам", { Mosaic(MyList(tracks = repeat), 46.dp) }, onClick = { nav.navigate(Routes.REPEAT) })
             }
             items(my, key = { it.id }) { l ->
                 ListRow(l.title, countText(l.tracks.size), { Mosaic(l, 46.dp) }, onClick = { nav.navigate(Routes.myList(l.id)) }) {
@@ -235,6 +240,43 @@ fun AddToPlaylistDialog(t: Track, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Готово") } },
     )
+}
+
+const val REPEAT = "Сейчас на повторе"
+
+/** Плейлист самых прослушиваемых: пересчитывается при каждом открытии и после каждого трека. */
+@Composable
+fun rememberRepeat(): List<Track> {
+    val current by PlayerHub.current.collectAsState()
+    val list by produceState(emptyList<Track>(), current?.id) { value = Local.onRepeat() }
+    return list
+}
+
+@Composable
+fun RepeatScreen() {
+    val nav = LocalNav.current
+    val list = rememberRepeat()
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row { IconButton(onClick = { nav.popBackStack() }, modifier = Modifier.padding(start = 4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } }
+            val sub = countText(list.size) + " · " + fmtTime(list.sumOf { it.durationMs ?: 0 }) + "\nЧаще всего за 30 дней"
+            Header(list.firstOrNull()?.coverUrl(400), "Собирается сам", REPEAT, sub, art = { Mosaic(MyList(tracks = list), 124.dp, 14.dp) }) {
+                ListActions(
+                    list,
+                    more = if (list.isEmpty()) emptyList() else listOf(
+                        "Своя волна по плейлисту" to { PlayerHub.startOwnWave("Волна: $REPEAT", list) },
+                        "Сохранить как плейлист" to {
+                            val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, java.util.Locale("ru")).format(java.util.Date())
+                            nav.navigate(Routes.myList(MyLists.create("На повторе, $day", list)))
+                        },
+                    ),
+                )
+            }
+        }
+        if (list.isEmpty()) item { Empty("Здесь появятся треки, которые вы слушали хотя бы дважды за месяц.") }
+        itemsIndexed(list, key = { _, t -> t.id }) { i, t -> TrackRow(t, { PlayerHub.playTracks(list, i) }, number = i + 1, tagged = true) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
 }
 
 /** Страница плейлиста Sonora. */

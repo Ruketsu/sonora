@@ -18,6 +18,7 @@ import { ListsView, MyListView } from "./ListsView";
 import { ThemePage } from "./ThemePage";
 import { UpdateToast } from "./UpdateToast";
 import { SaveToast } from "./SaveToast";
+import { RepeatView } from "./repeat";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
 import { SettingsHome } from "./SettingsHome";
@@ -354,6 +355,8 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
             <CollectionHub yandexReady={!!account} />
           ) : route.name === "lists" ? (
             <ListsView yandexReady={!!account} />
+          ) : route.name === "repeat" ? (
+            <RepeatView />
           ) : route.name === "myList" ? (
             <MyListView key={route.id} id={route.id} />
           ) : route.name === "library" ? (

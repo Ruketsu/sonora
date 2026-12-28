@@ -54,6 +54,8 @@ data class Track(
     val link: String? = null,
     /** SoundCloud отдаёт только 30-секундный отрывок. */
     val preview: Boolean = false,
+    /** Тот же трек в других сервисах и файлах (склеенная строка списка, см. ui/Dupes.kt). Не сохраняется. */
+    @kotlinx.serialization.Transient val also: List<Track> = emptyList(),
 )
 
 /** Свой файл из папки (sonora-core/src/library.rs). */
