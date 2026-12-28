@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- «Поделиться файлом»: скачанные треки. -->
+    <files-path name="tracks" path="downloads/files/" />
+    <files-path name="tracks_old" path="downloads/" />
+    <external-path name="music" path="." />
 </paths>

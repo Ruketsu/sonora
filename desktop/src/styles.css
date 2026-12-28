@@ -4639,3 +4639,17 @@ button.side-lbl.on {
 .likes-bar .filter {
   flex-basis: 190px;
 }
+
+/* ---------- «Сохранено на компьютер» ---------- */
+.save-toast {
+  max-width: 440px;
+}
+.save-toast .grow {
+  flex: 1;
+  min-width: 0;
+}
+.save-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

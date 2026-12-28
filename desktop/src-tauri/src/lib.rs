@@ -375,9 +375,9 @@ fn downloads_list(st: State<'_, AppState>) -> Vec<Downloaded> {
 }
 
 #[tauri::command]
-async fn download_track(st: State<'_, AppState>, loc: State<'_, local::LocalState>, track: Track) -> R<Downloaded> {
+async fn download_track(st: State<'_, AppState>, loc: State<'_, local::LocalState>, track: Track, in_app: Option<bool>) -> R<Downloaded> {
     let id = track.id.clone();
-    let d = st.downloads.download(&st.client, track).await?;
+    let d = st.downloads.download(&st.client, track, in_app).await?;
     // Сразу сохраняем похожие — для офлайн-волны по скачанному.
     if loc.store.missing_similar(std::slice::from_ref(&id)).map(|m| !m.is_empty()).unwrap_or(false) {
         if let Ok(list) = st.client.similar_tracks(&id).await {
@@ -417,6 +417,64 @@ fn set_download_options(st: State<'_, AppState>, options: downloads::Options) ->
 #[tauri::command(async)]
 fn rearrange_downloads(st: State<'_, AppState>) -> (usize, usize) {
     st.downloads.rearrange()
+}
+
+/// Вынести в папку с музыкой то, что застряло внутри приложения: (перенесено, не вышло).
+#[tauri::command(async)]
+fn unstick_downloads(st: State<'_, AppState>) -> (usize, usize) {
+    st.downloads.unstick()
+}
+
+/// Сохранить файлом трек, который хранится только в приложении.
+#[tauri::command(async)]
+fn download_to_device(st: State<'_, AppState>, id: String) -> std::result::Result<Downloaded, String> {
+    st.downloads.to_device(&id)
+}
+
+fn downloaded_file(st: &AppState, id: &str) -> std::result::Result<String, String> {
+    let f = st.downloads.get(id).ok_or("трек не скачан")?.file;
+    if std::path::Path::new(&f).exists() { Ok(f) } else { Err("Файл не найден: его удалили или перенесли".into()) }
+}
+
+/// Показать файл трека в проводнике.
+#[tauri::command]
+fn reveal_download(st: State<'_, AppState>, id: String) -> std::result::Result<(), String> {
+    let f = downloaded_file(&st, &id)?;
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        // Кавычки внутри /select проводник понимает только в таком виде.
+        std::process::Command::new("explorer").raw_arg(format!("/select,\"{f}\"")).spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").args(["-R", &f]).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(std::path::Path::new(&f).parent().unwrap_or(std::path::Path::new("/"))).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Положить файл трека в буфер обмена — его можно вставить в чат, письмо или папку.
+#[tauri::command(async)]
+fn copy_download(st: State<'_, AppState>, id: String) -> std::result::Result<(), String> {
+    let f = downloaded_file(&st, &id)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Путь передаём через окружение, чтобы имя файла не могло стать командой.
+        let ok = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:SONORA_FILE -ErrorAction Stop"])
+            .env("SONORA_FILE", &f)
+            .creation_flags(0x0800_0000) // без окна консоли
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        if ok { Ok(()) } else { Err("Не удалось скопировать файл".into()) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = f;
+        Err("Пока работает только в Windows — воспользуйтесь «Показать файл»".into())
+    }
 }
 
 /// Открыть папку с музыкой в проводнике.
@@ -558,6 +616,10 @@ pub fn run() {
             set_download_options,
             rearrange_downloads,
             open_downloads_folder,
+            unstick_downloads,
+            download_to_device,
+            reveal_download,
+            copy_download,
             local::record_play,
             local::history_add,
             local::history,

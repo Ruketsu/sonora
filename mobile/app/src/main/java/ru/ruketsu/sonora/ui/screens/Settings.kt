@@ -548,6 +548,13 @@ private fun DownloadsCard() {
             else -> set(o.copy(folder = path))
         }
     }
+    Card("Кнопка «Скачать всё» и автоскачивание") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Файлом на телефон", !o.inApp) { set(o.copy(inApp = false)) }
+            Chip("Только в приложение", o.inApp) { set(o.copy(inApp = true)) }
+        }
+        Label(if (o.inApp) "Треки слушаются без интернета, но отдельных файлов на телефоне нет." else "Треки сохраняются обычными файлами, их видят другие плееры.")
+    }
     Card("Файлы") {
         Column(Modifier.fillMaxWidth().clip(rounded(12.dp)).clickable { picker.launch(null) }.padding(vertical = 6.dp)) {
             Text("Папка", fontWeight = FontWeight.SemiBold)

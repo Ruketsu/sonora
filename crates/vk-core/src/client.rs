@@ -163,6 +163,7 @@ impl VkClient {
             .default_headers(h)
             .gzip(true)
             .connect_timeout(std::time::Duration::from_secs(8))
+            .read_timeout(std::time::Duration::from_secs(15))
             .build()
             .expect("http client");
         Self { http, app, session: Default::default() }

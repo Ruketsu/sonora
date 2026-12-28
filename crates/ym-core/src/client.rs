@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
@@ -65,6 +65,10 @@ impl Client {
             .default_headers(h)
             .user_agent("Yandex-Music-API")
             .gzip(true)
+            // Зависшее соединение не должно держать загрузку вечно. Ограничиваем «тишину», а не
+            // общее время: медленный интернет не рвём.
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(15))
             .build()
             .expect("http client");
         Self { http, session: Default::default(), waves: Default::default() }
@@ -557,14 +561,27 @@ impl Client {
     /// Скачивает трек в файл `dest` (сначала во временный `.part`, потом переименовывает,
     /// чтобы оборванная загрузка не выглядела готовой). Возвращает размер в байтах.
     pub async fn download_track(&self, id: &str, dest: &std::path::Path) -> Result<u64> {
-        let url = self.track_url(id).await?;
-        self.download_url(&url, dest).await
+        let mut tries = 0u32;
+        loop {
+            // Ссылка живёт недолго, поэтому на каждую попытку берём новую.
+            let r = match self.track_url(id).await {
+                Ok(url) => self.download_url(&url, dest).await,
+                Err(e) => Err(e),
+            };
+            match r {
+                Err(Error::Http(_)) if tries < 1 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_secs(tries as u64)).await;
+                }
+                r => return r,
+            }
+        }
     }
 
-    /// Скачивает произвольный адрес (обложку и т. п.) в файл.
+    /// Скачивает произвольный адрес (обложку и т. п.) в файл. Оборвалось или зависло —
+    /// продолжает с того же места.
     pub async fn download_url(&self, url: &str, dest: &std::path::Path) -> Result<u64> {
         use std::io::Write;
-        let mut resp = self.http.get(url).send().await?.error_for_status()?;
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::Api(format!("папка загрузок: {e}")))?;
         }
@@ -575,14 +592,48 @@ impl Client {
         let io = |e: std::io::Error| Error::Api(format!("запись файла: {e}"));
         let mut file = std::fs::File::create(&part).map_err(io)?;
         let mut size = 0u64;
-        while let Some(chunk) = resp.chunk().await? {
-            file.write_all(&chunk).map_err(io)?;
-            size += chunk.len() as u64;
+        let mut tries = 0u32;
+        loop {
+            match self.pull(url, &mut file, &mut size).await {
+                Ok(()) => break,
+                // Отказ сервера (ссылка протухла, файла нет) повтором не лечится.
+                Err(Error::Http(e)) if tries < 3 && !e.status().is_some_and(|s| s.is_client_error()) => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_millis(400 << tries)).await;
+                }
+                Err(e) => {
+                    drop(file);
+                    let _ = std::fs::remove_file(&part);
+                    return Err(e);
+                }
+            }
         }
         file.flush().map_err(io)?;
         drop(file);
         std::fs::rename(&part, dest).map_err(io)?;
         Ok(size)
+    }
+
+    /// Одна попытка: дописывает файл, начиная с уже скачанного `size`.
+    async fn pull(&self, url: &str, file: &mut std::fs::File, size: &mut u64) -> Result<()> {
+        use std::io::{Seek, Write};
+        let io = |e: std::io::Error| Error::Api(format!("запись файла: {e}"));
+        let mut rb = self.http.get(url);
+        if *size > 0 {
+            rb = rb.header("Range", format!("bytes={size}-"));
+        }
+        let mut resp = rb.send().await?.error_for_status()?;
+        // Сервер не умеет продолжать и отдал файл целиком — пишем заново.
+        if *size > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+            file.set_len(0).map_err(io)?;
+            file.rewind().map_err(io)?;
+            *size = 0;
+        }
+        while let Some(chunk) = resp.chunk().await? {
+            file.write_all(&chunk).map_err(io)?;
+            *size += chunk.len() as u64;
+        }
+        Ok(())
     }
 
     /// Текст песни: сначала синхронный LRC, если нет — обычный текст.
@@ -627,6 +678,37 @@ mod tests {
             Some("abc123".into())
         );
         assert_eq!(token_from_url(&auth_url()), None);
+    }
+
+    /// Сервер замолкает на середине файла: загрузка должна продолжиться с того же места.
+    #[tokio::test]
+    async fn resumes_stalled_download() {
+        use std::io::{Read, Write};
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.mp3", srv.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let mut keep = Vec::new();
+            for i in 0..2 {
+                let (mut s, _) = srv.accept().unwrap();
+                let mut b = [0u8; 2048];
+                let n = s.read(&mut b).unwrap();
+                let req = String::from_utf8_lossy(&b[..n]).to_lowercase();
+                if i == 0 {
+                    s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello").unwrap();
+                    keep.push(s); // соединение открыто, но данных больше нет
+                } else {
+                    assert!(req.contains("range: bytes=5-"), "{req}");
+                    s.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\n\r\nworld").unwrap();
+                }
+            }
+        });
+        let mut c = Client::new();
+        c.http = reqwest::Client::builder().no_proxy().read_timeout(Duration::from_millis(300)).build().unwrap();
+        let dest = std::env::temp_dir().join(format!("sonora-resume-{}.mp3", std::process::id()));
+        assert_eq!(c.download_url(&url, &dest).await.unwrap(), 10);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"helloworld");
+        let _ = std::fs::remove_file(&dest);
+        h.join().unwrap();
     }
 
     #[test]

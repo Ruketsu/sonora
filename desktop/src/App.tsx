@@ -17,6 +17,7 @@ import { Cat, HatToast } from "./Cat";
 import { ListsView, MyListView } from "./ListsView";
 import { ThemePage } from "./ThemePage";
 import { UpdateToast } from "./UpdateToast";
+import { SaveToast } from "./SaveToast";
 import { LikesView } from "./LikesView";
 import { SettingsView } from "./SettingsView";
 import { SettingsHome } from "./SettingsHome";
@@ -408,6 +409,7 @@ function Shell({ yandex }: { yandex: YandexAuth }) {
         {karaoke && <Karaoke onClose={() => setKaraoke(false)} />}
         <UpdateToast />
         <HatToast />
+        <SaveToast />
       </div>
     </NavContext.Provider>
   );

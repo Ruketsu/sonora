@@ -10,9 +10,20 @@ interface DlState {
   /** Треки в очереди / в процессе / с ошибкой. */
   pending: Map<string, DlStatus>;
   lastError: string | null;
+  /** Плашка «Сохранено…» после скачивания. */
+  notice: Notice | null;
 }
 
-let state: DlState = { done: new Map(), pending: new Map(), lastError: null };
+export interface Notice {
+  title: string;
+  text: string;
+  /** Трек, чей файл можно показать; "folder" — открыть папку. */
+  show?: string;
+  /** Папка недоступна — предлагаем настройки. */
+  fix?: boolean;
+}
+
+let state: DlState = { done: new Map(), pending: new Map(), lastError: null, notice: null };
 const listeners = new Set<() => void>();
 function set(patch: Partial<DlState>) {
   state = { ...state, ...patch };
@@ -33,9 +44,19 @@ export async function loadDownloads() {
   try {
     const list = await api.downloadsList();
     set({ done: new Map(list.map((d) => [d.track.id, d])) });
+    if (list.some((d) => d.place === "stuck")) void unstick();
   } catch {
     /* пустой список */
   }
+}
+
+/** Выносит в папку с музыкой треки, застрявшие внутри приложения. */
+async function unstick() {
+  const [ok] = await api.unstickDownloads().catch(() => [0, 0]);
+  if (!ok) return;
+  const list = await api.downloadsList();
+  const o = await api.downloadOptions();
+  set({ done: new Map(list.map((d) => [d.track.id, d])), notice: { title: `Вынес из приложения в папку: ${ok} тр.`, text: o.current, show: "folder" } });
 }
 
 /** Все скачанные треки (для волны и «Медиатеки»). */
@@ -67,6 +88,10 @@ export function coverOf(t: Track, size = 200): string | undefined {
 
 const PARALLEL = 3;
 const queue: Track[] = [];
+/** Место, выбранное для трека в меню; нет записи — как в настройках. */
+const places = new Map<string, boolean>();
+/** Скачанное с момента, когда очередь была пуста, — для одной общей плашки. */
+let batch: Downloaded[] = [];
 let running = 0;
 /** Отменённые во время скачивания: файл удалим, как только загрузка закончится. */
 const cancelled = new Set<string>();
@@ -84,7 +109,7 @@ function pump() {
     running++;
     setPending(t.id, "loading");
     api
-      .downloadTrack(t)
+      .downloadTrack(t, places.get(t.id))
       .then((d) => {
         if (cancelled.delete(t.id)) {
           void api.deleteDownload(t.id).catch(() => {});
@@ -94,6 +119,7 @@ function pump() {
         done.set(t.id, d);
         set({ done });
         setPending(t.id, null);
+        batch.push(d);
       })
       .catch((e) => {
         if (cancelled.delete(t.id)) return;
@@ -102,17 +128,69 @@ function pump() {
       })
       .finally(() => {
         running--;
+        places.delete(t.id);
         pump();
+        if (!running && !queue.length) announce();
       });
   }
 }
 
+const dirOf = (file: string) => file.replace(/[\\/][^\\/]*$/, "");
+
+/** Говорит, куда сохранилось: один трек — с путём, несколько — одной плашкой. */
+function announce() {
+  const got = batch;
+  batch = [];
+  if (!got.length) return;
+  const one = got.length === 1 ? got[0] : null;
+  const stuck = got.filter((d) => d.place === "stuck");
+  if (stuck.length) {
+    set({ notice: { title: "Не удалось записать в вашу папку", text: `${one ? "Трек остался" : `Треки (${stuck.length}) остались`} внутри Sonora. Проверьте папку в настройках загрузок.`, fix: true } });
+    return;
+  }
+  const files = got.filter((d) => d.place === "device");
+  if (!files.length) {
+    set({ notice: { title: one ? "Скачано в приложение" : `Скачано в приложение: ${got.length} тр.`, text: one ? one.track.title : "Отдельных файлов на компьютере нет" } });
+    return;
+  }
+  if (one) set({ notice: { title: "Сохранено на компьютер", text: one.file, show: one.track.id } });
+  else void api.downloadOptions().then((o) => set({ notice: { title: `Сохранено на компьютер: ${files.length} тр.`, text: o.current, show: "folder" } }));
+}
+
+export function clearNotice() {
+  set({ notice: null });
+}
+
+const fail = (e: unknown) => set({ lastError: errText(e) });
+
+export function showFile(id: string) {
+  void (id === "folder" ? api.openDownloadsFolder() : api.revealDownload(id)).catch(fail);
+}
+
+export function shareFile(id: string) {
+  void api
+    .copyDownload(id)
+    .then(() => set({ notice: { title: "Файл скопирован", text: "Вставьте его в чат, письмо или папку: Ctrl + V", show: id } }))
+    .catch(fail);
+}
+
+/** Трек из приложения становится обычным файлом. */
+export function saveAsFile(id: string) {
+  void api
+    .downloadToDevice(id)
+    .then((d) => {
+      set({ done: new Map(state.done).set(id, d), notice: { title: "Сохранено на компьютер", text: dirOf(d.file), show: id } });
+    })
+    .catch(fail);
+}
+
 /** Ставит треки в очередь скачивания (уже скачанные и недоступные пропускаются). */
-export function download(tracks: Track[]) {
+export function download(tracks: Track[], inApp?: boolean) {
   for (const t of tracks) {
     if (!canDownload(t) || state.done.has(t.id)) continue;
     const s = state.pending.get(t.id);
     if (s === "queued" || s === "loading") continue;
+    if (inApp !== undefined) places.set(t.id, inApp);
     queue.push(t);
     setPending(t.id, "queued");
   }

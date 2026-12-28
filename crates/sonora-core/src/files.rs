@@ -51,22 +51,40 @@ fn clean(s: &str, max: usize) -> String {
     }
 }
 
+/// Обрезает строку до `max` байт, не разрывая букву.
+fn cut(s: &str, max: usize) -> &str {
+    let mut n = max.min(s.len());
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    s[..n].trim_end_matches([' ', '.', ','])
+}
+
+/// Android и Linux принимают имена до 255 байт, а русская буква — это два. Оставляем запас
+/// на « - », id трека и расширение.
+const NAME_BYTES: usize = 210;
+
 /// Путь файла внутри папки загрузок без расширения: «Исполнитель/Исполнитель - Название».
 /// `artists` — все исполнители через запятую; папка — по первому.
 pub fn base_name(artists: &str, title: &str, pattern: NamePattern, by_artist: bool) -> String {
     let (a, t) = (clean(artists, 80), clean(title, 100));
     let t = if t.is_empty() { "Без названия".to_owned() } else { t };
+    let (mut a, mut t) = (a.as_str(), t.as_str());
+    if a.len() + t.len() > NAME_BYTES {
+        t = cut(t, NAME_BYTES.saturating_sub(a.len()).max(120));
+        a = cut(a, NAME_BYTES - t.len());
+    }
     let name = match pattern {
-        _ if a.is_empty() => t,
+        _ if a.is_empty() => t.to_owned(),
         NamePattern::ArtistTitle => format!("{a} - {t}"),
         NamePattern::TitleArtist => format!("{t} - {a}"),
-        NamePattern::Title => t,
+        NamePattern::Title => t.to_owned(),
     };
     if !by_artist {
         return name;
     }
     let dir = clean(artists.split(',').next().unwrap_or(""), 80);
-    format!("{}/{name}", if dir.is_empty() { "Неизвестный исполнитель" } else { &dir })
+    format!("{}/{name}", if dir.is_empty() { "Неизвестный исполнитель" } else { cut(&dir, NAME_BYTES) })
 }
 
 /// Записывает в файл название, исполнителя, альбом, год и обложку. Прочие теги не трогает.
@@ -114,6 +132,10 @@ mod tests {
         assert_eq!(base_name("", "a...", Title, false), "a");
         assert_eq!(base_name("", "", ArtistTitle, true), "Неизвестный исполнитель/Без названия");
         assert_eq!(base_name("..", "con", Title, false), "_con");
+        // Длинное русское имя должно влезать в 255 байт вместе с id и расширением.
+        let long = base_name(&"Ж".repeat(200), &"Ы".repeat(200), ArtistTitle, false);
+        assert!(long.len() <= 213 && long.contains(" - "), "{}", long.len());
+        assert!(base_name("", &"😀".repeat(200), Title, false).len() <= 210);
         // Выйти за пределы папки именем нельзя.
         let p = base_name("../../x", "..\\y", ArtistTitle, true);
         assert_eq!(p.split('/').count(), 2);

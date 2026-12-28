@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import java.io.File
@@ -18,7 +19,8 @@ import java.io.File
 enum class DlStatus { Queued, Loading, Error }
 
 /**
- * Офлайн-загрузки: mp3 + обложка + текст в filesDir/downloads, индекс — index.json.
+ * Офлайн-загрузки. Трек — файлом в «Музыке» или только внутри приложения (выбирает пользователь);
+ * обложки, тексты и индекс index.json — в filesDir/downloads.
  * Само скачивание выполняет Rust-ядро (то же, что на ПК). Параллельно — до 3 треков.
  */
 object Downloads {
@@ -39,7 +41,7 @@ object Downloads {
 
     /** Как сохранять файлы: папка (null — Music/Sonora), вид имени, папки по исполнителям, теги внутри файла. */
     @kotlinx.serialization.Serializable
-    data class Opts(val folder: String? = null, val pattern: String = "artistTitle", val byArtist: Boolean = false, val tags: Boolean = true)
+    data class Opts(val folder: String? = null, val pattern: String = "artistTitle", val byArtist: Boolean = false, val tags: Boolean = true, val inApp: Boolean = false)
 
     private val _opts = MutableStateFlow(Opts())
     val opts: StateFlow<Opts> = _opts
@@ -60,8 +62,44 @@ object Downloads {
         f.delete()
     }.getOrDefault(false)
 
+    /** Хранилище внутри приложения. */
+    private val inner get() = File(dir, "files")
+
     /** Куда класть: выбранная папка, затем Music/Sonora, на крайний случай — память приложения. */
-    private fun places() = listOf(folder, defaultFolder, dir).distinct()
+    private fun places(inApp: Boolean) = if (inApp) listOf(inner) else listOf(folder, defaultFolder, inner).distinct()
+
+    private fun placeOf(f: File, inApp: Boolean) = if (!f.startsWith(dir)) Place.Device else if (inApp) Place.App else Place.Stuck
+
+    /** Плашка после скачивания: куда сохранилось. */
+    data class Notice(val title: String, val text: String, val show: File? = null, val fix: Boolean = false)
+
+    private val _notice = MutableStateFlow<Notice?>(null)
+    val notice: StateFlow<Notice?> = _notice
+
+    fun clearNotice() { _notice.value = null }
+
+    /** «Музыка / Sonora / трек.mp3» вместо полного пути. */
+    fun pretty(f: File) = f.path.replace("/storage/emulated/0/", "").replace("/", " / ")
+
+    /** Скачанное с тех пор, как очередь была пуста, — для одной общей плашки. */
+    private val batch = mutableListOf<Downloaded>()
+
+    private fun announce() {
+        val got = synchronized(batch) {
+            if (_pending.value.values.any { it == DlStatus.Queued || it == DlStatus.Loading }) return
+            batch.toList().also { batch.clear() }
+        }
+        if (got.isEmpty()) return
+        val one = got.singleOrNull()
+        val stuck = got.count { it.place == Place.Stuck }
+        val files = got.filter { it.place == Place.Device }
+        _notice.value = when {
+            stuck > 0 -> Notice("Не удалось записать в папку", (if (one != null) "Трек остался" else "Треки ($stuck) остались") + " внутри Sonora. Выберите папку в настройках загрузок.", fix = true)
+            files.isEmpty() -> Notice(if (one != null) "Скачано в приложение" else "Скачано в приложение: ${got.size} тр.", one?.track?.title ?: "Отдельных файлов на телефоне нет")
+            one != null -> Notice("Сохранено на телефон", pretty(File(one.file)), File(one.file))
+            else -> Notice("Сохранено на телефон: ${files.size} тр.", pretty(folder), File(files.last().file))
+        }
+    }
 
     /** Свободное имя для трека. Чужой файл с таким же именем не затираем — добавляем id. */
     private fun target(root: File, t: Track, ext: String, own: File? = null): File {
@@ -78,18 +116,19 @@ object Downloads {
     }
 
     /** Теги и перенос готового файла из памяти приложения в папку музыки. */
-    private fun finish(t: Track, tmp: File, cover: String?): File {
+    private fun finish(t: Track, tmp: File, cover: String?, inApp: Boolean): File {
         if (_opts.value.tags) tag(t, tmp, cover)
         var last: Exception? = null
-        for (root in places()) {
+        for (root in places(inApp)) {
             val to = target(root, t, tmp.extension)
             try {
                 to.parentFile?.mkdirs()
                 tmp.copyTo(to)
                 tmp.delete()
-                scan(to)
+                if (!to.startsWith(dir)) scan(to)
                 return to
             } catch (e: Exception) {
+                if (to.length() < tmp.length()) to.delete() // место кончилось на середине
                 last = e
             }
         }
@@ -102,18 +141,44 @@ object Downloads {
 
     /** Опустевшую папку исполнителя убираем; непустую система не удалит. */
     private fun dropEmpty(f: File) {
-        f.parentFile?.takeIf { it.parentFile == folder || it.parentFile == defaultFolder }?.delete()
+        f.parentFile?.takeIf { it != folder && it != defaultFolder && it != inner && (it.parentFile == folder || it.parentFile == defaultFolder || it.parentFile == inner) }?.delete()
     }
 
-    /** Приводит уже скачанное к нынешним настройкам: папка, имена, теги. Возвращает (сделано, не вышло). */
-    suspend fun rearrange(): Pair<Int, Int> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    /** Приводит уже скачанное к нынешним настройкам: место, имена, теги. Возвращает (сделано, не вышло). */
+    suspend fun rearrange(): Pair<Int, Int> = relocate(_done.value.values.toList(), _opts.value.inApp, _opts.value.tags)
+
+    /** Выносит в папку с музыкой треки, застрявшие внутри приложения. */
+    fun unstick() {
+        scope.launch {
+            val stuck = _done.value.values.filter { it.place == Place.Stuck }
+            if (stuck.isEmpty()) return@launch
+            val (ok, _) = relocate(stuck, inApp = false, tags = false)
+            if (ok > 0) _notice.value = Notice("Вынес из приложения в папку: $ok тр.", pretty(folder), stuck.firstNotNullOfOrNull { s -> _done.value[s.track.id]?.takeIf { it.place == Place.Device }?.let { File(it.file) } })
+        }
+    }
+
+    /** «Сохранить файлом»: трек из приложения становится обычным файлом, без второй копии. */
+    fun saveAsFile(id: String) {
+        val d = _done.value[id] ?: return
+        scope.launch {
+            val (ok, _) = relocate(listOf(d), inApp = false, tags = false)
+            val f = _done.value[id]?.let { File(it.file) }
+            _notice.value = if (ok > 0 && f != null) Notice("Сохранено на телефон", pretty(f), f)
+            else Notice("Не удалось записать в папку", "Трек остался внутри Sonora. Выберите папку в настройках загрузок.", fix = true)
+        }
+    }
+
+    private val moving = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun relocate(list: List<Downloaded>, inApp: Boolean, tags: Boolean): Pair<Int, Int> = kotlinx.coroutines.withContext(Dispatchers.IO) { moving.withLock {
         var ok = 0
         var bad = 0
-        for (d in _done.value.values.toList()) {
+        for (id in list.map { it.track.id }) {
+            val d = _done.value[id] ?: continue
             val from = File(d.file)
             if (!from.exists()) continue
-            if (_opts.value.tags) tag(d.track, from, d.cover)
-            val to = target(folder, d.track, from.extension, from)
+            if (tags) tag(d.track, from, d.cover)
+            val to = target(if (inApp) inner else folder, d.track, from.extension, from)
             if (to != from) {
                 val moved = runCatching {
                     to.parentFile?.mkdirs()
@@ -121,19 +186,19 @@ object Downloads {
                         from.copyTo(to)
                         from.delete()
                     }
-                }.isSuccess
+                }.onFailure { if (from.exists() && to.length() < from.length()) to.delete() }.isSuccess
                 if (!moved) { bad++; continue }
                 dropEmpty(from)
             }
             ok++
             scan(from, to)
             synchronized(this@Downloads) {
-                if (_done.value.containsKey(d.track.id)) _done.update { it + (d.track.id to d.copy(file = to.absolutePath, size = to.length())) }
+                if (_done.value.containsKey(d.track.id)) _done.update { it + (d.track.id to d.copy(file = to.absolutePath, size = to.length(), place = if (inApp) Place.App else Place.Device)) }
             }
         }
-        synchronized(this@Downloads) { save() }
+        if (ok > 0) synchronized(this@Downloads) { save() }
         ok to bad
-    }
+    } }
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -145,7 +210,11 @@ object Downloads {
         val list: List<Downloaded> = runCatching {
             Ym.json.decodeFromString<List<Downloaded>>(index.readText())
         }.getOrDefault(emptyList())
-        _done.value = list.filter { File(it.file).exists() }.associateBy { it.track.id }
+        // Старые записи без пометки, но с файлом внутри приложения — застрявшие.
+        _done.value = list.filter { File(it.file).exists() }
+            .map { if (it.place == Place.Device && File(it.file).startsWith(dir)) it.copy(place = Place.Stuck) else it }
+            .associateBy { it.track.id }
+        unstick()
     }
 
     fun get(id: String): Downloaded? = _done.value[id]
@@ -161,8 +230,8 @@ object Downloads {
         if (id.startsWith("vk:")) "vk" + id.removePrefix("vk:").filter { it.isDigit() || it == '_' || it == '-' }
         else id.substringBefore(':').filter { it.isLetterOrDigit() }
 
-    /** Ставит треки в очередь (скачанные, уже ждущие и недоступные пропускаются). */
-    fun download(tracks: List<Track>) {
+    /** Ставит треки в очередь (скачанные, уже ждущие и недоступные пропускаются). `inApp`: null — как в настройках. */
+    fun download(tracks: List<Track>, inApp: Boolean? = null) {
         for (t in tracks) {
             if (!t.canDownload || _done.value.containsKey(t.id)) continue
             val s = _pending.value[t.id]
@@ -173,7 +242,7 @@ object Downloads {
                     if (_pending.value[t.id] != DlStatus.Queued) return@withPermit // отменено
                     _pending.update { it + (t.id to DlStatus.Loading) }
                     try {
-                        val d = fetch(t)
+                        val d = fetch(t, inApp ?: _opts.value.inApp)
                         if (cancelled.remove(t.id)) {
                             // Отменили, пока качалось: файл не нужен.
                             File(d.file).delete()
@@ -184,6 +253,7 @@ object Downloads {
                             _done.update { it + (t.id to d) }
                             save()
                         }
+                        synchronized(batch) { batch.add(d) }
                         _pending.update { it - t.id }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         cancelled.remove(t.id)
@@ -195,13 +265,14 @@ object Downloads {
                     }
                 }
                 jobs.remove(t.id)
+                announce()
             }
         }
     }
 
-    private suspend fun fetch(t: Track): Downloaded {
+    private suspend fun fetch(t: Track, inApp: Boolean): Downloaded {
         val name = safe(t.id)
-        if (t.isVk) return fetchVk(t, name)
+        if (t.isVk) return fetchVk(t, name, inApp)
         val tmp = File(dir, "$name.part.mp3")
         Ym.client.downloadTrack(t.id, tmp.absolutePath)
         // Похожие — сразу, для офлайн-волны по скачанному.
@@ -213,20 +284,20 @@ object Downloads {
             if (runCatching { Ym.client.downloadUrl(url, dest.absolutePath) }.isSuccess) cover = dest.absolutePath
         }
         val lyrics = runCatching { Ym.lyrics(t.id) }.getOrNull()
-        val file = finish(t, tmp, cover)
-        return Downloaded(t, file.absolutePath, cover, file.length(), System.currentTimeMillis() / 1000, lyrics)
+        val file = finish(t, tmp, cover, inApp)
+        return Downloaded(t, file.absolutePath, cover, file.length(), System.currentTimeMillis() / 1000, lyrics, placeOf(file, inApp))
     }
 
     /** VK: поток → mp3/aac через Rust, обложка по прямой ссылке. */
-    private suspend fun fetchVk(t: Track, name: String): Downloaded {
+    private suspend fun fetchVk(t: Track, name: String, inApp: Boolean): Downloaded {
         val tmp = File(Vk.fetchTo(t, File(dir, "$name.part.0")))
         var cover: String? = null
         t.coverUrl(400)?.let { url ->
             val dest = File(dir, "covers/$name.jpg")
             if (runCatching { Ym.client.downloadUrl(url, dest.absolutePath) }.isSuccess) cover = dest.absolutePath
         }
-        val file = finish(t, tmp, cover)
-        return Downloaded(t, file.absolutePath, cover, file.length(), System.currentTimeMillis() / 1000, null)
+        val file = finish(t, tmp, cover, inApp)
+        return Downloaded(t, file.absolutePath, cover, file.length(), System.currentTimeMillis() / 1000, null, placeOf(file, inApp))
     }
 
     private val jobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -242,10 +313,12 @@ object Downloads {
             }
             if (s == DlStatus.Queued || s == DlStatus.Loading) _pending.update { it - id }
         }
+        announce()
     }
 
     fun cancelQueued() {
         _pending.update { m -> m.filterValues { it != DlStatus.Queued } }
+        announce()
     }
 
     fun remove(id: String) {

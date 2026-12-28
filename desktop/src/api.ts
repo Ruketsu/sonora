@@ -55,6 +55,8 @@ export interface DownloadOptions {
   pattern: "artistTitle" | "titleArtist" | "title";
   byArtist: boolean;
   tags: boolean;
+  /** Кнопка «Скачать» хранит треки только внутри приложения. */
+  inApp: boolean;
   /** Действующая папка — для показа. */
   current: string;
 }
@@ -359,6 +361,8 @@ export interface Downloaded {
   size: number;
   added: number;
   lyrics?: Lyrics | null;
+  /** device — файл в папке пользователя; app — только в приложении; stuck — не удалось вынести в папку. */
+  place: "device" | "app" | "stuck";
 }
 
 export const api = {
@@ -414,10 +418,11 @@ export const api = {
   lyrics: (id: string) => invoke<Lyrics | null>("lyrics", { id }),
 
   downloadsList: () => invoke<Downloaded[]>("downloads_list"),
-  downloadTrack: (track: Track) =>
+  /** inApp: true — только в приложении, false — файлом, не задано — как в настройках. */
+  downloadTrack: (track: Track, inApp?: boolean) =>
     isVk(track)
-      ? invoke<Downloaded>("vk_download", { track, fullId: track.vkId, cover: track.coverUri ?? null })
-      : invoke<Downloaded>("download_track", { track }),
+      ? invoke<Downloaded>("vk_download", { track, fullId: track.vkId, cover: track.coverUri ?? null, inApp: inApp ?? null })
+      : invoke<Downloaded>("download_track", { track, inApp: inApp ?? null }),
   vkAccount: () => invoke<VkUser | null>("vk_account"),
   vkOpenLogin: () => invoke<void>("vk_open_login"),
   vkLogout: () => invoke<void>("vk_logout"),
@@ -451,6 +456,10 @@ export const api = {
   downloadOptions: () => invoke<DownloadOptions>("download_options"),
   setDownloadOptions: (options: Omit<DownloadOptions, "current">) => invoke<DownloadOptions>("set_download_options", { options }),
   rearrangeDownloads: () => invoke<[number, number]>("rearrange_downloads"),
+  unstickDownloads: () => invoke<[number, number]>("unstick_downloads"),
+  downloadToDevice: (id: string) => invoke<Downloaded>("download_to_device", { id }),
+  revealDownload: (id: string) => invoke<void>("reveal_download", { id }),
+  copyDownload: (id: string) => invoke<void>("copy_download", { id }),
   openDownloadsFolder: () => invoke<void>("open_downloads_folder"),
 
   historyAdd: (key: string, track: Track) => invoke<void>("history_add", { key, track: JSON.stringify(track) }),

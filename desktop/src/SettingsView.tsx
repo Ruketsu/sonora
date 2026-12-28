@@ -328,6 +328,11 @@ const PATTERNS = [
   ["title", "Название"],
 ] as const;
 
+const PLACES = [
+  ["device", "Файлом на компьютер"],
+  ["app", "Только в приложение"],
+] as const;
+
 /** Куда и как сохранять файлы скачанных треков. */
 function DownloadFiles() {
   const dl = useDownloads();
@@ -366,6 +371,13 @@ function DownloadFiles() {
   };
   return (
     <div className="dl-files">
+      <div className="acc-line">
+        <div className="grow">
+          <b>Кнопка «Скачать всё» и автоскачивание</b>
+          <small className="muted">{o.inApp ? "треки слушаются без интернета, но отдельных файлов на компьютере нет" : "треки сохраняются обычными файлами, их видят другие плееры"}</small>
+        </div>
+        <Chips items={PLACES} value={o.inApp ? "app" : "device"} onPick={(p) => void save({ inApp: p === "app" })} />
+      </div>
       <div className="acc-line">
         <div className="grow">
           <b>Папка</b>

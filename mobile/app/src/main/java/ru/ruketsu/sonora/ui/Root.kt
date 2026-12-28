@@ -172,6 +172,7 @@ private fun MainScaffold() {
                         }
                     }
                     HatToast()
+                    SaveToast { nav.navigate(Routes.SETTINGS + "?sec=downloads") }
                     UpdateToast()
                     if (current != null) MiniPlayer { showPlayer = true }
                     PillBar(section) { route ->

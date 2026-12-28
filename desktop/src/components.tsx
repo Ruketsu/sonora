@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, canDownload, errText, fmtTime, isSc, isSp, isLocal, isVk, isYa, Track } from "./api";
-import { cancelDownloads, coverOf, download, removeDownload, useDownloads } from "./downloads";
+import { cancelDownloads, coverOf, download, removeDownload, saveAsFile, shareFile, showFile, useDownloads } from "./downloads";
 import { AddDialog } from "./ListsView";
 import { SRC_TAG, srcOf } from "./mylists";
 import { useNav } from "./nav";
@@ -411,7 +411,7 @@ function TrackMenu({
 
   if (adding) return <AddDialog track={track} onClose={onClose} />;
   const left = Math.min(x, window.innerWidth - 240);
-  const top = Math.min(y, window.innerHeight - 320);
+  const top = Math.min(y, window.innerHeight - 400);
   const act = (f: () => void) => () => {
     f();
     onClose();
@@ -428,11 +428,22 @@ function TrackMenu({
           {/* Для своих файлов действия сервиса (скачать, плейлисты, похожие) не имеют смысла. */}
           {!isLocal(track) &&
             (dl.done.has(track.id) ? (
-              <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
+              <>
+                {dl.done.get(track.id)!.place === "device" ? (
+                  <button onClick={act(() => showFile(track.id))}>Показать файл</button>
+                ) : (
+                  <button onClick={act(() => saveAsFile(track.id))}>Сохранить файлом</button>
+                )}
+                <button onClick={act(() => shareFile(track.id))}>Поделиться файлом</button>
+                <button onClick={act(() => void removeDownload(track.id))}>Удалить загрузку</button>
+              </>
             ) : dl.pending.get(track.id) === "queued" || dl.pending.get(track.id) === "loading" ? (
               <button onClick={act(() => cancelDownloads([track.id]))}>Отменить скачивание</button>
             ) : canDownload(track) ? (
-              <button onClick={act(() => download([track]))}>Скачать</button>
+              <>
+                <button onClick={act(() => download([track], true))}>Скачать в приложение</button>
+                <button onClick={act(() => download([track], false))}>Сохранить файлом</button>
+              </>
             ) : null)}
           {(isVk(track) || isSc(track) || isSp(track)) && <button onClick={act(() => void startTrackWave(track))}>Похожие треки</button>}
           <button onClick={() => setAdding(true)}>Добавить в плейлист…</button>

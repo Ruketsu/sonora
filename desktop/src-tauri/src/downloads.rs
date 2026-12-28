@@ -12,6 +12,19 @@ use serde::{Deserialize, Serialize};
 use sonora_core::files::{base_name, write_tags, NamePattern};
 use ym_core::{Client, Lyrics, Track};
 
+/// Где лежит файл.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Place {
+    /// Обычный файл в папке пользователя.
+    #[default]
+    Device,
+    /// Внутри приложения — так выбрал пользователь.
+    App,
+    /// Внутри приложения, потому что в папку записать не вышло. Переносим при первой возможности.
+    Stuck,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Downloaded {
@@ -25,6 +38,8 @@ pub struct Downloaded {
     pub added: u64,
     #[serde(default)]
     pub lyrics: Option<Lyrics>,
+    #[serde(default)]
+    pub place: Place,
 }
 
 /// Как сохранять файлы.
@@ -38,11 +53,13 @@ pub struct Options {
     pub by_artist: bool,
     /// Название, исполнитель и обложка внутри файла.
     pub tags: bool,
+    /// Кнопка «Скачать» хранит треки только внутри приложения.
+    pub in_app: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { folder: None, pattern: NamePattern::default(), by_artist: false, tags: true }
+        Self { folder: None, pattern: NamePattern::default(), by_artist: false, tags: true, in_app: false }
     }
 }
 
@@ -94,7 +111,13 @@ impl Downloads {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         // Выкидываем записи, чьи файлы удалили вручную.
-        let items = items.into_iter().filter(|d| Path::new(&d.file).exists()).collect();
+        let mut items: Vec<Downloaded> = items.into_iter().filter(|d| Path::new(&d.file).exists()).collect();
+        // Старые версии хранили треки внутри приложения — их тоже нужно вынести в «Музыку».
+        for d in items.iter_mut().filter(|d| d.place == Place::Device) {
+            if Path::new(&d.file).starts_with(&dir) {
+                d.place = Place::Stuck;
+            }
+        }
         Self { dir, music, opts: Mutex::new(opts), items: Mutex::new(items) }
     }
 
@@ -105,6 +128,11 @@ impl Downloads {
     /// Папка, куда сейчас сохраняются треки.
     pub fn folder(&self) -> PathBuf {
         self.opts.lock().unwrap().folder.as_ref().map(PathBuf::from).unwrap_or_else(|| self.music.clone())
+    }
+
+    /// Хранилище внутри приложения.
+    fn inner(&self) -> PathBuf {
+        self.dir.join("files")
     }
 
     /// Меняет настройки; папку сначала проверяет на запись.
@@ -121,7 +149,7 @@ impl Downloads {
     }
 
     /// Свободный путь для трека; `own` — нынешний файл этого же трека (он не считается занятым).
-    fn target(&self, track: &Track, ext: &str, own: Option<&Path>) -> PathBuf {
+    fn target(&self, dir: &Path, track: &Track, ext: &str, own: Option<&Path>) -> PathBuf {
         let o = self.options();
         let artists = track.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
         let title = match track.version.as_deref().filter(|v| !v.is_empty()) {
@@ -129,7 +157,6 @@ impl Downloads {
             None => track.title.clone(),
         };
         let base = base_name(&artists, &title, o.pattern, o.by_artist);
-        let dir = self.folder();
         let free = |p: &PathBuf| own == Some(p.as_path()) || !p.exists();
         let p = dir.join(format!("{base}.{ext}"));
         if free(&p) {
@@ -139,25 +166,52 @@ impl Downloads {
         dir.join(format!("{base} [{}].{ext}", safe(&track.id)))
     }
 
-    /// Теги и перенос готового файла из временного места в папку пользователя.
-    fn finish(&self, track: &Track, tmp: &Path, ext: &str, cover: Option<&str>) -> Result<PathBuf, String> {
+    /// Теги и перенос готового файла из временного места туда, куда просили. Если в папку
+    /// пользователя записать нельзя, трек не теряем: оставляем внутри приложения.
+    fn finish(&self, track: &Track, tmp: &Path, ext: &str, cover: Option<&str>, in_app: bool) -> Result<(PathBuf, Place), String> {
         if self.options().tags {
             tag(track, tmp, cover);
         }
-        let to = self.target(track, ext, None);
+        if !in_app {
+            let to = self.target(&self.folder(), track, ext, None);
+            if move_file(tmp, &to).is_ok() {
+                return Ok((to, Place::Device));
+            }
+        }
+        let to = self.target(&self.inner(), track, ext, None);
         move_file(tmp, &to).map_err(|e| {
             let _ = fs::remove_file(tmp);
-            format!("Не удалось сохранить в «{}»: {e}", self.folder().display())
+            format!("Не удалось сохранить файл: {e}")
         })?;
-        Ok(to)
+        Ok((to, if in_app { Place::App } else { Place::Stuck }))
     }
 
-    /// Приводит уже скачанное к нынешним настройкам: папка, имена, теги. Возвращает (сделано, не вышло).
+    /// Приводит уже скачанное к нынешним настройкам: место, имена, теги. Возвращает (сделано, не вышло).
     pub fn rearrange(&self) -> (usize, usize) {
+        let o = self.options();
+        self.relocate(o.in_app, o.tags, |_| true)
+    }
+
+    /// Выносит в папку пользователя то, что застряло внутри приложения.
+    pub fn unstick(&self) -> (usize, usize) {
+        self.relocate(false, false, |d| d.place == Place::Stuck)
+    }
+
+    /// «Сохранить файлом»: трек из приложения становится обычным файлом (без второй копии).
+    pub fn to_device(&self, id: &str) -> Result<Downloaded, String> {
+        let key = safe(id);
+        let (ok, _) = self.relocate(false, false, |d| safe(&d.track.id) == key);
+        if ok == 0 {
+            return Err(format!("Не удалось сохранить в «{}». Проверьте папку в настройках загрузок.", self.folder().display()));
+        }
+        self.get(id).ok_or_else(|| "трек не найден".into())
+    }
+
+    fn relocate(&self, in_app: bool, tags: bool, pick: impl Fn(&Downloaded) -> bool) -> (usize, usize) {
         let mut items = self.items.lock().unwrap();
         let (mut ok, mut bad) = (0, 0);
-        let tags = self.options().tags;
-        for d in items.iter_mut() {
+        let root = if in_app { self.inner() } else { self.folder() };
+        for d in items.iter_mut().filter(|d| pick(d)) {
             let from = PathBuf::from(&d.file);
             if !from.exists() {
                 continue;
@@ -166,7 +220,7 @@ impl Downloads {
             if tags {
                 tag(&d.track, &from, d.cover.as_deref());
             }
-            let to = self.target(&d.track, &ext, Some(&from));
+            let to = self.target(&root, &d.track, &ext, Some(&from));
             if to != from {
                 if move_file(&from, &to).is_err() {
                     bad += 1;
@@ -175,17 +229,21 @@ impl Downloads {
                 self.drop_empty(&from);
                 d.file = to.to_string_lossy().into_owned();
             }
+            d.place = if in_app { Place::App } else { Place::Device };
             d.size = fs::metadata(&to).map(|m| m.len()).unwrap_or(d.size);
             ok += 1;
         }
-        self.save(&items);
+        if ok > 0 {
+            self.save(&items);
+        }
         (ok, bad)
     }
 
     /// Убирает опустевшую папку исполнителя (саму папку загрузок не трогает).
     fn drop_empty(&self, file: &Path) {
         if let Some(p) = file.parent() {
-            if p != self.folder() && p.parent() == Some(self.folder().as_path()) {
+            let (out, inner) = (self.folder(), self.inner());
+            if p != out && p != inner && (p.parent() == Some(out.as_path()) || p.parent() == Some(inner.as_path())) {
                 let _ = fs::remove_dir(p); // непустую система не удалит
             }
         }
@@ -242,7 +300,7 @@ impl Downloads {
     }
 
     /// Добавляет уже скачанный файл (VK) в загрузки, с обложкой по прямой ссылке.
-    pub async fn add_file(&self, track: Track, src: &Path, cover_url: Option<&str>, http: &reqwest::Client) -> Result<Downloaded, String> {
+    pub async fn add_file(&self, track: Track, src: &Path, cover_url: Option<&str>, http: &reqwest::Client, in_app: Option<bool>) -> Result<Downloaded, String> {
         let name = safe(&track.id);
         let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("mp3");
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
@@ -260,7 +318,7 @@ impl Downloads {
                 }
             }
         }
-        let file = self.finish(&track, &tmp, ext, cover.as_deref())?;
+        let (file, place) = self.finish(&track, &tmp, ext, cover.as_deref(), in_app.unwrap_or(self.options().in_app))?;
         let size = fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
         let d = Downloaded {
             track,
@@ -269,6 +327,7 @@ impl Downloads {
             size,
             added: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
             lyrics: None,
+            place,
         };
         let mut items = self.items.lock().unwrap();
         items.retain(|x| safe(&x.track.id) != name);
@@ -278,7 +337,7 @@ impl Downloads {
     }
 
     /// Скачивает трек (если ещё нет) вместе с обложкой и текстом.
-    pub async fn download(&self, client: &Client, track: Track) -> ym_core::Result<Downloaded> {
+    pub async fn download(&self, client: &Client, track: Track, in_app: Option<bool>) -> ym_core::Result<Downloaded> {
         if let Some(d) = self.get(&track.id) {
             return Ok(d);
         }
@@ -299,7 +358,8 @@ impl Downloads {
             }
         }
         let lyrics = client.lyrics(&track.id).await.ok().flatten();
-        let file = self.finish(&track, &tmp, "mp3", cover.as_deref()).map_err(ym_core::Error::Api)?;
+        let in_app = in_app.unwrap_or(self.options().in_app);
+        let (file, place) = self.finish(&track, &tmp, "mp3", cover.as_deref(), in_app).map_err(ym_core::Error::Api)?;
         let size = fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
 
         let d = Downloaded {
@@ -309,6 +369,7 @@ impl Downloads {
             size,
             added: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
             lyrics,
+            place,
         };
         let mut items = self.items.lock().unwrap();
         items.retain(|x| safe(&x.track.id) != name);
@@ -341,14 +402,36 @@ mod tests {
         let t = track("7", "А", "Б");
         let tmp = data.join("7.part.mp3");
         fs::copy(&src, &tmp).unwrap();
-        let f = d.finish(&t, &tmp, "mp3", None).unwrap();
+        let (f, place) = d.finish(&t, &tmp, "mp3", None, false).unwrap();
+        assert_eq!(place, Place::Device);
         assert_eq!(f, music.join("А - Б [7].mp3"));
         assert_eq!(fs::read(music.join("А - Б.mp3")).unwrap(), b"mine");
-        d.items.lock().unwrap().push(Downloaded { track: t, file: f.to_string_lossy().into(), cover: None, size: 5, added: 0, lyrics: None });
+        d.items.lock().unwrap().push(Downloaded { track: t, file: f.to_string_lossy().into(), cover: None, size: 5, added: 0, lyrics: None, place });
         d.set_options(Options { by_artist: true, pattern: NamePattern::Title, ..Default::default() }).unwrap();
         assert_eq!(d.rearrange(), (1, 0));
         assert_eq!(PathBuf::from(&d.list()[0].file), music.join("А").join("Б.mp3"));
         assert_eq!(d.rearrange(), (1, 0)); // повтор ничего не ломает
+        // Только в приложении → файлом: одна копия, пустых папок не остаётся.
+        d.set_options(Options { by_artist: true, pattern: NamePattern::Title, in_app: true, ..Default::default() }).unwrap();
+        assert_eq!(d.rearrange(), (1, 0));
+        assert_eq!(PathBuf::from(&d.list()[0].file), data.join("files").join("А").join("Б.mp3"));
+        assert_eq!(d.unstick(), (0, 0)); // выбор пользователя не трогаем
+        let moved = d.to_device("7").unwrap();
+        assert_eq!((moved.place, PathBuf::from(moved.file)), (Place::Device, music.join("А").join("Б.mp3")));
+        assert!(!data.join("files").join("А").exists());
+        // Папка недоступна — трек остаётся в приложении и переезжает, когда папка появилась.
+        fs::write(root.join("busy"), b"x").unwrap();
+        d.opts.lock().unwrap().folder = Some(root.join("busy").to_string_lossy().into());
+        let t8 = track("8", "В", "Г");
+        fs::copy(&src, &tmp).unwrap();
+        let (f, place) = d.finish(&t8, &tmp, "mp3", None, false).unwrap();
+        assert!(place == Place::Stuck && f.starts_with(&data));
+        d.items.lock().unwrap().push(Downloaded { track: t8, file: f.to_string_lossy().into(), cover: None, size: 5, added: 0, lyrics: None, place });
+        assert_eq!(d.unstick(), (0, 1));
+        d.opts.lock().unwrap().folder = None;
+        assert_eq!(d.unstick(), (1, 0));
+        assert!(music.join("В").join("Г.mp3").exists());
+        d.remove("8");
         // Настройки и список переживают перезапуск, удаление убирает и пустую папку.
         let again = Downloads::load(data, music.clone());
         assert!(again.options().by_artist);

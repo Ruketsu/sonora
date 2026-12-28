@@ -268,7 +268,11 @@ data class Downloaded(
     val size: Long = 0,
     val added: Long = 0,
     val lyrics: Lyrics? = null,
+    val place: Place = Place.Device,
 )
+
+/** Где лежит файл: в папке пользователя, в приложении по его выбору или застрял там, потому что записать не вышло. */
+enum class Place { Device, App, Stuck }
 
 // ---------- помощники ----------
 

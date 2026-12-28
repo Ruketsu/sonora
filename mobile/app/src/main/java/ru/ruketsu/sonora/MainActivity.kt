@@ -20,7 +20,10 @@ import ru.ruketsu.sonora.ui.SonoraTheme
 class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
 
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // Разрешили запись — выносим в «Музыку» то, что застряло внутри приложения.
+        ru.ruketsu.sonora.data.Downloads.unstick()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,10 +32,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        // Уведомление плеера (Android 13+); на Android ≤ 9 — запись загрузок в Music/Sonora.
+        // Уведомление плеера (Android 13+); на Android ≤ 10 — запись загрузок в Music/Sonora.
         val ask = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT <= 29) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
         if (ask.isNotEmpty()) permissions.launch(ask.toTypedArray())
         setContent { SonoraTheme { SonoraRoot() } }

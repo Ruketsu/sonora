@@ -437,12 +437,13 @@ pub async fn vk_download(
     track: ym_core::Track,
     full_id: String,
     cover: Option<String>,
+    in_app: Option<bool>,
 ) -> R<Downloaded> {
     if let Some(d) = st.downloads.get(&track.id) {
         return Ok(d);
     }
     let src = fetch(&app, &vk, &full_id).await?;
-    st.downloads.add_file(track, &src, cover.as_deref(), vk.client.http()).await
+    st.downloads.add_file(track, &src, cover.as_deref(), vk.client.http(), in_app).await
 }
 
 // ---------- перенос плейлиста Яндекса в VK ----------

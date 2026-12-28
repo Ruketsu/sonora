@@ -373,11 +373,17 @@ fun TrackMenu(t: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() 
         if (!t.isLocal) {
             val dlState = Downloads.pending.value[t.id]
             if (done.containsKey(t.id)) {
+                val d = done.getValue(t.id)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                if (d.place == ru.ruketsu.sonora.data.Place.Device) DropdownMenuItem({ Text("Показать файл") }, { onDismiss(); showFile(ctx, java.io.File(d.file)) })
+                else DropdownMenuItem({ Text("Сохранить файлом") }, { onDismiss(); Downloads.saveAsFile(t.id) })
+                DropdownMenuItem({ Text("Поделиться файлом") }, { onDismiss(); shareFile(ctx, java.io.File(d.file)) })
                 DropdownMenuItem({ Text("Удалить загрузку") }, { Downloads.remove(t.id); onDismiss() })
             } else if (dlState == DlStatus.Queued || dlState == DlStatus.Loading) {
                 DropdownMenuItem({ Text("Отменить скачивание") }, { Downloads.cancel(listOf(t.id)); onDismiss() })
             } else if (t.canDownload) {
-                DropdownMenuItem({ Text("Скачать") }, { Downloads.download(listOf(t)); onDismiss() })
+                DropdownMenuItem({ Text("Скачать в приложение") }, { Downloads.download(listOf(t), inApp = true); onDismiss() })
+                DropdownMenuItem({ Text("Сохранить файлом") }, { Downloads.download(listOf(t), inApp = false); onDismiss() })
             }
             if (t.isVk || t.isSc || t.isSp) DropdownMenuItem({ Text("Похожие треки") }, { PlayerHub.startTrackWave(t); onDismiss() })
             if ((t.isSc || t.isSp) && t.link != null) {
