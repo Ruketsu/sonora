@@ -50,6 +50,7 @@ fun SpScreen(initialTab: Int = 0) {
         PageBar("Spotify") {
             MoreMenu(listOf("Обновить" to { Sp.refresh() }, "Показать страницу Spotify" to { page = true }, "Выйти из Spotify" to { Sp.logout() }))
         }
+        SpBeta(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         SpStatus()
         PickChips(listOf("Любимые", "Плейлисты и альбомы", "Поиск"), tab) { tab = it }
     }
@@ -99,6 +100,7 @@ private fun SpLogin() {
                     Icon(Icons.Default.GraphicEq, null, tint = SP_DARK, modifier = Modifier.size(40.dp))
                 }
                 Text("Spotify в Sonora", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                SpBeta()
                 Point(Icons.Default.Favorite, "Любимые треки, плейлисты, альбомы и поиск — рядом с остальной музыкой")
                 Point(Icons.Default.MusicNote, "Подходит и бесплатный аккаунт, и Premium. На бесплатном остаётся реклама Spotify")
                 Point(Icons.Default.Lock, "Вход на странице Spotify: пароль Sonora не видит")
@@ -122,6 +124,22 @@ private fun Point(icon: ImageVector, text: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, tint = SP_GREEN, modifier = Modifier.size(20.dp))
         Text(text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Предупреждение: Spotify ещё тестируется. */
+@Composable
+private fun SpBeta(modifier: Modifier = Modifier) {
+    val amber = Color(0xFFE0A02C)
+    Row(
+        modifier.fillMaxWidth().clip(rounded(16.dp)).background(Bg2).background(amber.copy(alpha = 0.16f)).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(20.dp).clip(CircleShape).background(amber), Alignment.Center) { Text("!", color = Color(0xFF1D1400), fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 13.sp) }
+        Column(Modifier.weight(1f)) {
+            Text("Spotify ещё тестируется", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Возможны ошибки: трек может не включиться или лайк — не сохраниться.", fontSize = 12.sp, lineHeight = 16.sp)
+        }
     }
 }
 

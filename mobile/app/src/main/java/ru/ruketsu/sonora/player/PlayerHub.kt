@@ -880,6 +880,7 @@ object PlayerHub {
     // ---------- воспроизведение ----------
 
     fun playTracks(list: List<Track>, start: Int = 0) {
+        noWaveAfter = null
         dropOffline()
         vkWave = false
         // Недоступный трек попробуем найти в другом сервисе; совсем пустые записи пропускаем.
@@ -905,11 +906,12 @@ object PlayerHub {
     private var vkSeeded = false
     const val VK_WAVE = "Волна VK"
 
-    private suspend fun mixBatch(): List<Track> {
-        val recent = _queue.value.takeLast(300).map { it.id }.toSet()
+    /** [from] — начать с похожих именно на этот трек, а не на последние в очереди. */
+    private suspend fun mixBatch(from: Track? = null): List<Track> {
+        val recent = _queue.value.takeLast(300).map { it.id }.toSet() + setOfNotNull(from?.id)
         val out = mutableListOf<Track>()
         if (vkSeeded) {
-            val seeds = _queue.value.takeLast(3).reversed().map { spTwin[it.id] ?: it }.filter { it.isVk || it.isSc }
+            val seeds = if (from != null) listOf(from) else _queue.value.takeLast(3).reversed().map { spTwin[it.id] ?: it }.filter { it.isVk || it.isSc }
             for (s in seeds) {
                 for (t in runCatching { if (s.isSc) Sc.related(s.id) else Vk.similar(s.id) }.getOrDefault(emptyList())) if (t.id !in recent && out.none { it.id == t.id } && !Blocked.has(t)) out += t
                 if (out.size >= 6) break
@@ -963,7 +965,7 @@ object PlayerHub {
 
     // ---------- Моя волна по треку ----------
 
-    private fun canTrackWave() = _wave.value == null && _own.value == null && AudioFx.prefs.value.autoWave &&
+    private fun canTrackWave() = _wave.value == null && _own.value == null && AudioFx.prefs.value.autoWave && _current.value?.id != noWaveAfter &&
         player.repeatMode == Player.REPEAT_MODE_OFF
 
     /**
@@ -972,6 +974,7 @@ object PlayerHub {
      */
     fun startTrackWave(from: Track) {
         if (from.id.startsWith("local:")) return
+        noWaveAfter = null
         dropOffline()
         val title = "Моя волна · " + from.title
         scope.launch {
@@ -989,7 +992,7 @@ object PlayerHub {
                 if (t.isVk || t.isSc) {
                     vkWave = false
                     vkSeeded = true
-                    list = mixBatch()
+                    list = mixBatch(t)
                     if (list.isEmpty()) throw IllegalStateException(if (t.isSc) "SoundCloud не нашёл похожих треков" else "VK не нашёл похожих треков")
                     _wave.value = null
                     _own.value = title
@@ -1009,12 +1012,47 @@ object PlayerHub {
                 if (player.mediaItemCount > cur + 1) player.removeMediaItems(cur + 1, player.mediaItemCount)
                 player.shuffleModeEnabled = false
                 player.addMediaItems(list.map(::mediaItem))
-                player.seekTo(cur + 1, 0)
+                player.seekTo(if (player.mediaItemCount == list.size) 0 else cur + 1, 0)
                 player.prepare()
                 player.play()
             } catch (e: Exception) {
                 _error.value = e.text()
                 _buffering.value = false
+            }
+        }
+    }
+
+    /** Идёт ли волна по треку (её можно убрать крестиком). Зависит от [wave] и [own]. */
+    fun isTrackWave() = _wave.value?.station?.startsWith("track:") == true || (vkWave && vkSeeded && _own.value != null)
+
+    /** Трек, после которого волну по нему сами не включаем: её только что убрали. */
+    private var noWaveAfter: String? = null
+
+    /** Убрать волну по треку: текущий доигрывает, дальше — обычная Моя волна (без Яндекса музыка остановится). */
+    fun dropTrackWave() {
+        val cur = _current.value ?: return
+        if (!isTrackWave()) return
+        vkWave = false
+        vkSeeded = false
+        noWaveAfter = cur.id
+        _wave.value = null
+        _own.value = null
+        val at = player.currentMediaItemIndex
+        if (player.mediaItemCount > at + 1) player.removeMediaItems(at + 1, player.mediaItemCount)
+        if (ru.ruketsu.sonora.data.YandexSession.account.value == null) return
+        val size = player.mediaItemCount
+        scope.launch {
+            runCatching {
+                val (station, title) = myWave()
+                val r = Ym.stationTracks(station, null)
+                // Пока ждали ответ, могли включить что-то другое.
+                if (noWaveAfter != cur.id || _wave.value != null || _own.value != null || player.mediaItemCount != size) return@launch
+                val have = _queue.value.map { it.id }.toSet()
+                val list = r.sequence.map { it.track }.filter { it.playable && it.id !in have && !Blocked.has(it) }
+                if (list.isEmpty()) return@launch
+                _wave.value = WaveSource(station, r.batchId, title)
+                player.addMediaItems(list.map(::mediaItem))
+                Ym.stationFeedback(station, r.batchId, "radioStarted", null, null)
             }
         }
     }
@@ -1046,10 +1084,12 @@ object PlayerHub {
     fun isMyWave(station: String?) = station != null && (station == "user:onyourwave" || station.startsWith("wave:"))
 
     /** Моя волна с текущими фильтрами (без них — обычная). */
-    fun startMyWave() {
+    fun startMyWave() = myWave().let { (station, title) -> startWave(station, title) }
+
+    private fun myWave(): Pair<String, String> {
         val f = _waveFilters.value
-        if (f.isEmpty()) startWave()
-        else startWave("wave:" + f.joinToString("+") { it.first }, "Моя волна · " + f.joinToString(", ") { it.second })
+        return if (f.isEmpty()) "user:onyourwave" to "Моя волна"
+        else "wave:" + f.joinToString("+") { it.first } to "Моя волна · " + f.joinToString(", ") { it.second }
     }
 
     fun startWave(station: String = "user:onyourwave", title: String = "Моя волна") {

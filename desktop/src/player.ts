@@ -593,6 +593,7 @@ async function loadIndex(i: number, autoplay = true, picked = false) {
 
 /** Играть список с позиции `start` (обычный режим, не волна). */
 export function playTracks(tracks: Track[], start = 0) {
+  noWaveAfter = null;
   dropOffline();
   vkWave = false;
   // Недоступный трек попробуем найти в другом сервисе; совсем пустые записи пропускаем.
@@ -745,12 +746,14 @@ let vkWave = false;
 let vkSeeded = false;
 let extendingVk = false;
 
-async function mixBatch(): Promise<Track[]> {
+/** `from` — начать с похожих именно на этот трек, а не на последние в очереди. */
+async function mixBatch(from?: Track): Promise<Track[]> {
   const recent = new Set(state.queue.slice(-300).map((t) => t.id));
+  if (from) recent.add(from.id);
   const out: Track[] = [];
   if (vkSeeded) {
     // Похожие на последние треки по очереди, пока не наберём порцию.
-    const seeds = state.queue.slice(-3).reverse().filter((t) => isVk(t) || isSc(t));
+    const seeds = from ? [from] : state.queue.slice(-3).reverse().filter((t) => isVk(t) || isSc(t));
     for (const s of seeds) {
       const batch = isSc(s)
         ? (await api.scRelated(s.id).catch(() => [])).filter((t) => t.available !== false)
@@ -804,6 +807,7 @@ async function extendVkWave() {
  * Прежняя очередь остаётся — «Назад» вернёт к ней. Яндекс — станция track:<id>, VK — похожие из VK.
  */
 export async function startTrackWave(t: Track) {
+  noWaveAfter = null;
   dropOffline();
   const title = "Моя волна · " + t.title;
   const keep = state.queue.slice(0, state.index + 1);
@@ -825,7 +829,7 @@ export async function startTrackWave(t: Track) {
       vkWave = false;
       vkSeeded = true;
       set({ queue: keep });
-      tracks = await mixBatch();
+      tracks = await mixBatch(t);
       if (!tracks.length) throw new Error(`${isSc(t) ? "SoundCloud" : "VK"} не нашёл похожих треков`);
       set({ queue: [...keep, ...tracks], wave: null, own: { title } });
       vkWave = true;
@@ -842,6 +846,40 @@ export async function startTrackWave(t: Track) {
   } catch (e) {
     audio.pause();
     set({ error: errText(e), loading: false });
+  }
+}
+
+/** Идёт ли сейчас волна по треку (её можно убрать крестиком). */
+export function isTrackWave() {
+  return !!state.wave?.station.startsWith("track:") || (vkWave && vkSeeded && !!state.own);
+}
+
+/** Трек, после которого волну по нему сами не включаем: её только что убрали. */
+let noWaveAfter: string | null = null;
+
+/** Убрать волну по треку: текущий доигрывает, дальше — обычная Моя волна (без Яндекса музыка остановится). */
+export async function dropTrackWave() {
+  const cur = currentTrack();
+  if (!cur || !isTrackWave()) return;
+  vkWave = false;
+  vkSeeded = false;
+  noWaveAfter = cur.id;
+  const queue = state.queue.slice(0, state.index + 1);
+  set({ queue, wave: null, own: null, error: null });
+  try {
+    if (!(await api.account())) return;
+    const station = myWaveId();
+    const title = state.waveFilters.length ? "Моя волна · " + state.waveFilters.map((f) => f.name).join(", ") : "Моя волна";
+    const r = await api.stationTracks(station, null);
+    if (state.queue !== queue) return; // уже включили что-то другое
+    const have = new Set(queue.map((t) => t.id));
+    const tracks = r.sequence.map((s) => s.track).filter((t) => !have.has(t.id) && !isBlocked(t));
+    if (!tracks.length) return;
+    set({ queue: [...queue, ...tracks], wave: { station, batchId: r.batchId, title }, shuffle: false });
+    api.stationFeedback(station, r.batchId, "radioStarted", null, null).catch(() => {});
+    prefetchNext();
+  } catch {
+    /* Моя волна не ответила — музыка закончится на текущем треке */
   }
 }
 
@@ -919,7 +957,7 @@ export function next(manual = true) {
     if (state.repeat === "all") i = 0;
     else {
       // Очередь кончилась — как в Яндексе, продолжаем волной по последнему треку.
-      if (cur && !state.wave && !state.own && fx.getAudioPrefs().autoWave !== false) return void startTrackWave(cur);
+      if (cur && cur.id !== noWaveAfter && !state.wave && !state.own && fx.getAudioPrefs().autoWave !== false) return void startTrackWave(cur);
       audio.pause();
       return;
     }

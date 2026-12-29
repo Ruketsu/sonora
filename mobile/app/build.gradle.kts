@@ -16,8 +16,8 @@ android {
         applicationId = "ru.ruketsu.sonora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.8.2-alpha"
+        versionCode = 24
+        versionName = "1.0.0-beta"
         // Rust-ядро собрано под эти ABI (mobile/build-rust.ps1).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

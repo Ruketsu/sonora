@@ -34,6 +34,7 @@ export function SpView({ tab = "likes" }: { tab?: Tab }) {
           />
         </div>
       </div>
+      <SpBeta />
       <SpStatus />
       {tab === "search" ? (
         <Search />
@@ -50,6 +51,19 @@ export function SpView({ tab = "likes" }: { tab?: Tab }) {
           canSave={false}
         />
       )}
+    </div>
+  );
+}
+
+/** Предупреждение: Spotify ещё тестируется. */
+function SpBeta() {
+  return (
+    <div className="sp-beta" role="note">
+      <span className="sign">!</span>
+      <div>
+        <b>Spotify ещё тестируется</b>
+        Возможны ошибки: трек может не включиться или лайк — не сохраниться.
+      </div>
     </div>
   );
 }
@@ -118,6 +132,7 @@ function SpLogin() {
           <Icon name="wave" size={34} />
         </div>
         <h2>Spotify в Sonora</h2>
+        <SpBeta />
         <ul>
           <Point icon="heart">Любимые треки, плейлисты, альбомы и поиск — рядом с остальной музыкой</Point>
           <Point icon="music">Подходит и бесплатный аккаунт, и Premium. На бесплатном остаётся реклама Spotify</Point>

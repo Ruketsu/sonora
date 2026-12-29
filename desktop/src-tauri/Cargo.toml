@@ -1,6 +1,6 @@
 [package]
 name = "sonora-desktop"
-version = "0.8.2-alpha"
+version = "1.0.0-beta"
 description = "Sonora — сторонний клиент Яндекс Музыки для ПК"
 authors = ["Ruketsu"]
 edition = "2021"

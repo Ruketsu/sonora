@@ -7,7 +7,7 @@ import {
   setSleep,
   clearError,
   cycleRepeat,
-  dislikeCurrent,
+  dislikeCurrent, dropTrackWave, isTrackWave,
   neverPlay,
   next,
   playAt,
@@ -78,13 +78,27 @@ export function PlayerBar({ onTrack, onKaraoke, onQueue, onEq }: { onTrack: () =
                 {p.ad && <span className="badge" title="Бесплатный Spotify: трек начнётся после рекламы">реклама Spotify</span>}
                 {p.sub && <span className="badge" title={`Трек недоступен — играет такой же из ${p.sub}`}>из {p.sub}</span>}
               </div>
-              <div className="player-artists">
-                {t.artists.map((a, k) => (
-                  <span key={a.id + k}>
-                    {k > 0 && ", "}
-                    {a.id && isYa(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
-                  </span>
-                ))}
+              <div className="player-line">
+                <div className="player-artists">
+                  {t.artists.map((a, k) => (
+                    <span key={a.id + k}>
+                      {k > 0 && ", "}
+                      {a.id && isYa(t) ? <a onClick={() => nav.go({ name: "artist", id: a.id })}>{a.name}</a> : <a onClick={() => nav.go({ name: "find", q: a.name })}>{a.name}</a>}
+                    </span>
+                  ))}
+                </div>
+                {isTrackWave() && (
+                  <button
+                    className="wave-chip"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void dropTrackWave();
+                    }}
+                    title={`${p.wave?.title ?? p.own?.title} — убрать волну по треку`}
+                  >
+                    По треку <Icon name="close" size={11} />
+                  </button>
+                )}
               </div>
             </div>
             {!isLocal(t) && (
@@ -200,7 +214,12 @@ function Transport() {
         </div>
         {(p.wave || p.own || p.offline) && (
           <div className="wave-label">
-            {[p.offline ? "с диска" : null, p.wave?.title ?? p.own?.title].filter(Boolean).join(" · ")}
+            <span>{[p.offline ? "с диска" : null, p.wave?.title ?? p.own?.title].filter(Boolean).join(" · ")}</span>
+            {isTrackWave() && (
+              <button className="wave-x" onClick={() => void dropTrackWave()} title="Убрать волну по треку" aria-label="Убрать волну по треку">
+                <Icon name="close" size={12} />
+              </button>
+            )}
           </div>
         )}
     </div>
@@ -415,7 +434,16 @@ function QueueList() {
   const p = usePlayer();
   return (
     <>
-      {p.wave && <div className="muted small">{p.wave.title}</div>}
+      {(p.wave || isTrackWave()) && (
+        <div className="muted small wave-row">
+          <span>{p.wave?.title ?? p.own?.title}</span>
+          {isTrackWave() && (
+            <button className="wave-x" onClick={() => void dropTrackWave()} title="Убрать волну по треку" aria-label="Убрать волну по треку">
+              <Icon name="close" size={12} />
+            </button>
+          )}
+        </div>
+      )}
       {!p.queue.length && <div className="empty">Очередь пуста</div>}
       {p.queue.map((t, i) => (
         <div

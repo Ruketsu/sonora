@@ -255,8 +255,13 @@ fun PlayerScreen(onClose: () -> Unit) {
                 ).joinToString(" · "),
                 color = Accent2,
                 fontSize = 13.sp,
-                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if ((wave != null || own != null) && PlayerHub.isTrackWave()) IconButton(onClick = { PlayerHub.dropTrackWave() }) {
+                Icon(Icons.Default.Close, "Убрать волну по треку", Modifier.size(18.dp), tint = Accent2)
+            }
         }
 
         val coverMode = track != null && pane == Pane.Cover

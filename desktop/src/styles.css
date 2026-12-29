@@ -966,6 +966,65 @@ h3.volume {
   font-size: 11px;
   color: var(--accent2);
 }
+.wave-label,
+.wave-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.wave-label > span,
+.wave-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wave-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.player-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* В узком окне места нет: волну убирает крестик на панели «Сейчас играет». */
+@media (max-width: 1100px) {
+  .player-line .wave-chip {
+    display: none;
+  }
+}
+.wave-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: calc(9px * var(--rk));
+  background: var(--bg3);
+  color: var(--accent2);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wave-chip:hover {
+  color: var(--text);
+}
+.wave-x:hover {
+  background: var(--bg3);
+}
 .player-right {
   display: flex;
   align-items: center;
@@ -4265,6 +4324,33 @@ button.side-lbl.on {
 }
 .sico b.sp {
   font-size: 12px;
+}
+.sp-beta {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #e0a02c;
+  border-radius: calc(14px * var(--rk));
+  background: color-mix(in srgb, #e0a02c 14%, var(--bg2));
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+.sp-beta b {
+  display: block;
+}
+.sp-beta .sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e0a02c;
+  color: #1d1400;
+  font-weight: 800;
 }
 .sp-bar {
   display: flex;

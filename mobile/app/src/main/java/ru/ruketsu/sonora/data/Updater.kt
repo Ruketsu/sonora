@@ -81,6 +81,7 @@ object Updater {
             val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        // Те же числа: готовая версия («1.0.0») новее своей беты («1.0.0-beta»).
+        return '-' in current && '-' !in tag
     }
 }
